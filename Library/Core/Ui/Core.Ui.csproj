@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Core.Ui</RootNamespace>
+    <AssemblyName>Core.Ui</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- 렌더러를 모르는 UI 툴킷: IUiCanvas 만 구현하면 GDI+/OpenGL/Unity 어디서든 같은 창이 나온다. 게임 모델/창은 이 프로젝트에 두지 않는다. -->
+</Project>

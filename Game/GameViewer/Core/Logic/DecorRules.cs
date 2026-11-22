@@ -30,7 +30,9 @@ namespace GameViewer.Core.Logic
                 case MapKind.Crystal: return new[] { new Kind("crystal_blue", 5, 1.5f), new Kind("crystal_purple", 5, 1.5f), new Kind("rock_dark", 2, 1.7f) };
                 case MapKind.Sky: return new[] { new Kind("flowers", 6, 1.3f), new Kind("bush_green", 2, 1.7f), new Kind("rock_grey", 1, 1.8f) };
                 case MapKind.Dark: return new[] { new Kind("rock_dark", 6, 2.0f), new Kind("crystal_purple", 2, 1.4f), new Kind("pillar", 2, 1.6f) };
-                default: return new[] { new Kind("rock_grey", 4, 2.1f), new Kind("bush_green", 5, 1.9f), new Kind("stump", 3, 1.3f), new Kind("flowers", 4, 1.2f), new Kind("mushrooms", 3, 1.1f) };
+                default: return new[] {         // 숲: Quaternius 자연물 팩(CC0)을 미리 렌더한 그림(Tools/render_nature.py)
+                    new Kind("nat_rock", 4, 1.9f), new Kind("nat_rock_moss", 3, 1.9f), new Kind("nat_bush", 4, 1.9f), new Kind("nat_berry", 2, 1.8f), new Kind("nat_flowers", 4, 1.0f),
+                    new Kind("nat_grass", 5, 1.1f), new Kind("nat_plant", 2, 1.3f), new Kind("nat_stump", 2, 1.5f), new Kind("nat_log", 2, 2.0f), new Kind("mushrooms", 2, 1.1f) };
             }
         }
 

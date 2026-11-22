@@ -53,6 +53,8 @@ public abstract class UdpService : IDisposable, IAsyncDisposable
     // IPv4 UDP 데이터그램 페이로드 최대 크기
     private const int MaxUdpPayload = 65507;
 
+    private const int RecvErrorBackoffAfter = 10;      // 연속 오류가 이 횟수에 이르면 즉시 재시도 대신 백오프
+
     private sealed class RecvSlot
     {
         public SocketAsyncEventArgs Args = new SocketAsyncEventArgs();
@@ -361,18 +363,17 @@ public abstract class UdpService : IDisposable, IAsyncDisposable
                     return false;
                 }
 
-                // 알 수 없는 오류가 연속되면 CPU 를 태우는 루프가 되지 않도록 이 슬롯을 중단한다.
-                if (++slot.ErrorStreak >= 100)
-                {
-                    Log(NetLogLevel.Error, $"UDP 수신 오류가 연속되어 슬롯을 중단합니다: {SocketUtils.GetErrorText(args.SocketError)}");
-                    EndRecv();
-                    return false;
-                }
+                if (slot.ErrorStreak == 0 || slot.ErrorStreak == RecvErrorBackoffAfter)
+                    Log(NetLogLevel.Warning, $"UDP 수신 오류: {SocketUtils.GetErrorText(args.SocketError)}" + (slot.ErrorStreak == 0 ? "" : $" (연속 {RecvErrorBackoffAfter}회: 재시도 간격을 늘립니다)"));
 
-                if (slot.ErrorStreak == 1)
-                    Log(NetLogLevel.Warning, $"UDP 수신 오류: {SocketUtils.GetErrorText(args.SocketError)}");
+                // 알 수 없는 오류가 계속되면 CPU 를 태우는 루프가 되지 않도록 재시도 간격을 늘린다(슬롯을 영구 중단하지 않는다:
+                // 일시적인 네트워크 장애가 끝나면 스스로 수신을 되찾는다). 종료 중이면 RegisterRecv 가 슬롯을 마무리한다.
+                if (++slot.ErrorStreak < RecvErrorBackoffAfter)
+                    return true;
 
-                return true;
+                int delayMs = (int)Core.Util.BackoffState.ComputeDelayMs(slot.ErrorStreak - RecvErrorBackoffAfter + 1, 50, 1000, 3);
+                Core.Util.JobTimer.Shared.Reserve(delayMs, () => RegisterRecv(slot));
+                return false;
         }
     }
 

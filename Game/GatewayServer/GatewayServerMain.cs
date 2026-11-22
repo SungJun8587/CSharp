@@ -83,6 +83,13 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     {
         _options = options;
 
+        // 타임아웃이 주기 이하이면 정상 존 서버도 하트비트 사이에 끊긴 것으로 보고 연결을 끊는다.
+        if (options.HeartbeatTimeoutMs <= options.HeartbeatIntervalMs)
+        {
+            LogManager.Error("[GatewayServerMain] HeartbeatTimeoutMs must be greater than HeartbeatIntervalMs. timeout={0}, interval={1}", options.HeartbeatTimeoutMs, options.HeartbeatIntervalMs);
+            return false;
+        }
+
         if (!OpenStore(options))
             return false;
 
@@ -90,13 +97,17 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (!IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zoneIp) || !IPAddress.TryParse(options.ClientBindIp, out IPAddress? clientIp))
         {
             LogManager.Error("[GatewayServerMain] invalid bind address. client={0}, zone={1}", options.ClientBindIp, options.ZoneBindIp);
+            Stop();         // 연 저장소를 닫는다
             return false;
         }
 
         ServerService zone = new ServerService(new IPEndPoint(zoneIp, options.ZonePort), () => new GatewayZoneSession(this),
             new NetServiceOptions { MaxSessionCount = options.MaxZoneSessions, NoDelay = true, KeepAlive = true, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwZone") });
         if (!zone.Start())
+        {
+            Stop();         // 연 저장소를 닫는다
             return false;
+        }
         _zoneService = zone;
 
         ServerService client = new ServerService(new IPEndPoint(clientIp, options.ClientPort), () => new GatewayClientSession(this),
@@ -155,7 +166,26 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
 #if USE_MYSQL
             try
             {
-                inner = new Game.Persistence.MySql.MySqlPlayerStore(options.MySqlConnectionString);
+                // 같은 MySqlDb 를 마이그레이션과 저장소가 함께 쓴다(연결 풀과 서킷 브레이커를 하나로).
+                Core.Data.MySqlDb gameDb = new Core.Data.MySqlDb(options.MySqlConnectionString, name: "game");
+                try
+                {
+                    if (options.SchemaDir.Length != 0)
+                    {
+                        // "embedded" 이면 실행 파일에 내장된 스크립트, 아니면 그 폴더의 스크립트를 쓴다.
+                        System.Collections.Generic.IReadOnlyList<Core.Data.MigrationScript> scripts = options.SchemaDir == "embedded"
+                            ? Core.Data.MigrationScripts.FromAssembly(typeof(IPlayerStore).Assembly, "Game.Persistence.Schema.")
+                            : Core.Data.MigrationScripts.FromDirectory(options.SchemaDir);
+                        int applied = Core.Data.MigrationRunner.MigrateAsync(gameDb, scripts, CancellationToken.None).GetAwaiter().GetResult();
+                        LogManager.Info("[GatewayServerMain] schema migration done. applied={0}", applied);
+                    }
+                    inner = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true);
+                }
+                catch
+                {
+                    gameDb.Dispose();
+                    throw;
+                }
             }
             catch (Exception e)
             {
@@ -368,16 +398,25 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         return true;
     }
 
+    private const int PlayerLoadTimeoutMs = 10_000;     // 저장소 읽기 제한 시간(ms)
+
     /// <summary>저장소에서 상태를 읽어 보관 상태로 올린 뒤 입장을 이어간다. 저장된 적이 없으면(새 캐릭터) 상태 없이 입장한다.
     /// 읽기에 실패하면 입장시키지 않는다: 빈 상태로 입장시키면 나중에 그 빈 상태가 저장돼 DB 의 좋은 데이터를 덮어쓴다.</summary>
     private void LoadThenEnter(WriteBehindPlayerStore store, GatewayClientSession client, uint zoneId, uint heroId)
     {
         ulong charId = client.CharId;
-        store.LoadAsync(charId, CancellationToken.None).ContinueWith(t =>
+        // DB 가 응답하지 않아도 입장 요청이 끝없이 매달리지 않도록 읽기에 제한 시간을 둔다.
+        CancellationTokenSource loadCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
+        store.LoadAsync(charId, loadCts.Token).ContinueWith(t =>
         {
+            loadCts.Dispose();
             if (t.IsFaulted || t.IsCanceled)
             {
-                LogManager.Error("[GatewayServerMain] player load failed. charId={0}: {1}", charId, t.Exception?.GetBaseException().Message ?? "canceled");
+                Exception? err = t.Exception?.GetBaseException();
+                if (err is CircuitOpenException)
+                    LogManager.Warning("[GatewayServerMain] player load rejected (database circuit open). charId={0}", charId);
+                else
+                    LogManager.Error("[GatewayServerMain] player load failed. charId={0}: {1}", charId, err?.Message ?? "canceled");
                 SendEnterZoneRes(client, GatewayResult.ZoneError, zoneId, 0.0f, 0.0f);     // 이 시점엔 아직 존을 점유하지 않았다
                 return;
             }
@@ -627,7 +666,9 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         ulong charId = save.State.CharId;
         _states[charId] = new StoredState(save.State, Environment.TickCount64 + StateTtlMs);
         _store?.Enqueue(save.State);                // DB 로는 비동기로 내려 쓴다(패킷 처리는 기다리지 않는다)
-        ReleaseSavePending(charId);
+        // 중간 저장(플레이어가 아직 존에 있음)은 퇴장 대기를 풀지 않는다. 풀면 퇴장 때의 도착 지점이 없는 상태로 다음 입장이 처리된다.
+        if (!save.State.Interim)
+            ReleaseSavePending(charId);
         return true;
     }
 

@@ -41,7 +41,7 @@ namespace GameViewer.App.Render
         private static bool OnScreen(Entity e, ViewState v, long now)
         {
             float x, y; e.PosAt(now, out x, out y);
-            float px = v.ToScreenX(x), py = v.ToScreenY(y);
+            float px, py; v.ToScreen(x, y, out px, out py);
             return px >= 0f && px <= v.Width && py >= 0f && py <= v.Height;
         }
 
@@ -228,7 +228,7 @@ namespace GameViewer.App.Render
                 Entity e = kv.Value;
                 if (!e.IsBoss || e.Dead) continue;
                 float x, y; e.PosAt(now, out x, out y);
-                float px = v.ToScreenX(x), py = v.ToScreenY(y);
+                float px, py; v.ToScreen(x, y, out px, out py);
                 if (px > 30 && px < v.Width - 30 && py > 30 && py < v.Height - 30) continue;
                 float cx = v.Width / 2f, cy = v.Height / 2f;
                 float dx = px - cx, dy = py - cy;

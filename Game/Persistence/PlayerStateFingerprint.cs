@@ -1,0 +1,49 @@
+﻿// PlayerStateFingerprint.cs : PlayerState 를 저장 표(구역)별 64비트 지문으로 줄인다. 저장소가 "바뀐 표만 쓰기"에 쓴다(Core.Util.FingerprintCache).
+using System;
+using System.Collections.Generic;
+using Core.Util;
+using Game.ZoneCommon;
+
+namespace Game.Persistence;
+
+public static class PlayerStateFingerprint
+{
+    public const int Player = 0;      // players 행(영웅, 체력, 도착 지점, 레벨, 경험치)
+    public const int Wallet = 1;      // player_currency
+    public const int Skills = 2;      // player_skill
+    public const int Items = 3;       // player_items
+    public const int SectionCount = 4;
+
+    public const uint PlayerBit = 1u << Player;
+    public const uint WalletBit = 1u << Wallet;
+    public const uint SkillsBit = 1u << Skills;
+    public const uint ItemsBit = 1u << Items;
+
+    /// <summary>구역별 지문. 저장 대상이 되는 모든 값(순서 포함)이 들어간다. CharId 는 키라서 넣지 않는다.</summary>
+    public static ulong[] Compute(PlayerState s)
+    {
+        ulong[] h = new ulong[SectionCount];
+
+        Hash64 p = Hash64.Create();
+        p.Add(s.HeroId); p.Add(s.HasVitals); p.Add(s.Hp); p.Add(s.Mp);
+        p.Add(s.ArrivalZone); p.Add(s.ArrivalX); p.Add(s.ArrivalY); p.Add(s.Level); p.Add(s.Exp);
+        h[Player] = p.Value;
+
+        Hash64 w = Hash64.Create();
+        w.Add(s.Wallet.Count);
+        foreach (KeyValuePair<uint, uint> kv in s.Wallet) { w.Add(kv.Key); w.Add(kv.Value); }
+        h[Wallet] = w.Value;
+
+        Hash64 k = Hash64.Create();
+        k.Add(s.Skills.Count);
+        foreach (KeyValuePair<uint, byte> kv in s.Skills) { k.Add(kv.Key); k.Add((uint)kv.Value); }
+        h[Skills] = k.Value;
+
+        Hash64 i = Hash64.Create();
+        i.Add(s.Items.Count);
+        for (int n = 0; n < s.Items.Count; ++n) { i.Add(s.Items[n].Key); i.Add(s.Items[n].Value); }       // 칸 번호는 목록 순서라 순서가 곧 칸이다
+        h[Items] = i.Value;
+
+        return h;
+    }
+}

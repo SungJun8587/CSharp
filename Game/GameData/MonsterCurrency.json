@@ -169,6 +169,181 @@
       "ChancePermille": 800
     },
     {
+      "MonsterId": 25,
+      "CurrencyId": 1,
+      "MinAmount": 11,
+      "MaxAmount": 22,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 26,
+      "CurrencyId": 1,
+      "MinAmount": 12,
+      "MaxAmount": 24,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 27,
+      "CurrencyId": 1,
+      "MinAmount": 14,
+      "MaxAmount": 27,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 28,
+      "CurrencyId": 1,
+      "MinAmount": 14,
+      "MaxAmount": 29,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 29,
+      "CurrencyId": 1,
+      "MinAmount": 16,
+      "MaxAmount": 31,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 30,
+      "CurrencyId": 1,
+      "MinAmount": 19,
+      "MaxAmount": 38,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 31,
+      "CurrencyId": 1,
+      "MinAmount": 20,
+      "MaxAmount": 41,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 32,
+      "CurrencyId": 1,
+      "MinAmount": 22,
+      "MaxAmount": 45,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 33,
+      "CurrencyId": 1,
+      "MinAmount": 25,
+      "MaxAmount": 50,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 34,
+      "CurrencyId": 1,
+      "MinAmount": 27,
+      "MaxAmount": 54,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 35,
+      "CurrencyId": 1,
+      "MinAmount": 29,
+      "MaxAmount": 58,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 36,
+      "CurrencyId": 1,
+      "MinAmount": 32,
+      "MaxAmount": 64,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 37,
+      "CurrencyId": 1,
+      "MinAmount": 39,
+      "MaxAmount": 78,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 38,
+      "CurrencyId": 1,
+      "MinAmount": 41,
+      "MaxAmount": 82,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 39,
+      "CurrencyId": 1,
+      "MinAmount": 45,
+      "MaxAmount": 90,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 40,
+      "CurrencyId": 1,
+      "MinAmount": 47,
+      "MaxAmount": 94,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 41,
+      "CurrencyId": 1,
+      "MinAmount": 51,
+      "MaxAmount": 102,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 42,
+      "CurrencyId": 1,
+      "MinAmount": 56,
+      "MaxAmount": 112,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 43,
+      "CurrencyId": 1,
+      "MinAmount": 61,
+      "MaxAmount": 122,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 44,
+      "CurrencyId": 1,
+      "MinAmount": 71,
+      "MaxAmount": 142,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 45,
+      "CurrencyId": 1,
+      "MinAmount": 75,
+      "MaxAmount": 150,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 46,
+      "CurrencyId": 1,
+      "MinAmount": 82,
+      "MaxAmount": 165,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 47,
+      "CurrencyId": 1,
+      "MinAmount": 95,
+      "MaxAmount": 190,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 48,
+      "CurrencyId": 1,
+      "MinAmount": 108,
+      "MaxAmount": 215,
+      "ChancePermille": 800
+    },
+    {
+      "MonsterId": 49,
+      "CurrencyId": 1,
+      "MinAmount": 130,
+      "MaxAmount": 260,
+      "ChancePermille": 800
+    },
+    {
       "MonsterId": 101,
       "CurrencyId": 1,
       "MinAmount": 400,

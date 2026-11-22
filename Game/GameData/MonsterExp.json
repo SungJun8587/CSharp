@@ -97,6 +97,106 @@
       "Exp": 134
     },
     {
+      "MonsterId": 25,
+      "Exp": 22
+    },
+    {
+      "MonsterId": 26,
+      "Exp": 24
+    },
+    {
+      "MonsterId": 27,
+      "Exp": 27
+    },
+    {
+      "MonsterId": 28,
+      "Exp": 29
+    },
+    {
+      "MonsterId": 29,
+      "Exp": 31
+    },
+    {
+      "MonsterId": 30,
+      "Exp": 38
+    },
+    {
+      "MonsterId": 31,
+      "Exp": 41
+    },
+    {
+      "MonsterId": 32,
+      "Exp": 45
+    },
+    {
+      "MonsterId": 33,
+      "Exp": 50
+    },
+    {
+      "MonsterId": 34,
+      "Exp": 54
+    },
+    {
+      "MonsterId": 35,
+      "Exp": 58
+    },
+    {
+      "MonsterId": 36,
+      "Exp": 64
+    },
+    {
+      "MonsterId": 37,
+      "Exp": 78
+    },
+    {
+      "MonsterId": 38,
+      "Exp": 82
+    },
+    {
+      "MonsterId": 39,
+      "Exp": 90
+    },
+    {
+      "MonsterId": 40,
+      "Exp": 94
+    },
+    {
+      "MonsterId": 41,
+      "Exp": 102
+    },
+    {
+      "MonsterId": 42,
+      "Exp": 112
+    },
+    {
+      "MonsterId": 43,
+      "Exp": 122
+    },
+    {
+      "MonsterId": 44,
+      "Exp": 142
+    },
+    {
+      "MonsterId": 45,
+      "Exp": 150
+    },
+    {
+      "MonsterId": 46,
+      "Exp": 165
+    },
+    {
+      "MonsterId": 47,
+      "Exp": 190
+    },
+    {
+      "MonsterId": 48,
+      "Exp": 215
+    },
+    {
+      "MonsterId": 49,
+      "Exp": 260
+    },
+    {
       "MonsterId": 101,
       "Exp": 800
     },

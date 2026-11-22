@@ -1,6 +1,7 @@
 ﻿// Log.cs : implementation of the Log and LogManager classes.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -229,16 +230,17 @@ public sealed class Log : IDisposable
             return;
         }
 
-        WriteNow(type, now, line, _output);
+        WriteNow(type, now, line, _output, flush: true);
     }
 
     // 쓰기 스레드(또는 동기 모드의 호출 스레드)에서 parts 에 해당하는 출력을 한다.
-    internal void WriteNow(LogType type, DateTime now, string line, LogOutput parts)
+    // flush=false 면 파일 버퍼를 비우지 않는다: 호출자(LogPump)가 한 번에 모아 FlushFile 한다.
+    internal void WriteNow(LogType type, DateTime now, string line, LogOutput parts, bool flush)
     {
         lock (_sync)
         {
             if ((parts & LogOutput.File) != 0)
-                WriteFile(now, line);
+                WriteFile(now, line, flush);
 
             if ((parts & LogOutput.Console) != 0)
                 WriteConsole(type, Truncate(line));
@@ -248,7 +250,25 @@ public sealed class Log : IDisposable
         }
     }
 
-    private void WriteFile(DateTime now, string line)
+    // 열려 있는 로그 파일의 버퍼를 디스크로 보낸다(LogPump 가 큐를 비운 뒤 한 번 호출).
+    internal void FlushFile()
+    {
+        lock (_sync)
+        {
+            if (_writer == null)
+                return;
+
+            try { _writer.Flush(); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ObjectDisposedException)
+            {
+                CloseWriter();
+                _retryPending = true;
+                _retryAfterMs = TimeUtil.MonotonicNowMillis() + FileRetryDelayMs;
+            }
+        }
+    }
+
+    private void WriteFile(DateTime now, string line, bool flush)
     {
         if (_directory.Length == 0)
             return; // 초기화되지 않음
@@ -267,11 +287,13 @@ public sealed class Log : IDisposable
 
                 // 다른 프로세스가 읽을 수는 있지만 사용 중인 파일을 삭제/이름 변경할 수는 없다.
                 var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                _writer = new StreamWriter(stream, s_encoding) { AutoFlush = true };
+                _writer = new StreamWriter(stream, s_encoding);      // 줄마다 flush 하지 않는다(syscall 절약): 동기 모드는 줄마다, 비동기 모드는 LogPump 가 묶어서
                 _currentPath = path;
             }
 
             _writer.WriteLine(line);
+            if (flush)
+                _writer.Flush();
             _retryPending = false;
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
@@ -546,18 +568,46 @@ internal sealed class LogPump
         }
     }
 
+    private const int FlushEvery = 256;     // 큐가 계속 차 있어도 이만큼 쓰면 한 번은 디스크로 보낸다
+
     private void Run()
     {
+        var touched = new HashSet<Log>();
         while (true)
         {
+            int done = 0;
             while (_queue.TryDequeue(out Entry e))
             {
-                try { e.Log.WriteNow(e.Type, e.Time, e.Line, e.Parts); }
+                try
+                {
+                    e.Log.WriteNow(e.Type, e.Time, e.Line, e.Parts, flush: false);
+                    if ((e.Parts & LogOutput.File) != 0)
+                        touched.Add(e.Log);
+                }
                 catch { /* 로그 출력이 쓰기 스레드를 죽이지 않게 한다 */ }
-                Interlocked.Decrement(ref _count);
+
+                if (++done >= FlushEvery)
+                {
+                    FlushTouched(touched, ref done);
+                }
             }
+            FlushTouched(touched, ref done);
             _signal.WaitOne();
         }
+    }
+
+    // 쓴 파일을 한꺼번에 flush 한 뒤에 줄 수를 줄인다: Flush()/WaitEmpty 가 "디스크까지 갔다"를 보장하도록.
+    private void FlushTouched(HashSet<Log> touched, ref int done)
+    {
+        foreach (Log log in touched)
+        {
+            try { log.FlushFile(); }
+            catch { }
+        }
+        touched.Clear();
+        if (done > 0)
+            Interlocked.Add(ref _count, -done);
+        done = 0;
     }
 
     /// <summary>두 큐가 빌 때까지(쓰기가 끝날 때까지) 기다린다. 전체 제한 시간은 timeoutMs.</summary>

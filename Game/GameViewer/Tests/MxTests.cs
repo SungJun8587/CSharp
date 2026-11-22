@@ -1,4 +1,5 @@
 ﻿using GameViewer.Core.Logic;
+using Core.Gfx;
 
 namespace GameViewer.Tests
 {

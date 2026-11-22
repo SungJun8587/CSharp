@@ -44,7 +44,10 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     private int _view = 1;              // 시야 반경 (셀 단위)
     private int _entityCount;           // 등록된 엔티티 수
     private bool _dispatching;          // 통지 콜백 실행 중 여부 (재진입 방지)
-    private AoiCell<TEntity>[] _cells = Array.Empty<AoiCell<TEntity>>();
+    private AoiCell<TEntity>?[] _cells = Array.Empty<AoiCell<TEntity>?>();
+
+    /// <summary>셀 수 상한. 셀은 처음 쓸 때 만들지만 배열은 미리 잡으므로 상한을 작게 둔다(오설정된 셀 크기를 거부한다).</summary>
+    public const long MaxCells = 1L << 20;
 
     /// <summary>
     /// 영역과 셀 크기를 지정해 격자를 구성한다.
@@ -60,7 +63,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
 
         double cols = Math.Ceiling((double)(maxX - minX) / cellSize);
         double rows = Math.Ceiling((double)(maxY - minY) / cellSize);
-        if (cols * rows > 16.0 * 1024.0 * 1024.0)
+        if (cols * rows > MaxCells)
             return false;       // 셀 수가 비정상적으로 많은 설정(셀 크기 오설정)을 거부
 
         _minX = minX;
@@ -72,9 +75,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         _view = viewCells;
         _hysteresis = hysteresis;
 
-        _cells = new AoiCell<TEntity>[(long)_cols * _rows];
-        for (int i = 0; i < _cells.Length; ++i)
-            _cells[i] = new AoiCell<TEntity>();
+        _cells = new AoiCell<TEntity>?[(long)_cols * _rows];      // 셀 객체는 처음 쓸 때 만든다(빈 셀이 대부분인 큰 존의 메모리를 아낀다)
         _entityCount = 0;
         return true;
     }
@@ -193,7 +194,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         {
             for (int x = Math.Max(cx - _view, 0); x <= Math.Min(cx + _view, _cols - 1); ++x)
             {
-                AoiCell<TEntity> cell = _cells[(long)y * _cols + x];
+                AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
+                if (cell == null)
+                    continue;
                 VisitList(cell.Watchers, entity, fn);
                 if (includeOthers)
                     VisitList(cell.Others, entity, fn);
@@ -217,7 +220,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         {
             for (int x = x0; x <= x1; ++x)
             {
-                AoiCell<TEntity> cell = _cells[(long)y * _cols + x];
+                AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
+                if (cell == null)
+                    continue;
                 VisitInRadius(cell.Watchers, center, radiusSq, fn);
                 if (includeOthers)
                     VisitInRadius(cell.Others, center, radiusSq, fn);
@@ -260,7 +265,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <summary>엔티티를 셀 목록 끝에 삽입하고 소속 정보를 기록한다.</summary>
     private void InsertToCell(TEntity entity, int cellIdx)
     {
-        AoiCell<TEntity> owner = _cells[cellIdx];
+        AoiCell<TEntity> owner = _cells[cellIdx] ??= new AoiCell<TEntity>();
         List<TEntity> cell = entity._aoiNode.Watcher ? owner.Watchers : owner.Others;
 
         entity._aoiNode.CellIdx = cellIdx;
@@ -271,7 +276,7 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <summary>엔티티를 소속 셀에서 O(1)로 제거한다. (마지막 원소와 교체 후 pop)</summary>
     private void EraseFromCell(TEntity entity)
     {
-        AoiCell<TEntity> owner = _cells[entity._aoiNode.CellIdx];
+        AoiCell<TEntity> owner = _cells[entity._aoiNode.CellIdx]!;
         List<TEntity> cell = entity._aoiNode.Watcher ? owner.Watchers : owner.Others;
 
         TEntity last = cell[cell.Count - 1];
@@ -309,7 +314,9 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
                     if (excludeCell >= 0 && Math.Abs(x - ex) <= _view && Math.Abs(y - ey) <= _view)
                         continue;
 
-                    AoiCell<TEntity> cell = _cells[(long)y * _cols + x];
+                    AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
+                    if (cell == null)
+                        continue;
                     Dispatch(entity, cell.Watchers, enter);
                     if (scanOthers)
                         Dispatch(entity, cell.Others, enter);

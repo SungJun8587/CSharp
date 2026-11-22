@@ -2,6 +2,7 @@
 // ForestLighting.cs : 태양 방향, 안개 농도, 그림자 지도용 행렬, 태양의 화면 위치(빛줄기 기준점).
 //***************************************************************************
 using System;
+using Core.Gfx;
 
 namespace GameViewer.App.Forest
 {

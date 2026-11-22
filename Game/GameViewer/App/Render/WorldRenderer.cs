@@ -33,7 +33,7 @@ namespace GameViewer.App.Render
 
         private struct Drawable
         {
-            public float Y;
+            public float X, Y, WY;       // WY = 지역 투영에 쓰는 실제 월드 y (Y 는 정렬용)
             public int Kind;        // 0 나무, 1 엔티티, 2 장식
             public int Index;
             public Entity Ent;
@@ -99,10 +99,12 @@ namespace GameViewer.App.Render
                 if (!d.Blocks[i].IsCircle)
                 {
                     BlockRow rb = d.Blocks[i];
+                    bool loc = v.BeginLocal(rb.X + rb.W * 0.5f, rb.Y + rb.H * 0.5f);
                     if (desert) Props.DrawRuin(g, v, rb, i);
                     else if (ZoneTheme.IsPool(ZoneTheme.CurrentZoneId, rb.X, rb.Y, rb.W, rb.H)) { if (biome) _pools.Draw(g, v, kind, rb, i, now); else _ponds.Draw(g, v, rb, i, now); }
                     else if (biome) Biome.DrawRuin(g, v, kind, rb, i);
                     else DrawRock(g, v, rb, i);
+                    if (loc) v.EndLocal();
                 }
 
             Sub(0);
@@ -113,19 +115,20 @@ namespace GameViewer.App.Render
             // 나무 + 엔티티를 Y 순서로 (아래쪽일수록 앞). 화면 밖은 넣지 않는다.
             _sorted.Clear();
             float margin = 6f;
-            float wx0 = v.ToWorldX(-100) - margin, wx1 = v.ToWorldX(v.Width + 100) + margin, wy0 = v.ToWorldY(-100) - margin, wy1 = v.ToWorldY(v.Height + 200) + margin;
+            float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
+            wx0 -= margin; wx1 += margin; wy0 -= margin; wy1 += margin + 100f / (float)Math.Max(1.0, v.Scale);
             for (int i = 0; i < d.Blocks.Count; ++i)
             {
                 BlockRow b = d.Blocks[i];
                 if (!b.IsCircle || b.X < wx0 || b.X > wx1 || b.Y < wy0 || b.Y > wy1) continue;
-                Drawable dr = new Drawable(); dr.Y = b.Y + b.R * 0.6f; dr.Kind = 0; dr.Index = i; _sorted.Add(dr);
+                Drawable dr = new Drawable(); dr.X = b.X; dr.WY = b.Y + b.R * 0.6f; dr.Y = dr.WY; dr.Kind = 0; dr.Index = i; _sorted.Add(dr);
             }
             foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
             {
                 Entity e = kv.Value;
                 float x, y; e.PosAt(now, out x, out y);
                 if (x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
-                Drawable dr = new Drawable(); dr.Y = e.Dead ? y - 1000f : y; dr.Kind = 1; dr.Ent = e; _sorted.Add(dr);      // 시체는 항상 살아있는 것 뒤
+                Drawable dr = new Drawable(); dr.X = x; dr.WY = y; dr.Y = e.Dead ? y - 1000f : y; dr.Kind = 1; dr.Ent = e; _sorted.Add(dr);      // 시체는 항상 살아있는 것 뒤
             }
             _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
             int df, dl; _decor.Range(wy0, wy1, out df, out dl);
@@ -133,7 +136,7 @@ namespace GameViewer.App.Render
             {
                 DecorItem it = _decor.Item(i);
                 if (it.X < wx0 || it.X > wx1) continue;
-                Drawable dr = new Drawable(); dr.Y = it.Y; dr.Kind = 2; dr.Index = i; _sorted.Add(dr);
+                Drawable dr = new Drawable(); dr.X = it.X; dr.WY = it.Y; dr.Y = it.Y; dr.Kind = 2; dr.Index = i; _sorted.Add(dr);
             }
             _sorted.Sort(ByY);
             Sub(2);
@@ -141,6 +144,7 @@ namespace GameViewer.App.Render
             for (int i = 0; i < _sorted.Count; ++i)
             {
                 Drawable dr = _sorted[i];
+                bool local = v.BeginLocal(dr.X, dr.WY);
                 if (dr.Kind == 0)
                 {
                     BlockRow b = d.Blocks[dr.Index];
@@ -151,8 +155,10 @@ namespace GameViewer.App.Render
                 }
                 else if (dr.Kind == 2) { _decor.Draw(g, v, _decor.Item(dr.Index)); Sub(4); }
                 else { DrawEntity(g, s, dr.Ent, v, now); Sub(5); }
+                if (local) v.EndLocal();
             }
 
+            DrawItemFlies(g, s, v, now);
             _fx.DrawAir(g, s, v, now);
             Sub(6);
             DrawOverheads(g, s, v, now);
@@ -190,17 +196,116 @@ namespace GameViewer.App.Render
         // ------------------------------------------------------------------ 엔티티
 
         /// <summary>지면 아이템(드롭): 영웅/몬스터 몸 대신 바닥에서 살짝 떠서 반짝이는 보석 모양으로 그린다.</summary>
+        /// <summary>바닥에 떨어진 아이템: 튀어 오르며 떨어지는 연출, 등급 색 빛 고리/기둥, 종류별 그림(물약 병/주문서/장비/보석), 떠다니는 반짝임.</summary>
         private void DrawGroundItem(IGfx g, Entity e, ViewState v, long now, float sx, float sy)
         {
+            GameViewer.Core.Ui.ItemInfo info = WorldModel.ItemInfoOf(e.TemplateId);
+            int grade = info != null ? info.Grade : 0;
+            int gc = global::Core.Ui.UiTheme.Grade(grade);
+            Color gcol = Color.FromArgb(255, (gc >> 16) & 255, (gc >> 8) & 255, gc & 255);
             float r = v.Px(0.55f);
-            float bob = (float)Math.Sin(now / 260.0 + (e.Id & 15)) * v.Px(0.12f);
-            float cy = sy - v.Px(0.55f) + bob;
-            g.FillEllipse(_res.Brush(70, 0, 0, 0), sx - r * 1.1f, sy - r * 0.28f, r * 2.2f, r * 0.56f);
-            _fx.Glow(g, Color.FromArgb(255, 235, 140), sx, cy, r * 2.4f, r * 2.4f, 0.55f + 0.2f * (float)Math.Sin(now / 200.0));
-            PointF[] d = new PointF[] { new PointF(sx, cy - r), new PointF(sx + r * 0.8f, cy), new PointF(sx, cy + r), new PointF(sx - r * 0.8f, cy) };
-            g.FillPolygon(_res.Brush(255, 255, 214, 90), d);
-            g.DrawPolygon(_res.Pen(255, 140, 90, 20, 1.5f), d);
-            if (e.Id == v.SelectedId) g.DrawEllipse(_res.Pen(210, 255, 232, 130, 2f), sx - r * 1.3f, sy - r * 0.5f, r * 2.6f, r);
+            long age = now - e.AppearMs;
+            // 떨어지는 연출: 0.45초 포물선, 이어서 작은 반동 한 번
+            float lift = 0f;
+            if (age >= 0 && age < 450) { float t = age / 450f; lift = 2.2f * 4f * t * (1f - t); }
+            else if (age >= 450 && age < 700) { float t = (age - 450) / 250f; lift = 0.35f * 4f * t * (1f - t); }
+            bool landed = age >= 450 || age < 0;
+            float bob = landed ? (float)Math.Sin(now / 300.0 + (e.Id & 15)) * v.Px(0.07f) : 0f;
+            float cy = sy - v.Px(0.78f) - v.Px(lift) + bob;
+            float shrink = 1f / (1f + lift * 0.6f);
+
+            // 땅의 빛 고리(등급 색) + 그림자
+            _fx.Glow(g, gcol, sx, sy, r * 2.3f, r * 0.95f, grade >= 1 ? 0.55f : 0.32f);
+            g.FillEllipse(_res.Brush((int)(80 * shrink), 0, 0, 0), sx - r * 0.95f * shrink, sy - r * 0.24f * shrink, r * 1.9f * shrink, r * 0.48f * shrink);
+            if (landed) g.DrawEllipse(_res.Pen(90 + (int)(50 * Math.Sin(now / 260.0 + (e.Id & 7))), gcol.R, gcol.G, gcol.B, 1.2f), sx - r * 1.25f, sy - r * 0.32f, r * 2.5f, r * 0.64f);
+            // 빛기둥: 고급 이상(등급이 높을수록 굵고 밝다)
+            if (grade >= 1 && landed)
+                _fx.Beam(g, gcol, sx, sy, sy - v.Px(2.6f + grade * 0.5f), v.Px(0.18f + grade * 0.05f), 0.4f + 0.15f * (float)Math.Sin(now / 350.0));
+            // 아이템 뒤의 후광
+            _fx.Glow(g, gcol, sx, cy, r * 1.6f, r * 1.6f, 0.38f + 0.14f * (float)Math.Sin(now / 230.0));
+
+            ItemGlyph.Draw(g, _res, e.TemplateId, info, grade, sx, cy, r);
+
+            // 반짝임: 아이템 둘레를 천천히 도는 작은 별
+            if (landed)
+                for (int i = 0; i < 3; ++i)
+                {
+                    double ph = now / 700.0 + i * 2.1 + (e.Id & 7);
+                    float a = (float)(0.5 + 0.5 * Math.Sin(ph * 2.0));
+                    float qx = sx + (float)Math.Cos(ph) * r * 1.05f, qy = cy + (float)Math.Sin(ph * 1.3) * r * 0.9f, u = r * (0.16f + 0.14f * a);
+                    Pen sp = _res.Pen((int)(60 + 190 * a), 255, 250, 210, 1.3f);
+                    g.DrawLine(sp, qx - u, qy, qx + u, qy);
+                    g.DrawLine(sp, qx, qy - u, qx, qy + u);
+                }
+            if (e.Id == v.SelectedId) g.DrawEllipse(_res.Pen(220, 255, 232, 130, 2f), sx - r * 1.5f, sy - r * 0.42f, r * 3f, r * 0.84f);
+        }
+
+        /// <summary>주운 아이템이 바닥에서 내 가슴 쪽으로 가속하며 빨려 든다. 닿으면 작은 고리가 번진다. 남이 주웠거나 사라진 아이템은 제자리에서 작아지며 사라진다.</summary>
+        private void DrawItemFlies(IGfx g, ViewerSession s, ViewState v, long now)
+        {
+            List<ItemFly> list = s.World.ItemFlies;
+            if (list.Count == 0 || s.World.Self == null) return;
+            float px, py; s.World.Self.PosAt(now, out px, out py);
+            float tx, ty; v.ToScreen(px, py, out tx, out ty);
+            ty -= v.Px(1.1f);
+            for (int i = 0; i < list.Count; ++i)
+            {
+                ItemFly f = list[i];
+                long age = now - f.StartMs;
+                if (age < 0) continue;
+                GameViewer.Core.Ui.ItemInfo info = WorldModel.ItemInfoOf(f.ItemId);
+                int grade = info != null ? info.Grade : 0;
+                int gc = global::Core.Ui.UiTheme.Grade(grade);
+                Color gcol = Color.FromArgb(255, (gc >> 16) & 255, (gc >> 8) & 255, gc & 255);
+                float sx, sy; v.ToScreen(f.X, f.Y, out sx, out sy);
+                float r = v.Px(0.55f);
+                float cy0 = sy - v.Px(0.78f);
+                if (f.Mine)
+                {
+                    const float FlyMs = 420f;
+                    float t = Math.Min(1f, age / FlyMs);
+                    float e = t * t * (1.6f - 0.6f * t);                    // 가속하며 빨려 든다
+                    float cx = sx + (tx - sx) * e, cy = cy0 + (ty - cy0) * e - (float)Math.Sin(Math.PI * t) * v.Px(0.9f);      // 살짝 위로 휘어 간다
+                    if (t < 1f)
+                    {
+                        // 꼬리: 지나온 길을 따라 옅어지는 점들
+                        for (int k = 1; k <= 4; ++k)
+                        {
+                            float tt = Math.Max(0f, t - k * 0.06f), ee = tt * tt * (1.6f - 0.6f * tt);
+                            float qx = sx + (tx - sx) * ee, qy = cy0 + (ty - cy0) * ee - (float)Math.Sin(Math.PI * tt) * v.Px(0.9f);
+                            float qr = r * (0.5f - 0.1f * k) * (1f - 0.4f * t);
+                            if (qr > 0.5f) g.FillEllipse(_res.Brush((int)(120 - k * 26), gcol.R, gcol.G, gcol.B), qx - qr, qy - qr, qr * 2, qr * 2);
+                        }
+                        _fx.Glow(g, gcol, cx, cy, r * 1.8f, r * 1.8f, 0.6f);
+                        ItemGlyph.Draw(g, _res, f.ItemId, info, grade, cx, cy, r * (1f - 0.55f * t));
+                    }
+                    else
+                    {
+                        // 도착: 가슴에서 고리가 번진다
+                        float u = Math.Min(1f, (age - FlyMs) / 380f);
+                        if (u < 1f)
+                        {
+                            float rr = r * (0.8f + 2.2f * u);
+                            g.DrawEllipse(_res.Pen((int)(220 * (1f - u)), gcol.R, gcol.G, gcol.B, 2f * (1f - u) + 0.5f), tx - rr, ty - rr * 0.8f, rr * 2, rr * 1.6f);
+                            _fx.Glow(g, gcol, tx, ty, r * 2.2f, r * 2.2f, 0.5f * (1f - u));
+                        }
+                    }
+                }
+                else if (age > ItemFly.ResolveMs)
+                {
+                    float u = Math.Min(1f, (age - ItemFly.ResolveMs) / 220f);      // 남이 주웠거나 사라짐: 제자리에서 작아지며 옅어진다
+                    if (u < 1f) ItemGlyph.Draw(g, _res, f.ItemId, info, grade, sx, cy0 - v.Px(0.3f) * u, r * (1f - u));
+                }
+                else
+                    ItemGlyph.Draw(g, _res, f.ItemId, info, grade, sx, cy0, r);       // 결과를 기다리는 동안은 그 자리에 그대로 둔다
+            }
+        }
+
+        private static Color ItemNameColor(Entity e)
+        {
+            GameViewer.Core.Ui.ItemInfo i = WorldModel.ItemInfoOf(e.TemplateId);
+            int c = global::Core.Ui.UiTheme.Grade(i != null ? i.Grade : 0);
+            return Color.FromArgb(255, (c >> 16) & 255, (c >> 8) & 255, c & 255);
         }
 
         private void DrawEntity(IGfx g, ViewerSession s, Entity e, ViewState v, long now)
@@ -251,6 +356,7 @@ namespace GameViewer.App.Render
             CastLight.DrawBack(g, _fx, e, v, look, bx, sy + v.Px(pose.OffY) * 0.6f, now, ShadowStyle.Dark);
             _fx.DrawAura(g, s, e, v, now, sx, sy);
             if (e.IsBoss) DrawBossRune(g, e, v, look, sx, sy, now);
+            if (e.IsBoss) _fx.Boss.DrawCharge(g, e, v, look, bx, sy + v.Px(pose.OffY) * 0.6f, now, BossAccent(e, 0.2f));
             if (e.IsBoss && BossFx.PhaseAura(e.BossPhase) > 0f)
                 _fx.Glow(g, BossAccent(e, 0.45f), bx, sy - v.Px(look.H * 0.35f), v.Px(look.HalfW) * 1.5f, v.Px(look.H) * 0.6f, BossFx.PhaseAura(e.BossPhase) * (0.8f + 0.2f * (float)Math.Sin(now / 350.0)));
             if (v.HoverId == e.Id && !selected) g.DrawEllipse(_res.Pen(200, 255, 255, 255, 2f), sx - rx * 1.05f, sy - rx * 0.42f, rx * 2.1f, rx * 0.84f);
@@ -408,7 +514,8 @@ namespace GameViewer.App.Render
         public void DrawLights(IGfx g, ViewerSession s, ViewState v, long now, float night)
         {
             if (night <= 0.02f) return;
-            float wy0 = v.ToWorldY(-100) - 6f, wy1 = v.ToWorldY(v.Height + 200) + 6f, wx0 = v.ToWorldX(-100) - 6f, wx1 = v.ToWorldX(v.Width + 100) + 6f;
+            float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
+            wx0 -= 6f; wx1 += 6f; wy0 -= 6f; wy1 += 6f + 100f / (float)Math.Max(1.0, v.Scale);
             int df, dl; _decor.Range(wy0, wy1, out df, out dl);
             for (int i = df; i < dl; ++i)
             {
@@ -421,14 +528,18 @@ namespace GameViewer.App.Render
                 else if (it.Name == "mushrooms") { c = Color.FromArgb(255, 170, 120); r = 0.9f; }
                 else continue;
                 float flick = 0.85f + 0.15f * (float)Math.Sin(now / 260.0 + it.X * 3f);
+                bool loc = v.BeginLocal(it.X, it.Y);
                 _fx.Glow(g, c, v.ToScreenX(it.X), v.ToScreenY(it.Y) - v.Px(it.Width * 0.25f), v.Px(r) * it.Width * 0.9f, v.Px(r) * it.Width * 0.65f, Math.Min(1f, night * 0.9f) * flick);
+                if (loc) v.EndLocal();
             }
             Entity me = s.World.Self;
             if (me != null && !me.Dead)
             {
                 float mx, my; me.PosAt(now, out mx, out my);
+                bool loc = v.BeginLocal(mx, my);
                 float sx = v.ToScreenX(mx), sy = v.ToScreenY(my) - v.Px(0.8f);
                 _fx.Glow(g, Color.FromArgb(255, 214, 150), sx, sy, v.Px(7.5f), v.Px(5.5f), 0.5f * night);
+                if (loc) v.EndLocal();
             }
         }
 
@@ -640,7 +751,9 @@ namespace GameViewer.App.Render
                 Entity e = kv.Value;
                 float x, y; e.PosAt(now, out x, out y);
                 Look look = CreatureRenderer.LookOf(e);
+                bool loc = v.BeginLocal(x, y);
                 float sx = v.ToScreenX(x), sy = v.ToScreenY(y) - v.Px(look.H + 0.35f);
+                if (loc) v.EndLocal();
                 if (sx < -100 || sy < -60 || sx > v.Width + 100 || sy > v.Height + 200) continue;
                 bool self0 = e.Id == w.SelfId, selected0 = e.Id == v.SelectedId;
                 if (e.Dead && (e.IsMonster ? now - e.DeadAtMs > AttackPose.DeathGoneMs(e) : now - e.DeadAtMs > 2500) && !selected0) continue;
@@ -665,7 +778,7 @@ namespace GameViewer.App.Render
                 bool self = e.Id == w.SelfId;
                 bool selected = e.Id == v.SelectedId;
                 string name = w.NameOf(e);
-                Color nameColor = e.IsItem ? Color.FromArgb(255, 240, 150) : self ? Color.FromArgb(255, 235, 120) : (e.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
+                Color nameColor = e.IsItem ? ItemNameColor(e) : self ? Color.FromArgb(255, 235, 120) : (e.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
                 if (e.IsBoss) { nameColor = Color.FromArgb(255, 214, 90); name = "★ " + name; }
                 if (selected) nameColor = Color.White;
                 if (e.Dead) nameColor = Color.FromArgb(160, 170, 170, 170);

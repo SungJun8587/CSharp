@@ -101,6 +101,7 @@ namespace GameViewer.Core.Logic
 
             AddDemoBoss();
             for (int i = 0; i < _sims.Count; ++i) EmitSpawn(_sims[i], now);
+            EmitBag(now);
             _last = now;
         }
 
@@ -574,6 +575,64 @@ namespace GameViewer.Core.Logic
 
         // ------------------------------------------------------------------ 내 조작(클라이언트 -> "서버")
 
+        // 데모 가방: 서버가 없으므로 물약 네 종류만 로컬로 흉내 낸다(수량/재사용 대기/회복은 서버와 같은 규칙, MP 는 데모에 없어 마나 물약은 효과 없음으로 거절한다).
+        private readonly Dictionary<uint, uint> _bag = new Dictionary<uint, uint> { { 1001, 12 }, { 1002, 5 }, { 1003, 3 }, { 1005, 2 } };
+        private long _hpPotionReady;      // 마나 물약은 데모에서 항상 거절되므로 재사용 대기를 따로 두지 않는다
+
+        private void EmitBag(long now)
+        {
+            List<uint> ids = new List<uint>(_bag.Keys); ids.Sort();
+            ZcInventoryNotify n = new ZcInventoryNotify { ItemIds = ids.ToArray(), Counts = new uint[ids.Count] };
+            for (int i = 0; i < ids.Count; ++i) n.Counts[i] = _bag[ids[i]];
+            Emit(n.ToBytes(), now);
+        }
+
+        private void UseDemoItem(Sim me, uint id, long now)
+        {
+            bool hpPotion = id == 1001 || id == 1003, known = hpPotion || id == 1002 || id == 1005;
+            uint have; _bag.TryGetValue(id, out have);
+            uint group = hpPotion ? 1u : 2u;
+            long ready = hpPotion ? _hpPotionReady : 0;
+            byte res = ItemUseResult.Ok; uint cd = 1000;
+            if (me.Dead) res = ItemUseResult.Dead;
+            else if (!known) res = ItemUseResult.NotUsable;
+            else if (have == 0) res = ItemUseResult.NotOwned;
+            else if (now < ready) { res = ItemUseResult.Cooldown; cd = (uint)(ready - now); }
+            else if (!hpPotion || (me.Hp >= me.MaxHp && id == 1001)) res = ItemUseResult.NoEffect;
+            if (res != ItemUseResult.Ok)
+            {
+                Emit(new ZcItemUseResNotify { Result = res, ItemId = id, Remaining = have, CooldownGroup = known ? group : 0, CooldownMs = res == ItemUseResult.Cooldown ? cd : 0 }.ToBytes(), now);
+                return;
+            }
+            _bag[id] = have - 1; if (_bag[id] == 0) _bag.Remove(id);
+            _hpPotionReady = now + 1000;
+            int amt = Math.Min(id == 1003 ? 400 : 100, me.MaxHp - me.Hp);
+            if (amt > 0) { me.Hp += amt; Emit(ServerPackets.Heal(me.Id, amt, me.Hp, me.MaxHp), now); }
+            if (hpPotion)                                   // 서버와 같다: 즉시 회복 뒤에 1초마다 이어지는 지속 회복(상태 18/19)
+            {
+                uint hotId = id == 1003 ? 19u : 18u; int ticks = id == 1003 ? 8 : 5, per = id == 1003 ? 100 : 40;
+                Emit(ServerPackets.Status(me.Id, hotId, me.Id, (uint)(ticks * 1000), true), now);
+                for (int t = 1; t <= ticks; ++t)
+                {
+                    long at = now + t * 1000L;
+                    Schedule(at, delegate ()
+                    {
+                        if (me.Dead) return;
+                        int h = Math.Min(per, me.MaxHp - me.Hp);
+                        if (h > 0) { me.Hp += h; Emit(ServerPackets.Heal(me.Id, h, me.Hp, me.MaxHp), at); }
+                    });
+                }
+                Schedule(now + ticks * 1000L, delegate () { Emit(ServerPackets.Status(me.Id, hotId, 0, 0, false), now + ticks * 1000L); });
+            }
+            if (id == 1003)
+            {
+                Emit(ServerPackets.Status(me.Id, 16, me.Id, 3000, true), now);
+                Schedule(now + 3000, delegate () { Emit(ServerPackets.Status(me.Id, 16, 0, 0, false), now + 3000); });
+            }
+            uint left; _bag.TryGetValue(id, out left);
+            Emit(new ZcItemUseResNotify { Result = ItemUseResult.Ok, ItemId = id, Remaining = left, CooldownGroup = group, CooldownMs = 1000 }.ToBytes(), now);
+        }
+
         private bool OnClientPacket(byte[] p)
         {
             long now = _last;
@@ -582,6 +641,7 @@ namespace GameViewer.Core.Logic
             PacketReader r = new PacketReader(p, 4);
             Sim me = _self;
             if (me == null) return false;
+            if (type == ZcItemUseReq.Type) { UseDemoItem(me, r.U32(), now); return true; }
             if (me.Dead)
             {
                 if (type == (ushort)ZonePacketType.ZcMoveReq) Emit(ServerPackets.Correct(CorrectPosReason.Dead, me.X, me.Y), now);

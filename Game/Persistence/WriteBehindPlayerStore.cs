@@ -22,8 +22,11 @@ public sealed class WriteBehindPlayerStore : IDisposable
         _worker = new WriteBehindWorker<ulong, PlayerState>("PlayerStore",
             (items, ct) => _inner.SaveBatchAsync(items.Select(kv => kv.Value).ToList(), ct).GetAwaiter().GetResult(),
             (key, state, ct) => _inner.SaveAsync(state, ct).GetAwaiter().GetResult(),
-            flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs);
+            flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs, isOutage: IsOutage);
     }
+
+    /// <summary>서킷 브레이커가 열려 저장소에 접속하지 않은 것은 실패 횟수에 세지 않는다(저장소가 돌아올 때까지 대기열에 둔다).</summary>
+    private static bool IsOutage(Exception e) => e is CircuitOpenException;
 
     /// <summary>아직 내려 쓰지 못한 캐릭터 수.</summary>
     public int Pending => _worker.Pending;

@@ -1,4 +1,4 @@
-//***************************************************************************
+﻿//***************************************************************************
 // UiModels.cs : 화면(가방/상점/우편)이 쓰는 클라이언트 쪽 데이터 모델.
 // 서버가 정답을 쥐는 구조다: 화면은 *Backend 인터페이스로 요청만 보내고, 결과(UiResult)와 갱신된 모델로 다시 그린다.
 // 아래 Local* 백엔드는 서버 없이 화면을 확인하는 데모용(같은 모델을 직접 고친다). 실제 서버 연동은 같은 인터페이스를 패킷으로 구현한다.
@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Core.Ui;
 
 namespace GameViewer.Core.Ui
 {
@@ -40,9 +41,10 @@ namespace GameViewer.Core.Ui
         public static ItemCatalog Demo()
         {
             ItemCatalog c = new ItemCatalog();
-            c.Add(new ItemInfo { Id = 1001, Name = "체력 물약", Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 50, SellPrice = 12, Desc = "마셔서 체력을 300 회복한다." });
+            c.Add(new ItemInfo { Id = 1001, Name = "체력 물약", Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 50, SellPrice = 12, Desc = "마셔서 체력을 즉시 100, 이어서 5초 동안 200 회복한다." });
             c.Add(new ItemInfo { Id = 1002, Name = "마나 물약", Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 60, SellPrice = 15, Desc = "마셔서 마나를 200 회복한다." });
-            c.Add(new ItemInfo { Id = 1003, Name = "상급 체력 물약", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 99, BuyPrice = 260, SellPrice = 65, Desc = "체력을 1200 회복한다. 사용 후 3초 동안 피해를 10% 덜 받는다." });
+            c.Add(new ItemInfo { Id = 1003, Name = "고급 체력 물약", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 99, BuyPrice = 260, SellPrice = 65, Desc = "체력을 즉시 400, 이어서 8초 동안 800 회복한다. 사용 후 3초 동안 방어력이 30% 오른다." });
+            c.Add(new ItemInfo { Id = 1005, Name = "고급 마나 물약", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 99, BuyPrice = 280, SellPrice = 70, Desc = "마나를 800 회복한다. 사용 후 5초 동안 공격력이 20% 오른다." });
             c.Add(new ItemInfo { Id = 1004, Name = "귀환 주문서", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 20, BuyPrice = 300, SellPrice = 75, Desc = "사용하면 5초 뒤 마을로 돌아간다. 이동하거나 공격받으면 취소된다." });
             c.Add(new ItemInfo { Id = 2001, Name = "수련자의 검", Kind = ItemKind.Equip, Grade = 0, MaxStack = 1, BuyPrice = 800, SellPrice = 200, Desc = "공격력 +12" });
             c.Add(new ItemInfo { Id = 2002, Name = "숲 수호자의 활", Kind = ItemKind.Equip, Grade = 2, MaxStack = 1, BuyPrice = 6400, SellPrice = 1600, Desc = "공격력 +48, 치명타 확률 +3%" });
@@ -69,6 +71,7 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < _list.Count; ++i) if (_list[i].Key == id) { _list[i] = new KeyValuePair<uint, ulong>(id, v); return; }
             _list.Add(new KeyValuePair<uint, ulong>(id, v));
         }
+        public void Clear() { _list.Clear(); }
         public void Add(uint id, ulong v) { Set(id, Get(id) + v); }
         public bool Spend(uint id, ulong v) { ulong cur = Get(id); if (cur < v) return false; Set(id, cur - v); return true; }
     }
@@ -80,7 +83,7 @@ namespace GameViewer.Core.Ui
         public readonly uint[] Cnt;
         public int Unlocked;
         public readonly ItemCatalog Catalog;
-        public ItemKind? Filter;                    // 탭 필터: 다른 종류는 어둡게 보인다
+        public ItemKind? Filter;                    // 탭 필터: 가방 창(UiBagView)은 그 종류의 아이템만 앞에서부터 보여 준다(다른 종류는 아예 감춘다)
         public event Action Changed;
 
         public UiBag(ItemCatalog catalog, int capacity, int unlocked)
@@ -97,7 +100,6 @@ namespace GameViewer.Core.Ui
         {
             ItemInfo info = Id[i] != 0 ? Catalog.Get(Id[i]) : null;
             UiSlotView v = new UiSlotView { ItemId = Id[i], Count = Cnt[i], Grade = info != null ? info.Grade : 0, Locked = i >= Unlocked, Icon = UiIconKind.Item };
-            v.Dimmed = Filter.HasValue && info != null && info.Kind != Filter.Value;
             return v;
         }
 
@@ -116,6 +118,49 @@ namespace GameViewer.Core.Ui
             if (info.Desc.Length > 0) t.Add(info.Desc, UiTheme.Text, 12, true);
             if (info.SellPrice > 0) t.Add("판매가 " + info.SellPrice.ToString("N0", CultureInfo.InvariantCulture) + " 골드", UiTheme.Gold, 11);
             return t;
+        }
+
+        /// <summary>모든 칸을 비운다.</summary>
+        public void Clear()
+        {
+            for (int i = 0; i < Id.Length; ++i) { Id[i] = 0; Cnt[i] = 0; }
+            Notify();
+        }
+
+        /// <summary>서버가 알려 준 보유 목록(아이템 ID -> 수량)에 맞춘다. 서버는 종류별 총량만 알고 칸 위치는 모르므로,
+        /// 이미 있는 칸은 제자리에 두고(수량만 고침), 없어진 것은 비우고, 새로 생긴 것(또는 한 칸에 안 들어가는 나머지)은 빈 칸에 채운다.
+        /// 바뀐 것이 있을 때만 Changed 를 알린다.</summary>
+        public void SyncFrom(IDictionary<uint, uint> owned)
+        {
+            bool changed = false;
+            Dictionary<uint, ulong> left = new Dictionary<uint, ulong>();
+            foreach (KeyValuePair<uint, uint> kv in owned) if (kv.Value > 0 && kv.Key != 0) left[kv.Key] = kv.Value;
+            for (int i = 0; i < Unlocked; ++i)
+            {
+                if (Id[i] == 0) continue;
+                ulong r;
+                if (!left.TryGetValue(Id[i], out r) || r == 0) { Id[i] = 0; Cnt[i] = 0; changed = true; continue; }
+                ItemInfo info = Catalog.Get(Id[i]);
+                uint max = info != null ? info.MaxStack : 9999;
+                uint put = (uint)Math.Min(r, (ulong)max);
+                if (Cnt[i] != put) { Cnt[i] = put; changed = true; }
+                left[Id[i]] = r - put;
+            }
+            List<uint> keys = new List<uint>(left.Keys);
+            keys.Sort();
+            foreach (uint id in keys)
+            {
+                ItemInfo info = Catalog.Get(id);
+                uint max = info != null ? info.MaxStack : 9999;
+                ulong r = left[id];
+                for (int i = 0; i < Unlocked && r > 0; ++i)
+                {
+                    if (Id[i] != 0) continue;
+                    uint put = (uint)Math.Min(r, (ulong)max);
+                    Id[i] = id; Cnt[i] = put; r -= put; changed = true;
+                }
+            }
+            if (changed) Notify();
         }
 
         public uint CountOf(uint itemId) { uint n = 0; for (int i = 0; i < Unlocked; ++i) if (Id[i] == itemId) n += Cnt[i]; return n; }

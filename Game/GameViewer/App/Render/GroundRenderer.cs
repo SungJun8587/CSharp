@@ -14,6 +14,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using GameViewer.Core.Logic;
+using Core.Gfx;
 
 namespace GameViewer.App.Render
 {
@@ -111,6 +112,13 @@ namespace GameViewer.App.Render
             g.CompositingMode = CompositingMode.SourceCopy;
             g.DrawImage(_bmp, new Rectangle(ox + sx0, oy + sy0, sw, sh), sx0, sy0, sw, sh, GraphicsUnit.Pixel);
             g.CompositingMode = cm;
+        }
+
+        /// <summary>3D 지면 질감용: 월드 좌표에 붙은 위에서 본 바닥(바탕 + 장식)을 target 의 [y0,y1) 줄에 그린다. 비트맵 왼쪽 위가 (worldX, worldY), texScale = 월드 1unit 당 픽셀.</summary>
+        public void BuildTextureBand(Bitmap target, float texScale, float worldX, float worldY, int y0, int y1, float minX, float minY, float maxX, float maxY)
+        {
+            ViewState tv = new ViewState(); tv.Scale = texScale;
+            BuildBand(target, tv, target.Width, target.Height, worldX, worldY, y0, y1, minX, minY, maxX, maxY);
         }
 
         /// <summary>검증용: 같은 화면을 한 번에(banded=false) 또는 Bands 조각으로(true) 그려 돌려준다. 두 결과는 같아야 한다.</summary>
@@ -695,7 +703,7 @@ namespace GameViewer.App.Render
         {
             bool desert = ZoneTheme.Current == MapKind.Desert;
             float step = 4f;
-            float wx0 = v.ToWorldX(-80), wy0 = v.ToWorldY(-80), wx1 = v.ToWorldX(v.Width + 80), wy1 = v.ToWorldY(v.Height + 80);
+            float wx0, wy0, wx1, wy1; v.VisibleWorld(80f, out wx0, out wy0, out wx1, out wy1);
             // 월드 안쪽만 보이면 건너뛴다
             if (wx0 >= minX - 1 && wx1 <= maxX + 1 && wy0 >= minY - 1 && wy1 <= maxY + 1) return;
             int cx0 = (int)Math.Floor(wx0 / step), cx1 = (int)Math.Ceiling(wx1 / step);
@@ -708,10 +716,12 @@ namespace GameViewer.App.Render
                     if (wx >= minX - 1 && wx <= maxX + 1 && wy >= minY - 1 && wy <= maxY + 1) continue;
                     if (ZoneGates.Current.Count > 0) { MapKind gk; bool go; if (ZoneGates.Weight(ZoneGates.Current, wx, wy, minX, minY, maxX, maxY, out gk, out go) > 0.05f && go) continue; }     // 관문 바깥 길에는 나무를 세우지 않는다
                     float r = 1.8f + Noise.Hash01(cx, cy, 8) * 1.6f;
+                    bool loc = v.BeginLocal(wx, wy);
                     if (desert) props.DrawMesa(g, v, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9));
                     else if (ZoneTheme.Current == MapKind.Coast) { if (Noise.Hash01(cx, cy, 11) < 0.12f) biome.DrawBorder(g, v, ZoneTheme.Current, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9)); }
                     else if (ZoneTheme.Current != MapKind.Forest) biome.DrawBorder(g, v, ZoneTheme.Current, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9));
                     else trees.Draw(g, v, wx, wy, r, Noise.Hash(cx, cy, 9), true);
+                    if (loc) v.EndLocal();
                 }
             }
         }

@@ -16,6 +16,11 @@ namespace GameViewer.App.Render
     {
         public readonly Resources Res = new Resources();
         private readonly GroundRenderer _ground = new GroundRenderer();
+        private readonly ZoneGroundTex _groundTex = new ZoneGroundTex();
+        /// <summary>3D 일 때 지면 질감(GL 이 입힌다). 2D 일 때는 쓰지 않는다.</summary>
+        public ZoneGroundTex GroundTex { get { return _groundTex; } }
+        /// <summary>마지막 프레임의 바닥 바깥색(3D 에서 GL 이 지면 밖에 칠하는 색).</summary>
+        public Color LastClear;
         private readonly Atmosphere _air;
         private readonly WeatherLayer _weather;
         private readonly System.Diagnostics.Stopwatch _sw = new System.Diagnostics.Stopwatch();
@@ -29,6 +34,7 @@ namespace GameViewer.App.Render
         private readonly WorldRenderer _world;
         private readonly HudRenderer _hud;
         private readonly TensionHud _tension;
+        private readonly RushHud _rush;
 
         public SceneRenderer()
         {
@@ -37,6 +43,7 @@ namespace GameViewer.App.Render
             _weather = new WeatherLayer(Res);
             _hud = new HudRenderer(Res);
             _tension = new TensionHud(Res);
+            _rush = new RushHud(Res);
         }
 
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
@@ -45,8 +52,11 @@ namespace GameViewer.App.Render
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
+            v.SyncCamera();
+            bool d3 = v.Is3D;
             ZoneTheme.Current = ZoneTheme.For(s.ZoneId); ZoneTheme.CurrentZoneId = ZoneTheme.TerrainId(s.ZoneId); ZoneGates.Current = s.Data.Gates;
-            g.Clear(ClearColor(ZoneTheme.Current));
+            LastClear = ClearColor(ZoneTheme.Current);
+            g.Clear(d3 ? Color.Transparent : LastClear);          // 3D: 지면은 GL 이 그리고 이 프레임은 그 위에 얹는 투명 겹침 층
             float shx, shy; s.World.ShakeOffset(now, out shx, out shy);
             float shk = v.Settings.ShakeScale;
             float landA, flashA; int flashR, flashG, flashB; BossStage(s, now, out landA, out flashA, out flashR, out flashG, out flashB);
@@ -56,7 +66,9 @@ namespace GameViewer.App.Render
             _sw.Restart();
             ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(_weather.Last) : LightRules.Day;
             ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, _weather.Last) : 0f;
-            _ground.Draw(g, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(0);
+            if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
+            else _ground.Draw(g, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
+            Lap(0);
             _ground.DrawBorderTrees(g, v, _world.Trees, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             _world.DrawScene(g, s, v, now); Lap(2);
             g.ResetTransform();
@@ -68,6 +80,7 @@ namespace GameViewer.App.Render
             if (v.Settings.DrawVignette) DrawVignette(g, v);
             Lap(5);
             _tension.Draw(g, s, v, now);
+            _rush.Draw(g, s, v, now);
             if (flashA > 0.01f && v.Settings.ShowScreenFx)
                 using (SolidBrush fb = new SolidBrush(Color.FromArgb((int)(120 * flashA), flashR, flashG, flashB))) g.FillRectangle(fb, 0, 0, v.Width, v.Height);
             Lap(6);
@@ -143,6 +156,6 @@ namespace GameViewer.App.Render
                 g.FillRectangle(r, v.Width - e, 0, e, v.Height);
         }
 
-        public void Dispose() { _world.Dispose(); _ground.Dispose(); _air.Dispose(); Res.Dispose(); }
+        public void Dispose() { _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); Res.Dispose(); }
     }
 }

@@ -3,6 +3,7 @@ using GameViewer.Core;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Protocol;
+using Core.Net;
 
 namespace GameViewer.Tests
 {

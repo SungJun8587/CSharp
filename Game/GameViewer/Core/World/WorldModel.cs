@@ -7,6 +7,8 @@ using System.Collections.Generic;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Protocol;
+using Core.Ui;
+using Core.Net;
 
 namespace GameViewer.Core.World
 {
@@ -25,7 +27,7 @@ namespace GameViewer.Core.World
         // 통계(화면 표시용)
         public long PacketCount, UnknownPacketCount, MalformedPacketCount;
         /// <summary>서버 왕복 지연 측정(세션이 핑을 보내고, 응답은 여기서 받는다).</summary>
-        public readonly GameViewer.Core.Logic.PingMeter Ping = new GameViewer.Core.Logic.PingMeter();
+        public readonly PingMeter Ping = new PingMeter();
         public long DamageDealtBySelf, DamageTakenBySelf, KillsBySelf, SelfDeaths;
         public uint MyLevel = 1, MyExp, MyExpToNext;                       // 서버가 알려 준 내 레벨/경험치(레벨 표가 없는 서버면 MyExpToNext 가 0 이고 갱신되지 않는다)
         public bool MyMaxLevel;
@@ -34,6 +36,12 @@ namespace GameViewer.Core.World
         /// <summary>서버가 알려 준 내 영웅의 보유 스킬(스킬 ID -> 장착 칸 1~6, 0이면 장착 안 함). SkillBookKnown 이 false 면 서버가 알려 준 적이 없다(데모 등).</summary>
         public readonly Dictionary<uint, byte> SkillSlots = new Dictionary<uint, byte>();
         public bool SkillBookKnown;
+        /// <summary>서버가 알려 준 내 가방(아이템 ID -> 수량). 입장 때 전체를, 줍거나 쓸 때마다 그 아이템을 갱신한다. ItemsKnown 이 false 면 받은 적이 없다.</summary>
+        public readonly Dictionary<uint, uint> Items = new Dictionary<uint, uint>();
+        public bool ItemsKnown;
+        private readonly Dictionary<uint, uint> _itemGroup = new Dictionary<uint, uint>();      // 아이템 ID -> 재사용 대기 그룹(사용 결과로 알게 된 것)
+        private readonly Dictionary<ulong, long> _itemReadyMs = new Dictionary<ulong, long>();  // 대기 키 -> 다시 쓸 수 있는 시각
+        public byte LastItemResult; public uint LastItemId; public long LastItemMs;             // 마지막 사용 결과(화면 표시용)
         public uint ShopSlot7Level, ShopSlot8Level;        // 상점 칸 7, 8 이 열리는 레벨(서버가 알려 준다)
         public byte LastSkillOp, LastSkillResult; public uint LastSkillOpId; public long LastSkillOpMs;     // 마지막 구매/장착 결과(창에 사유를 보여 준다)
         /// <summary>서버가 알려 준 시험장 지형(치트로 바뀐 값). 화면이 읽어 반영하고 0 으로 되돌린다.</summary>
@@ -46,6 +54,13 @@ namespace GameViewer.Core.World
         public long LevelUpMs = -100000;                                      // 마지막 레벨 업 시각(화면 효과용)
         public readonly KillStreak Streak = new KillStreak();
         public readonly ComboCounter Combo = new ComboCounter();            // 내가 연속으로 때린 횟수
+        public readonly long[] PotionUseMs = { -100000, -100000 };           // 체력/마나 물약을 마지막으로 쓴 시각(구슬 출렁임용)
+        public readonly long[] PotionAutoMs = { -100000, -100000 };          // 그 가운데 자동으로 쓴 시각(칸의 AUTO 표식용)
+        public long RescueMs = -100000; public float RescueLevel;            // 저체력(긴장도)에서 회복으로 벗어난 시각과 벗어나기 전 긴장도
+        private uint _autoUseId; private long _autoUseMs;
+        private long _potionSumFrom = -100000; private int _potionSum; private bool _potionHot;     // 마지막 물약 사용 뒤 들어온 회복 합계(지속 회복이 끝날 때 한 번에 보여 준다)
+        public long ImpactMs = -100000; public float ImpactPower;          // 보스 범위 스킬이 터진 시각과 세기(충격 번쩍임용)
+        public long BossHitMs = -100000; public float BossHitRatio;       // 보스에게 내가 마지막으로 맞은 시각과 최대 체력 대비 피해 비율(할퀸 자국용)
         public long SelfHitMs = -100000; public float SelfHitRatio;        // 내가 마지막으로 맞은 시각과 최대 체력 대비 피해 비율(피격 화면 효과용)
         public long HitStopStartMs = -100000; public int HitStopMs;          // 큰 타격 때 화면이 아주 잠깐 멈추는 구간
         private readonly HashSet<ulong> _bossWarned = new HashSet<ulong>();      // 이미 경고를 낸 보스(죽으면 빠져서 다시 나오면 또 경고)
@@ -89,6 +104,7 @@ namespace GameViewer.Core.World
         {
             Entities.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
             MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0;
+            Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
 
@@ -172,13 +188,15 @@ namespace GameViewer.Core.World
             if (e == null) return "?";
             if (e.IsMonster) return Data.MonsterName(e.TemplateId);
             if (e.IsPlayer) return e.Id == SelfId ? "나(" + Data.HeroName(e.TemplateId) + ")" : Data.HeroName(e.TemplateId) + "#" + e.Id;
-            if (e.IsItem) return "아이템 " + e.TemplateId + " x" + e.MaxHp;      // 지면 아이템: templateId=아이템 ID, MaxHp=수량
+            if (e.IsItem) return ItemName(e.TemplateId) + (e.MaxHp > 1 ? " x" + e.MaxHp : "");      // 지면 아이템: templateId=아이템 ID, MaxHp=수량
             return "#" + e.Id;
         }
 
         /// <summary>시간 경과에 따른 정리(만료 연출 제거, 지난 상태 효과 제거). 매 프레임 호출.</summary>
         public void Update(long now)
         {
+            Toasts.Update(now);
+            for (int i = ItemFlies.Count - 1; i >= 0; --i) if (now - ItemFlies[i].StartMs > GameViewer.Core.Logic.ItemFly.LifeMs) ItemFlies.RemoveAt(i);
             foreach (KeyValuePair<ulong, Entity> kv in Entities)
             {
                 Entity e = kv.Value;
@@ -225,11 +243,13 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcCurrencyNotify.Type) { OnCurrency(ZcCurrencyNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillBookNotify.Type) { OnSkillBook(ZcSkillBookNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcSkillOpResNotify.Type) { OnSkillOp(ZcSkillOpResNotify.Parse(f.Data), now); return; }
+                if (f.Type == ZcInventoryNotify.Type) { OnInventory(ZcInventoryNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcItemUseResNotify.Type) { OnItemUse(ZcItemUseResNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcTerrainNotify.Type) { ServerTerrain = ZcTerrainNotify.Parse(f.Data).Terrain; return; }
                 switch ((ZonePacketType)f.Type)
                 {
                     case ZonePacketType.ZcSpawnNotify: OnSpawn(ZcSpawnNotify.Parse(f.Data), now); break;
-                    case ZonePacketType.ZcDespawnNotify: OnDespawn(ZcDespawnNotify.Parse(f.Data)); break;
+                    case ZonePacketType.ZcDespawnNotify: OnDespawn(ZcDespawnNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcMoveNotify: OnMove(ZcMoveNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcStopNotify: OnStop(ZcStopNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcCorrectPosNotify: OnCorrect(ZcCorrectPosNotify.Parse(f.Data), now); break;
@@ -237,6 +257,8 @@ namespace GameViewer.Core.World
                     case ZonePacketType.ZcDeathNotify: OnDeath(ZcDeathNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcRespawnNotify: OnRespawn(ZcRespawnNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcHealNotify: OnHeal(ZcHealNotify.Parse(f.Data), now); break;
+                    case ZonePacketType.ZcItemGainNotify: OnItemGain(ZcItemGainNotify.Parse(f.Data), now); break;
+                    case ZonePacketType.ZcPickupRejectNotify: OnPickupReject(ZcPickupRejectNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcAttackRejectNotify: OnAttackReject(ZcAttackRejectNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcSkillNotify: OnSkill(ZcSkillNotify.Parse(f.Data), now); break;
                     case ZonePacketType.ZcSkillRejectNotify: OnSkillReject(ZcSkillRejectNotify.Parse(f.Data), now); break;
@@ -280,6 +302,149 @@ namespace GameViewer.Core.World
             SkillBookKnown = true;
         }
 
+        /// <summary>그 아이템의 보유 수량(서버가 알려 준 값). 모르면 0.</summary>
+        public uint ItemCount(uint itemId) { uint c; return Items.TryGetValue(itemId, out c) ? c : 0u; }
+
+        /// <summary>그 아이템을 다시 쓸 수 있을 때까지 남은 시간(ms). 쓸 수 있으면 0. 그룹은 한 번 사용해 본 뒤에야 알 수 있다.</summary>
+        public long ItemCooldownLeftMs(uint itemId, long now)
+        {
+            long ready;
+            return _itemReadyMs.TryGetValue(ItemCooldownKey(itemId), out ready) && ready > now ? ready - now : 0L;
+        }
+
+        private ulong ItemCooldownKey(uint itemId) { uint g; return _itemGroup.TryGetValue(itemId, out g) && g != 0 ? g : 0x100000000UL | itemId; }
+
+        private void OnInventory(ZcInventoryNotify p)
+        {
+            Items.Clear();
+            for (int i = 0; i < p.ItemIds.Length; ++i) if (p.Counts[i] > 0) Items[p.ItemIds[i]] = p.Counts[i];
+            ItemsKnown = true; ++ItemsVersion;
+        }
+
+        /// <summary>획득 알림(오른쪽에 쌓이는 줄)과 줍기 연출(바닥 -> 내 쪽으로 빨려 듦).</summary>
+        public readonly GameViewer.Core.Logic.ItemToasts Toasts = new GameViewer.Core.Logic.ItemToasts();
+        public readonly List<GameViewer.Core.Logic.ItemFly> ItemFlies = new List<GameViewer.Core.Logic.ItemFly>();
+        private int _pickupSoundGrade = -1;
+        private float _lastKillX, _lastKillY;
+        private long _lastKillMs = -100000;
+        private uint _coinSoundGained;
+        private readonly List<GameViewer.Core.Logic.CoinEvent> _coinEvents = new List<GameViewer.Core.Logic.CoinEvent>();
+
+        /// <summary>새로 얻은 재화(골드 등)를 넘겨주고 비운다(코인이 튀어 올라 지갑으로 날아가는 연출용).</summary>
+        public void TakeCoinEvents(List<GameViewer.Core.Logic.CoinEvent> into)
+        {
+            for (int i = 0; i < _coinEvents.Count; ++i) into.Add(_coinEvents[i]);
+            _coinEvents.Clear();
+        }
+
+        /// <summary>새로 재화를 얻었으면 그 중 가장 큰 획득량을 돌려주고 비운다(효과음용). 없으면 false.</summary>
+        public bool TakeCoinSound(out uint gained)
+        {
+            gained = _coinSoundGained; _coinSoundGained = 0;
+            return gained > 0;
+        }
+
+        /// <summary>가방/보유 목록이 바뀔 때마다 오른다(가방 창이 다시 맞춘다).</summary>
+        public int ItemsVersion { get; private set; }
+
+        private readonly List<uint> _gainEvents = new List<uint>();
+        /// <summary>새로 얻은 아이템 ID 들을 넘겨주고 비운다(획득 알림에서 가방으로 날아가는 연출용).</summary>
+        public void TakeGainEvents(List<uint> into)
+        {
+            for (int i = 0; i < _gainEvents.Count; ++i) into.Add(_gainEvents[i]);
+            _gainEvents.Clear();
+        }
+
+        /// <summary>새로 얻은 아이템이 있으면 그 중 가장 높은 등급을 돌려주고 비운다(효과음용). 없으면 false.</summary>
+        public bool TakePickupSound(out int grade)
+        {
+            grade = _pickupSoundGrade; _pickupSoundGrade = -1;
+            return grade >= 0;
+        }
+
+        private readonly Dictionary<ulong, long> _pickupBlock = new Dictionary<ulong, long>();
+        private long _pickupLogMs = -100000;
+
+        /// <summary>이 지면 아이템은 서버가 거부한 직후라 한동안 다시 줍기를 요청하지 않는다(소유권 시간, 이미 사라짐, 가방 가득).</summary>
+        public bool PickupBlocked(ulong entityId, long now)
+        {
+            long until;
+            return _pickupBlock.TryGetValue(entityId, out until) && until > now;
+        }
+
+        private void OnPickupReject(ZcPickupRejectNotify p, long now)
+        {
+            string text = null;
+            switch (p.Reason)
+            {
+                case PickupRejectReason.OutOfRange: return;                       // 걸어가는 중이면 곧 닿는다. 다시 시도하면 된다
+                case PickupRejectReason.Dead: return;
+                case PickupRejectReason.NotOwner: _pickupBlock[p.EntityId] = now + 3000; text = "처치한 사람이 먼저 주울 수 있는 아이템입니다"; break;
+                case PickupRejectReason.InventoryFull: _pickupBlock[p.EntityId] = now + 8000; text = "가방이 가득 차서 주울 수 없습니다"; break;
+                default: _pickupBlock[p.EntityId] = now + 5000; break;           // 이미 누가 주웠거나 사라짐: 조용히 넘어간다
+            }
+            if (text != null && now - _pickupLogMs > 2500) { _pickupLogMs = now; AddLog(now, 1, text); }
+        }
+
+        private void OnItemGain(ZcItemGainNotify p, long now)
+        {
+            if (p.Total > 0) Items[p.ItemId] = p.Total; else Items.Remove(p.ItemId);
+            ++ItemsVersion;
+            if (_gainEvents.Count < 32) _gainEvents.Add(p.ItemId);
+            AddLog(now, 0, ItemName(p.ItemId) + " +" + p.Count, LogCat.System, true);
+            Toasts.Add(p.ItemId, p.Count, now);
+            GameViewer.Core.Ui.ItemInfo info = ItemInfoOf(p.ItemId);
+            int grade = info != null ? info.Grade : 0;
+            if (grade > _pickupSoundGrade) _pickupSoundGrade = grade;
+            for (int i = ItemFlies.Count - 1; i >= 0; --i)          // 방금 사라진 같은 아이템 = 내가 주운 것
+            {
+                GameViewer.Core.Logic.ItemFly f = ItemFlies[i];
+                if (f.ItemId == p.ItemId && !f.Mine && now - f.StartMs <= GameViewer.Core.Logic.ItemFly.ResolveMs) { f.Mine = true; break; }
+            }
+        }
+
+        /// <summary>자동 물약이 곧 쓸 아이템을 알려 둔다. 그 사용 결과가 Ok 로 오면 "자동 사용"으로 표시한다.</summary>
+        public void MarkAutoUse(uint itemId, long now) { _autoUseId = itemId; _autoUseMs = now; }
+
+        private void OnItemUse(ZcItemUseResNotify p, long now)
+        {
+            LastItemResult = p.Result; LastItemId = p.ItemId; LastItemMs = now;
+            if (p.Remaining > 0) Items[p.ItemId] = p.Remaining; else Items.Remove(p.ItemId);
+            ++ItemsVersion;
+            if (p.CooldownGroup != 0 || p.CooldownMs != 0) _itemGroup[p.ItemId] = p.CooldownGroup;
+            if (p.Result == ItemUseResult.Ok || p.Result == ItemUseResult.Cooldown) _itemReadyMs[ItemCooldownKey(p.ItemId)] = now + p.CooldownMs;
+            if (p.Result != ItemUseResult.Ok) AddLog(now, 1, ItemName(p.ItemId) + ": " + ItemUseResult.Text(p.Result));
+            else if (GameViewer.Core.Logic.PotionFx.IsPotion(p.ItemId) && Self != null && !Self.Dead) OnPotionUsed(p.ItemId, now);
+        }
+
+        /// <summary>물약 사용이 받아들여졌다: 연출 효과를 만들고, 구슬/칸 연출이 읽을 시각을 적어 둔다.</summary>
+        private void OnPotionUsed(uint id, long now)
+        {
+            bool hp = GameViewer.Core.Logic.PotionFx.IsHp(id), auto = _autoUseId == id && now - _autoUseMs < 2000;
+            int k = hp ? 0 : 1;
+            PotionUseMs[k] = now; if (auto) PotionAutoMs[k] = now;
+            _autoUseId = 0;
+            _potionSumFrom = now; _potionSum = 0; _potionHot = GameViewer.Core.Logic.PotionFx.HotMs(id) > 0;
+            float x, y; Self.PosAt(now, out x, out y);
+            ViewEffect fx = NewFx(EffectKind.Potion, now, GameViewer.Core.Logic.PotionFx.EffectMs(id), x, y);
+            fx.EntityId = SelfId; fx.Value = (int)id; fx.Variant = auto ? 1 : 0;
+        }
+
+        /// <summary>아이템 정의(이름/등급/종류). 정의가 없으면 null.</summary>
+        public static GameViewer.Core.Ui.ItemInfo ItemInfoOf(uint id)
+        {
+            if (_names == null) _names = GameViewer.Core.Ui.ItemCatalog.Demo();
+            return _names.Get(id);
+        }
+
+        private static GameViewer.Core.Ui.ItemCatalog _names;
+        private static string ItemName(uint id)
+        {
+            if (_names == null) _names = GameViewer.Core.Ui.ItemCatalog.Demo();
+            GameViewer.Core.Ui.ItemInfo i = _names.Get(id);
+            return i != null ? i.Name : "아이템#" + id;
+        }
+
         private void OnSkillOp(ZcSkillOpResNotify p, long now)
         {
             LastSkillOp = p.Op; LastSkillResult = p.Result; LastSkillOpId = p.SkillId; LastSkillOpMs = now;
@@ -289,6 +454,16 @@ namespace GameViewer.Core.World
         private void OnCurrency(ZcCurrencyNotify p, long now)
         {
             Wallet[p.CurrencyId] = p.Amount;
+            if (p.Gained > 0)
+            {
+                // 출발점: 방금 내가 처치한 몬스터의 자리(처치 통지가 먼저 오므로 짧은 시간 안이면 그곳), 아니면 내 위치
+                float cx, cy;
+                if (now - _lastKillMs <= 1500) { cx = _lastKillX; cy = _lastKillY; }
+                else if (Self != null) Self.PosAt(now, out cx, out cy);
+                else { cx = 0f; cy = 0f; }
+                if (_coinEvents.Count < 32) _coinEvents.Add(new GameViewer.Core.Logic.CoinEvent { CurrencyId = p.CurrencyId, Gained = p.Gained, X = cx, Y = cy, Ms = now });
+                if (p.Gained > _coinSoundGained) _coinSoundGained = p.Gained;
+            }
             if (p.Gained > 0) AddLog(now, 0, (p.CurrencyId == ZcCurrencyNotify.Gold ? "골드" : "재화#" + p.CurrencyId) + " +" + p.Gained.ToString("N0"));
         }
 
@@ -302,6 +477,7 @@ namespace GameViewer.Core.World
             e.Hp = p.Hp; e.MaxHp = p.MaxHp; e.Dead = p.Dead;
             e.Boss = e.IsMonster ? Data.BossOf(e.TemplateId) : null;
             e.GhostHp = e.Hp;
+            if (e.IsItem && e.AppearMs < 0) e.AppearMs = now;          // 지면 아이템: 떨어지는 연출의 시작
             UpdateBossPhase(e, now, true);
             if (e.Boss != null && !e.Dead && _bossWarned.Add(e.Id)) { e.AppearMs = now; WarnBoss(e, now, "경고  " + e.Boss.Name + " 출현!", 2800); }
             if (p.Dead && e.DeadAtMs == 0) e.DeadAtMs = now;
@@ -309,8 +485,16 @@ namespace GameViewer.Core.World
             if (p.EntityId == SelfId) Self = e;
         }
 
-        private void OnDespawn(ZcDespawnNotify p)
+        private void OnDespawn(ZcDespawnNotify p, long now)
         {
+            Entity gone;
+            if (Entities.TryGetValue(p.EntityId, out gone) && gone.IsItem && Self != null && !Self.Dead)
+            {
+                float sx, sy, ix, iy; Self.PosAt(now, out sx, out sy); gone.PosAt(now, out ix, out iy);
+                float dx = ix - sx, dy = iy - sy;
+                if (dx * dx + dy * dy <= 100f)          // 내 근처에서 사라진 아이템: 내가 주웠는지는 곧 오는 획득 통지로 정한다
+                    ItemFlies.Add(new ItemFly { ItemId = gone.TemplateId, Count = (uint)System.Math.Max(0, gone.MaxHp), X = ix, Y = iy, StartMs = now });
+            }
             Entities.Remove(p.EntityId);
             DropTelegraphs(p.EntityId);
             if (p.EntityId == SelfId) Self = null;
@@ -354,6 +538,13 @@ namespace GameViewer.Core.World
                 target.HitFlashMs = now;
                 SetHitDir(target, attacker, now);
                 target.HitPower = target.MaxHp > 0 ? Math.Max(0.2f, Math.Min(1f, 0.2f + 0.8f * dmg / (0.15f * target.MaxHp))) : 0.4f;       // 최대 체력의 15% 이상이면 최대
+                if (p.TargetId == SelfId && attacker != null && attacker.Boss != null && dmg > 0)                                          // 보스에게 맞으면 더 크게 밀리고 흔들린다
+                {
+                    float ratio = target.MaxHp > 0 ? dmg / (float)target.MaxHp : 0f;
+                    target.HitPower = Math.Max(target.HitPower, 0.85f);
+                    Shake(now, 320, GameViewer.Core.Logic.BossFx.HitShake(ratio));
+                    BossHitMs = now; BossHitRatio = ratio;
+                }
                 UpdateBossPhase(target, now, false);
                 bool big = target.MaxHp > 0 && dmg * 100 >= target.MaxHp * 12;
                 if (p.TargetId == SelfId && big) { Shake(now, 260, 4f); HitStop(now, 70); }
@@ -428,6 +619,7 @@ namespace GameViewer.Core.World
             else if (p.KillerId == SelfId)
             {
                 ++KillsBySelf; AddLog(now, 0, NameOf(e) + " 처치", LogCat.Combat, true);
+                _lastKillX = x; _lastKillY = y; _lastKillMs = now;
                 int n = Streak.Register(now);
                 if (n >= 2) { ViewEffect st = NewFx(EffectKind.Streak, now, 1900, x, y); st.Value = n; st.Text = KillStreak.Title(n); }
             }
@@ -451,8 +643,15 @@ namespace GameViewer.Core.World
         {
             Entity e = Find(p.EntityId);
             if (e == null) return;
+            float lvBefore = p.EntityId == SelfId ? GameViewer.Core.Logic.Tension.Level(e.Hp, e.MaxHp) : 0f;
             e.Hp = p.Hp; e.MaxHp = p.MaxHp;
             if (e.GhostHp < e.Hp) e.GhostHp = e.Hp;
+            if (p.EntityId == SelfId)
+            {
+                if (now - _potionSumFrom < 12000 && p.Amount > 0) _potionSum += p.Amount;
+                float lvAfter = GameViewer.Core.Logic.Tension.Level(e.Hp, e.MaxHp);
+                if (GameViewer.Core.Logic.PotionFx.IsRescue(lvBefore, lvAfter)) { RescueMs = now; RescueLevel = lvBefore; }
+            }
             float x, y; e.PosAt(now, out x, out y);
             ViewEffect fx = NewFx(EffectKind.Heal, now, 900, x, y);
             fx.Value = p.Amount < 0 ? 0 : p.Amount; fx.EntityId = p.EntityId;
@@ -518,7 +717,14 @@ namespace GameViewer.Core.World
             {
                 ViewEffect r = NewFx(EffectKind.Ring, now, fxi.BurstMs > 0 ? fxi.BurstMs : 450, p.X, p.Y);
                 r.Radius = (float)sk.Radius; r.SkillId = p.SkillId; r.EntityId = p.CasterId;
-                if (c != null && c.Boss != null) { Shake(now, 450, 5f); r.DurMs = Math.Max(r.DurMs, 1100); }          // 보스의 범위 스킬 폭발은 균열이 오래 남는다
+                if (c != null && c.Boss != null)
+                {
+                    r.DurMs = Math.Max(r.DurMs, 1100);                                                                    // 보스의 범위 스킬 폭발은 균열이 오래 남는다
+                    bool inside = false; if (Self != null && !Self.Dead) { float mx, my; Self.PosAt(now, out mx, out my); inside = GameViewer.Core.Logic.BossFx.InZone(mx, my, p.X, p.Y, (float)sk.Radius); }
+                    Shake(now, inside ? 700 : 450, GameViewer.Core.Logic.BossFx.ImpactShake((float)sk.Radius, inside));
+                    int hs = GameViewer.Core.Logic.BossFx.ImpactHitStop(inside); if (hs > 0) HitStop(now, hs);
+                    ImpactMs = now; ImpactPower = GameViewer.Core.Logic.BossFx.ImpactPower(inside);
+                }
                 ShakeForSkill(fxi, c, p.X, p.Y, now);
             }
             else
@@ -607,6 +813,12 @@ namespace GameViewer.Core.World
             else
             {
                 e.Statuses.Remove(p.StatusId);
+                if (p.EntityId == SelfId && (p.StatusId == GameViewer.Core.Logic.PotionFx.HotStatusNormal || p.StatusId == GameViewer.Core.Logic.PotionFx.HotStatusGrand) && _potionHot && _potionSum > 0)
+                {
+                    ViewEffect tot = NewFx(EffectKind.Heal, now, 1300, x, y);        // 지속 회복이 끝났다: 이번 물약으로 회복한 합계를 한 번 크게
+                    tot.Value = _potionSum; tot.Variant = 2; tot.EntityId = p.EntityId;
+                    _potionHot = false; _potionSum = 0;
+                }
             }
         }
 

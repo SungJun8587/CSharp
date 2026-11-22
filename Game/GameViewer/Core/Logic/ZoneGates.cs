@@ -6,6 +6,7 @@
 //***************************************************************************
 using System;
 using System.Collections.Generic;
+using Core.Gfx;
 
 namespace GameViewer.Core.Logic
 {
@@ -37,7 +38,7 @@ namespace GameViewer.Core.Logic
             }
         }
 
-        private static float Smooth(float t) { t = t < 0f ? 0f : t > 1f ? 1f : t; return t * t * (3f - 2f * t); }
+        private static float Smooth(float t) { return Mx.Smooth(0f, 1f, t); }
 
         /// <summary>점에 닿는 건너편 지형의 세기(0~1). 가장 센 관문의 값을 돌려준다.</summary>
         public static float Weight(IList<ZoneGate> gates, float x, float y, float minX, float minY, float maxX, float maxY, out MapKind kind, out bool outside)

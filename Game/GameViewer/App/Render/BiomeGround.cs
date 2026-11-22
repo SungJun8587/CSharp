@@ -7,6 +7,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
+using Core.Gfx;
 
 namespace GameViewer.App.Render
 {

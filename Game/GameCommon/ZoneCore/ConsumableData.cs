@@ -1,0 +1,100 @@
+﻿// ConsumableData.cs : 소모품(물약 등) 효과 정의(서버 구동 시 로드되는 불변 데이터)
+using System.Collections.Generic;
+using Game.Generated;
+
+namespace Game.ZoneCore;
+
+/// <summary>
+/// 소모품 한 종류의 효과. 기획 데이터의 Consumable 시트에 대응한다.
+/// 사용하면 체력/MP를 즉시 회복하고, 상태 효과(StatusId)가 있으면 사용자 본인에게 건다.
+/// 같은 CooldownGroup(0이면 그룹 없음)의 소모품은 재사용 대기를 공유한다.
+/// </summary>
+public sealed class ConsumableTemplate
+{
+    public uint ItemId;             // 아이템 종류 (0 불가)
+    public string Name = string.Empty;
+    public int HpHeal;              // 즉시 체력 회복량 (0 이상)
+    public int MpHeal;              // 즉시 MP 회복량 (0 이상)
+    public uint StatusId;           // 사용자에게 거는 상태 효과 (Status 표, 0이면 없음)
+    public uint HotStatusId;        // 즉시 회복에 더해 거는 지속 체력 회복(Status 표의 Hot, 0이면 없음)
+    public uint CooldownMs;         // 사용 뒤 재사용 대기 (0이면 없음)
+    public uint CooldownGroup;      // 재사용 대기를 나누는 묶음 (0이면 이 아이템만)
+
+    /// <summary>재사용 대기를 기록하는 키. 그룹이 있으면 그룹 번호, 없으면 아이템 ID(그룹 번호와 겹치지 않게 상위 비트를 켠다).</summary>
+    public ulong CooldownKey => CooldownGroup != 0 ? CooldownGroup : 0x100000000UL | ItemId;
+}
+
+/// <summary>소모품 정의 모음. 로드가 끝나면 변경하지 않으며 존들이 같은 인스턴스를 공유한다.</summary>
+public sealed class ConsumableData
+{
+    private readonly Dictionary<uint, ConsumableTemplate> _byId = new Dictionary<uint, ConsumableTemplate>();
+
+    /// <summary>정의된 소모품 수.</summary>
+    public int Count => _byId.Count;
+
+    /// <summary>소모품을 추가한다. ID가 0이거나 이미 있으면 false.</summary>
+    public bool Add(ConsumableTemplate t) => t.ItemId != 0 && _byId.TryAdd(t.ItemId, t);
+
+    /// <summary>아이템 ID의 소모품 정의. 없으면 null.</summary>
+    public ConsumableTemplate? Find(uint itemId) => _byId.TryGetValue(itemId, out ConsumableTemplate? t) ? t : null;
+
+    /// <summary>값 범위를 검사한다. 효과가 하나도 없는 항목, 음수 회복량, 알 수 없는 상태 효과는 오류다.</summary>
+    /// <param name="heroes">상태 효과 참조를 확인할 영웅/스킬 데이터 (null이면 참조는 검사하지 않는다)</param>
+    public bool Validate(HeroData? heroes, out string error)
+    {
+        foreach (ConsumableTemplate t in _byId.Values)
+        {
+            if (t.HpHeal < 0 || t.MpHeal < 0)
+            {
+                error = $"consumable {t.ItemId}: hpHeal/mpHeal must be >= 0";
+                return false;
+            }
+            if (t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0)
+            {
+                error = $"consumable {t.ItemId}: has no effect";
+                return false;
+            }
+            if (t.StatusId != 0 && heroes != null)
+            {
+                StatusTemplate? s = heroes.FindStatus(t.StatusId);
+                if (s == null)
+                {
+                    error = $"consumable {t.ItemId}: unknown statusId {t.StatusId}";
+                    return false;
+                }
+                if (s.Kind == EStatusKind.Dot || s.Kind == EStatusKind.Stun || s.Kind == EStatusKind.Root)
+                {
+                    error = $"consumable {t.ItemId}: status {t.StatusId} is harmful (kind {s.Kind})";
+                    return false;
+                }
+            }
+            if (t.HotStatusId != 0 && heroes != null)
+            {
+                StatusTemplate? h = heroes.FindStatus(t.HotStatusId);
+                if (h == null)
+                {
+                    error = $"consumable {t.ItemId}: unknown hotStatusId {t.HotStatusId}";
+                    return false;
+                }
+                if (h.Kind != EStatusKind.Hot)
+                {
+                    error = $"consumable {t.ItemId}: hotStatusId {t.HotStatusId} must be a Hot status (kind {h.Kind})";
+                    return false;
+                }
+            }
+            if (t.CooldownGroup != 0)
+            {
+                foreach (ConsumableTemplate o in _byId.Values)
+                {
+                    if (o.CooldownGroup == t.CooldownGroup && o.CooldownMs != t.CooldownMs)
+                    {
+                        error = $"consumable {t.ItemId}/{o.ItemId}: same cooldownGroup {t.CooldownGroup} but different cooldownMs";
+                        return false;
+                    }
+                }
+            }
+        }
+        error = string.Empty;
+        return true;
+    }
+}

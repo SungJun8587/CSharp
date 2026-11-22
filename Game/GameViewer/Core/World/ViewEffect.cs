@@ -23,6 +23,7 @@ namespace GameViewer.Core.World
         BossDeath,      // 보스 사망 폭발과 빛기둥 (X,Y, EntityId)
         Streak,         // 연속 처치 알림 (Value=연속 횟수, Text=칭호)
         LevelUp,        // 내 레벨 업 연출 (EntityId=나, Value=새 레벨). 나를 따라다니는 빛기둥/고리와 화면 알림
+        Potion,         // 물약 사용 연출 (EntityId=나, Value=아이템 ID, Variant 1 = 자동 사용). 나를 따라다니는 병/오라가 지속 회복이 끝날 때까지 이어진다
     }
 
     public sealed class ViewEffect

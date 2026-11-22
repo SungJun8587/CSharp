@@ -39,6 +39,22 @@ public sealed class Inventory
         return true;
     }
 
+    /// <summary>아이템을 뺀다. 수량이 모자라면 아무것도 바꾸지 않고 false. 0이 되면 그 종류의 칸이 비워진다.</summary>
+    /// <param name="remaining">성공하면 뺀 뒤의 수량</param>
+    public bool TryRemove(uint itemId, uint count, out uint remaining)
+    {
+        remaining = 0;
+        if (count == 0 || !_items.TryGetValue(itemId, out uint current) || current < count)
+            return false;
+
+        remaining = current - count;
+        if (remaining == 0)
+            _items.Remove(itemId);
+        else
+            _items[itemId] = remaining;
+        return true;
+    }
+
     /// <summary>보유 중인 (아이템 ID, 수량) 목록의 복사본. 존 이동/재접속 때 상태를 넘기는 데 쓴다.</summary>
     public List<KeyValuePair<uint, uint>> ToList() => new List<KeyValuePair<uint, uint>>(_items);
 }

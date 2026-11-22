@@ -28,6 +28,7 @@ public sealed class PlayerState
     public ulong CharId;
     public uint HeroId;
     public bool HasVitals;              // false면 체력/MP를 가져가지 않는다(죽어서 나간 경우 등)
+    public bool Interim;                // true면 플레이어가 아직 존에 있는 중간 저장(주기 저장 등). Gateway는 이것으로 퇴장 대기를 풀지 않는다(퇴장 때의 최종 상태만 푼다)
     public int Hp;
     public int Mp;
     public uint ArrivalZone;            // 0이면 도착 지점 없음. 관문 안쪽에서 나갔다면 그 관문이 이어지는 존 번호 + 1 (0 번 존(시험장)과 '없음'을 구별하려고 1을 더한다)
@@ -91,7 +92,7 @@ internal static class PlayerStateWire
         BinaryPrimitives.WriteInt32LittleEndian(p.Slice(16), s.Hp);
         BinaryPrimitives.WriteInt32LittleEndian(p.Slice(20), s.Mp);
         int n = Math.Min(s.Items.Count, PlayerState.MaxItems);
-        p[24] = (byte)(s.HasVitals ? 1 : 0);
+        p[24] = (byte)((s.HasVitals ? 1 : 0) | (s.Interim ? 2 : 0));
         p[25] = (byte)n;
         BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(26), (ushort)Math.Min(s.Level, ushort.MaxValue));
         BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(28), s.ArrivalZone);
@@ -142,6 +143,7 @@ internal static class PlayerStateWire
             Hp = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(16)),
             Mp = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(20)),
             HasVitals = (p[24] & 1) != 0,
+            Interim = (p[24] & 2) != 0,
             ArrivalZone = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(28)),
             ArrivalX = ax,
             ArrivalY = ay,

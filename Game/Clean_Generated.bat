@@ -59,7 +59,7 @@ for /f "delims=" %%D in ('dir /b /ad "%GEN_DIR%" 2^>nul') do call :RmDir "%GEN_D
 echo.
 echo Re-checking in 4 seconds (an IDE may re-create obj right after it is deleted)...
 timeout /t 4 /nobreak >nul
-for /f "delims=" %%D in ('dir /b /ad "%GEN_DIR%" 2^\>nul') do (
+for /f "delims=" %%D in ('dir /b /ad "%GEN_DIR%" 2^>nul') do (
     echo [RECREATED] GameCommon\Generated\%%D  - a running Visual Studio / dotnet restore made it again. Close them and run this again.
     echo RECREATED %%D >> "%LOG%"
     set /a FAILED+=1
@@ -109,7 +109,6 @@ if not exist "%~1" goto :RmDirOk
 echo [FAILED ] folder %~2
 echo FAILED folder %~2 >> "%LOG%"
 rd /s /q "%~1" >> "%LOG%" 2>&1
-rd /s /q "%~1" 2>&1 | more
 dir /s /b /a "%~1" 2>nul | find /c /v "" 
 set /a FAILED+=1
 exit /b 0

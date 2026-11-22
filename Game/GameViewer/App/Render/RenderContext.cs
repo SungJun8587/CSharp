@@ -19,6 +19,9 @@ namespace GameViewer.App.Render
         public int MouseX = -1, MouseY = -1;     // 화면 좌표의 마우스(창 안의 호버 표시용)
         public float MouseWorldX, MouseWorldY;
         public bool ShowInfo = false;       // 경험치바 아래 정보 창(입장 상태/위치/전투 기록)은 기본으로 꺼 두고 단축키(기본 I)로 연다
+        public int BagFlashSeq, BagFlashArgb;             // 아이템이 가방 단추에 닿을 때마다 오르는 번호와 반짝일 색(GameCanvas 가 위쪽 단추를 반짝이게 한다)
+        public PointF BagTarget = new PointF(-1f, -1f);   // 위쪽 단추 줄의 가방 단추 가운데(획득 아이템이 날아가 들어가는 곳). x < 0 이면 모름
+        public RectangleF HelpChip;         // 마지막으로 그린 도움말 칩(F1) 영역 - 마우스 클릭 판정용
         public bool ShowHelp = false;      // 도움말(F1)은 기본으로 꺼 두고, 오른쪽 위 안내 칩으로 단축키를 알려 준다
         public int LogMode;                     // 0 떠오르는 줄, 1 탭 로그 창, 2 끔 (L 키로 돈다)
         public bool ShowLog { get { return LogMode == 0; } set { LogMode = value ? 0 : 2; } }
@@ -49,11 +52,78 @@ namespace GameViewer.App.Render
         public int ZoneSelectIndex;             // 존 변경 창에서 가리키는 줄
         public int HeroSelectIndex;             // 영웅 선택 창에서 가리키는 줄
         public double Fps;
+        public readonly long[] PotionDeniedMs = { -100000, -100000 };   // 물약 칸(체력, 마나)을 못 쓰는 상태에서 누른 시각 - 칸이 좌우로 떤다
+        public GameViewer.Core.Logic.BossRush Rush;   // 보스 돌진 상태(RushHud 가 표시한다). 세션을 새로 만들 때마다 GameCanvas 가 채운다
+
+        // ------------------------------------------------------------------ 좌표 변환
+        // 2D(기본): 화면 = (월드 - 카메라) * Scale. 3D(Cam3D 가 있을 때): 지면은 원근으로 보이고, 그리는 코드는 "지역 투영"을 쓴다.
+        //   BeginLocal(wx, wy) 를 부르면 그 점 둘레를 직교로 근사한 (카메라/Scale/Ky)로 바꿔서, 기존 2D 그리기 코드가
+        //   그 점의 원근 위치/크기대로 그려진다(가까울수록 크고, 지면 세로는 Ky 만큼 눌린다). EndLocal() 로 되돌린다.
+        public float Ky = 1f;                                   // 지면 세로(월드 y)가 화면에서 차지하는 비율(2D = 1)
+        public GameViewer.App.Forest.ZoneCamera Cam3D;          // null 이면 예전 2D
+        private struct LocalFrame { public float CamX, CamY, Ky; public double Scale; }
+        private readonly LocalFrame[] _local = new LocalFrame[6];
+        private int _localDepth;
+        public bool Is3D { get { return Cam3D != null; } }
+
+        /// <summary>프레임 시작에 한 번: 3D 카메라를 지금의 카메라/배율/화면 크기에 맞추고, 전역 Ky 를 가운데 값으로 둔다.</summary>
+        public void SyncCamera()
+        {
+            _localDepth = 0;
+            if (Cam3D == null) { Ky = 1f; return; }
+            Cam3D.TargetX = CamX; Cam3D.TargetY = CamY; Cam3D.Scale = (float)Scale; Cam3D.Width = Width; Cam3D.Height = Height; Cam3D.Update();
+            Ky = Cam3D.GroundKy;
+        }
+
+        /// <summary>월드 점 둘레를 지역 투영으로 바꾼다. 3D 가 아니거나 카메라 뒤쪽이면 아무것도 하지 않고 false(그때는 EndLocal 도 부르지 않는다).</summary>
+        public bool BeginLocal(float wx, float wy)
+        {
+            if (Cam3D == null || _localDepth >= _local.Length) return false;
+            float cx, cy, k, ky;
+            if (!Cam3D.LocalView(wx, wy, out cx, out cy, out k, out ky)) return false;
+            LocalFrame f; f.CamX = CamX; f.CamY = CamY; f.Ky = Ky; f.Scale = Scale; _local[_localDepth++] = f;
+            Scale = k; Ky = ky; CamX = cx; CamY = cy;
+            return true;
+        }
+
+        public void EndLocal()
+        {
+            if (_localDepth <= 0) return;
+            LocalFrame f = _local[--_localDepth];
+            CamX = f.CamX; CamY = f.CamY; Ky = f.Ky; Scale = f.Scale;
+        }
 
         public float ToScreenX(float wx) { return (float)((wx - CamX) * Scale + Width * 0.5); }
-        public float ToScreenY(float wy) { return (float)((wy - CamY) * Scale + Height * 0.5); }
+        public float ToScreenY(float wy) { return (float)((wy - CamY) * Scale * Ky + Height * 0.5); }
         public float ToWorldX(float sx) { return (float)((sx - Width * 0.5) / Scale + CamX); }
-        public float ToWorldY(float sy) { return (float)((sy - Height * 0.5) / Scale + CamY); }
+        public float ToWorldY(float sy) { return (float)((sy - Height * 0.5) / (Scale * Ky) + CamY); }
+
+        /// <summary>월드 지면 점 -> 화면. 3D 에서는 원근 투영으로 정확하게 구한다(화면 가장자리 표시/방향 화살표 같은 "이 점이 화면 어디인가"용).</summary>
+        public void ToScreen(float wx, float wy, out float sx, out float sy)
+        {
+            if (Cam3D != null && _localDepth == 0) { float k; if (Cam3D.Project(wx, wy, 0f, out sx, out sy, out k)) return; }
+            sx = ToScreenX(wx); sy = ToScreenY(wy);
+        }
+
+        /// <summary>화면 점 -> 지면의 월드 좌표. 3D 에서는 시선을 지면과 교차시켜 정확하게 구한다(마우스 클릭/호버/대상 선택용).</summary>
+        public void ToWorld(float sx, float sy, out float wx, out float wy)
+        {
+            if (Cam3D != null && _localDepth == 0 && Cam3D.Unproject(sx, sy, out wx, out wy)) return;
+            wx = ToWorldX(sx); wy = ToWorldY(sy);
+        }
+
+        /// <summary>화면(여유 margin px 포함)이 지면에서 덮는 월드 사각형. 그릴 것을 추리는 용도(3D 에서는 멀리 보이는 쪽이 더 넓다). maxDist 밖은 자른다.</summary>
+        public void VisibleWorld(float marginPx, out float x0, out float y0, out float x1, out float y1)
+        {
+            if (Cam3D != null && _localDepth == 0)
+            {
+                float a, b, c, d; Cam3D.GroundBounds(GameViewer.App.Forest.ZoneCamera.GroundRange, out a, out b, out c, out d);
+                float m = marginPx / (float)Math.Max(1.0, Scale);
+                x0 = a - m; y0 = b - m; x1 = c + m; y1 = d + m; return;
+            }
+            x0 = ToWorldX(-marginPx); y0 = ToWorldY(-marginPx); x1 = ToWorldX(Width + marginPx); y1 = ToWorldY(Height + marginPx);
+        }
+
         public float Px(float units) { return (float)(units * Scale); }
     }
 

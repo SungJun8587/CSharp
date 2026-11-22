@@ -29,6 +29,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Data", "Data\Core.Data
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.DataDemo", "demo\DataDemo\Core.DataDemo.csproj", "{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Ui", "Ui\Core.Ui.csproj", "{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Gfx", "Gfx\Core.Gfx.csproj", "{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -86,6 +90,14 @@ Global
 		{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}.Release|Any CPU.Build.0 = Release|Any CPU
+		{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{BCA961F2-4327-47A4-AEA5-3A27E7BDCC4B} = {0BD3F893-E170-4BC6-B154-9769FCD36889}

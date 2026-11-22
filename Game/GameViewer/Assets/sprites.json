@@ -1,4 +1,4 @@
-{
+﻿{
   "sprites": [
     {
       "kind": "monster",
@@ -222,6 +222,242 @@
     },
     {
       "kind": "monster",
+      "template": 25,
+      "model3d": "models/Blob_Chicken.gltf",
+      "height": 1.7,
+      "attack": "hop",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 26,
+      "model3d": "models/Flying_Pigeon.gltf",
+      "height": 1.6,
+      "attack": "lunge",
+      "fx": "claws",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 27,
+      "model3d": "models/Blob_Pigeon.gltf",
+      "height": 1.7,
+      "attack": "hop",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 28,
+      "model3d": "models/Blob_Birb.gltf",
+      "height": 1.8,
+      "attack": "hop",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 29,
+      "model3d": "models/Blob_PinkBlob.gltf",
+      "height": 1.9,
+      "attack": "hop",
+      "fx": "slime",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 30,
+      "model3d": "models/Blob_Fish.gltf",
+      "height": 1.9,
+      "attack": "hop",
+      "fx": "slime",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 31,
+      "model3d": "models/Blob_Cat.gltf",
+      "height": 2.0,
+      "attack": "lunge",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 32,
+      "model3d": "models/Blob_Dog.gltf",
+      "height": 2.0,
+      "attack": "lunge",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 33,
+      "model3d": "models/Big_Bunny.gltf",
+      "height": 2.4,
+      "attack": "lunge",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 34,
+      "model3d": "models/Flying_Glub.gltf",
+      "height": 2.2,
+      "attack": "lunge",
+      "fx": "slime",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 35,
+      "model3d": "models/Big_Birb.gltf",
+      "height": 2.6,
+      "attack": "lunge",
+      "fx": "claws",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 36,
+      "model3d": "models/Big_Fish.gltf",
+      "height": 2.8,
+      "attack": "lunge",
+      "fx": "slime",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 37,
+      "model3d": "models/Flying_Alpaking.gltf",
+      "height": 2.6,
+      "attack": "lunge",
+      "fx": "slam",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 38,
+      "model3d": "models/Big_Cactoro.gltf",
+      "height": 3.0,
+      "attack": "lunge",
+      "fx": "spores",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 39,
+      "model3d": "models/Blob_Ninja.gltf",
+      "height": 2.4,
+      "attack": "lunge",
+      "fx": "blade",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 40,
+      "model3d": "models/Flying_Tribal.gltf",
+      "height": 2.8,
+      "attack": "lunge",
+      "fx": "blade",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 41,
+      "model3d": "models/Blob_Yeti.gltf",
+      "height": 2.4,
+      "attack": "lunge",
+      "fx": "slam",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 42,
+      "model3d": "models/Blob_Mushnub_Evolved.gltf",
+      "height": 2.5,
+      "attack": "lunge",
+      "fx": "spores",
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 43,
+      "model3d": "models/Flying_Demon.gltf",
+      "height": 2.8,
+      "attack": "lunge",
+      "fx": "blade",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 44,
+      "model3d": "models/Flying_Ghost_Skull.gltf",
+      "height": 3.4,
+      "attack": "lunge",
+      "fx": "sonic",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 45,
+      "model3d": "models/Flying_Goleling_Evolved.gltf",
+      "height": 2.8,
+      "attack": "lunge",
+      "fx": "claws",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 46,
+      "model3d": "models/Flying_Glub_Evolved.gltf",
+      "height": 2.9,
+      "attack": "lunge",
+      "fx": "slime",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 47,
+      "model3d": "models/Flying_Armabee_Evolved.gltf",
+      "height": 3.0,
+      "attack": "lunge",
+      "fx": "slime",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 48,
+      "model3d": "models/Flying_Alpaking_Evolved.gltf",
+      "height": 3.4,
+      "attack": "slam",
+      "fx": "slam",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
+      "template": 49,
+      "model3d": "models/Flying_Dragon_Evolved.gltf",
+      "height": 4.6,
+      "attack": "slam",
+      "fx": "slam",
+      "flying": true,
+      "idleAnim": true
+    },
+    {
+      "kind": "monster",
       "template": 101,
       "model3d": "models/Blob_GreenBlob.gltf",
       "height": 3.42,
@@ -282,9 +518,9 @@
     },
     {
       "kind": "tree",
-      "pattern": "spruce/{0:000}.png",
-      "angles": 18,
-      "height": 2.6
+      "pattern": "trees/{0:000}.png",
+      "angles": 12,
+      "height": 3.6
     }
   ]
 }

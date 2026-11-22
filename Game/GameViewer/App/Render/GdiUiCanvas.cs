@@ -1,4 +1,4 @@
-//***************************************************************************
+﻿//***************************************************************************
 // GdiUiCanvas.cs : Core/Ui 의 IUiCanvas 를 IGfx(현재 GDI+) 로 그리는 어댑터. 프레임마다 Begin(g) 으로 IGfx 를 받아 쓴다.
 // 글자 크기 계산은 Core 의 UiTextMetrics 와 같은 식을 쓴다(레이아웃이 그리는 쪽과 어긋나지 않게).
 // 아이콘은 코드로 그린다: 아이템/스킬은 ID 로 색과 모양을 정하고, 재화는 Assets/currencyicons 가 있으면 그림을 쓴다.
@@ -9,6 +9,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using GameViewer.Core.Ui;
+using Core.Ui;
 
 namespace GameViewer.App.Render
 {
@@ -45,6 +46,7 @@ namespace GameViewer.App.Render
         {
             foreach (Font f in _fonts.Values) f.Dispose();
             _fonts.Clear(); _fmt.Dispose();
+            if (_bottleRes != null) { _bottleRes.Dispose(); _bottleRes = null; }
         }
 
         private static Color C(int argb) { return Color.FromArgb(argb); }
@@ -100,13 +102,36 @@ namespace GameViewer.App.Render
         public void Panel(UiRect r, int accentArgb)
         {
             RectangleF rf = R(r);
-            using (GraphicsPath p = Round(rf, 6))
+            Color ac = C(accentArgb);
+            // 그림자
+            using (GraphicsPath sp = Round(new RectangleF(rf.X + 3, rf.Y + 5, rf.Width, rf.Height), 8))
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) _g.FillPath(sb, sp);
+            using (GraphicsPath p = Round(rf, 8))
             {
-                using (LinearGradientBrush b = new LinearGradientBrush(rf, Color.FromArgb(244, 30, 36, 48), Color.FromArgb(244, 18, 22, 30), LinearGradientMode.Vertical)) _g.FillPath(b, p);
-                using (Pen pen = new Pen(Color.FromArgb(230, C(accentArgb)), 2f)) _g.DrawPath(pen, p);
+                // 바탕: 어두운 청회색 세로 그라데이션
+                using (LinearGradientBrush b = new LinearGradientBrush(rf, Color.FromArgb(248, 34, 40, 54), Color.FromArgb(250, 14, 17, 25), LinearGradientMode.Vertical)) _g.FillPath(b, p);
+                // 위쪽 은은한 빛
+                RectangleF top = new RectangleF(rf.X + 2, rf.Y + 2, rf.Width - 4, Math.Min(60, rf.Height * 0.3f));
+                using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(top.X, top.Y - 0.5f, top.Width, top.Height + 1), Color.FromArgb(34, ac), Color.FromArgb(0, ac), LinearGradientMode.Vertical)) _g.FillRectangle(b, top);
+                // 바깥 검은 테두리 + 금속 테두리
+                using (Pen pen = new Pen(Color.FromArgb(255, 6, 8, 12), 3f)) _g.DrawPath(pen, p);
+                using (Pen pen = new Pen(Color.FromArgb(235, Col.Dark(ac, 0.15f)), 2f)) _g.DrawPath(pen, p);
             }
-            RectangleF inner = rf; inner.Inflate(-3.5f, -3.5f);
-            using (Pen pen = new Pen(Color.FromArgb(50, 255, 255, 255), 1f)) _g.DrawRectangle(pen, inner.X, inner.Y, inner.Width, inner.Height);
+            RectangleF m = rf; m.Inflate(-2.5f, -2.5f);
+            using (GraphicsPath mp = Round(m, 6))
+            using (Pen pen = new Pen(Color.FromArgb(215, ac), 1.2f)) _g.DrawPath(pen, mp);
+            RectangleF inner = rf; inner.Inflate(-5, -5);
+            using (Pen pen = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) _g.DrawRectangle(pen, inner.X, inner.Y, inner.Width, inner.Height);
+            // 모서리 장식(작은 마름모)
+            float d = 4.5f;
+            PointF[] cs = { new PointF(rf.X + 6, rf.Y + 6), new PointF(rf.Right - 6, rf.Y + 6), new PointF(rf.X + 6, rf.Bottom - 6), new PointF(rf.Right - 6, rf.Bottom - 6) };
+            using (SolidBrush gb = new SolidBrush(Color.FromArgb(255, Col.Light(ac, 0.35f))))
+            using (Pen op = new Pen(Color.FromArgb(220, 20, 14, 6), 1f))
+                foreach (PointF q in cs)
+                {
+                    PointF[] dm = { new PointF(q.X, q.Y - d), new PointF(q.X + d, q.Y), new PointF(q.X, q.Y + d), new PointF(q.X - d, q.Y) };
+                    _g.FillPolygon(gb, dm); _g.DrawPolygon(op, dm);
+                }
         }
 
         public void Line(float x1, float y1, float x2, float y2, int argb, float width = 1)
@@ -203,44 +228,266 @@ namespace GameViewer.App.Render
                 case UiIconKind.Bag: DrawBag(rf); break;
                 case UiIconKind.Shop: DrawShop(rf); break;
                 case UiIconKind.Gear: DrawGear(rf); break;
+                case UiIconKind.Book: DrawBook(rf); break;
             }
+        }
+
+        private static PointF P(RectangleF r, float fx, float fy) { return new PointF(r.X + r.Width * fx, r.Y + r.Height * fy); }
+
+        private void Poly(RectangleF r, Color a, Color b2, params float[] xy)
+        {
+            PointF[] pts = new PointF[xy.Length / 2];
+            for (int i = 0; i < pts.Length; ++i) pts[i] = P(r, xy[i * 2], xy[i * 2 + 1]);
+            RectangleF bb = new RectangleF(r.X, r.Y - 0.5f, r.Width, r.Height + 1);
+            using (LinearGradientBrush br = new LinearGradientBrush(bb, a, b2, LinearGradientMode.Vertical)) _g.FillPolygon(br, pts);
+            using (Pen pen = new Pen(Color.FromArgb(200, 14, 12, 18), 1.2f)) _g.DrawPolygon(pen, pts);
+        }
+
+        private void Gloss(RectangleF r, float fx, float fy, float fw, float fh)
+        {
+            using (SolidBrush hl = new SolidBrush(Color.FromArgb(90, 255, 255, 255)))
+                _g.FillEllipse(hl, r.X + r.Width * fx, r.Y + r.Height * fy, r.Width * fw, r.Height * fh);
+        }
+
+        private void Orb(RectangleF r, Color baseC, float fx, float fy, float fw, float fh)
+        {
+            RectangleF o = new RectangleF(r.X + r.Width * fx, r.Y + r.Height * fy, r.Width * fw, r.Height * fh);
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(o.X, o.Y - 0.5f, o.Width, o.Height + 1), Col.Light(baseC, 0.45f), Col.Dark(baseC, 0.35f), LinearGradientMode.Vertical)) _g.FillEllipse(br, o);
+            using (Pen pen = new Pen(Color.FromArgb(210, Col.Dark(baseC, 0.6f)), 1.2f)) _g.DrawEllipse(pen, o);
+            Gloss(o, 0.18f, 0.1f, 0.42f, 0.3f);
         }
 
         private void DrawItem(RectangleF r, uint id)
         {
+            RectangleF a = r; a.Inflate(-r.Width * 0.06f, -r.Height * 0.06f);       // 그리기 영역(1.0 = a 전체)
+            Color red = Color.FromArgb(255, 220, 60, 70), blue = Color.FromArgb(255, 70, 120, 235), gold = Color.FromArgb(255, 235, 190, 70);
+            Color steel = Color.FromArgb(255, 190, 200, 214), wood = Color.FromArgb(255, 150, 100, 55);
+            switch (id)
+            {
+                case 1001: case 1003: case 1002: case 1005: DrawBottle(a, id); return;
+                case 1004: DrawScroll(a); return;
+                case 2001: DrawSword(a, steel); return;
+                case 2002: DrawBow(a, wood); return;
+                case 2003: DrawRobe(a, Color.FromArgb(255, 110, 100, 220)); return;
+                case 2004: DrawCrown(a, gold); return;
+                case 3001: DrawTooth(a); return;
+                case 3002: DrawOre(a); return;
+                case 3003: DrawGem(a, Color.FromArgb(255, 80, 170, 255)); return;
+                case 4001: DrawKey(a, gold); return;
+            }
+            DrawGeneric(a, id);
+        }
+
+        private Resources _bottleRes;
+
+        /// <summary>물약 칸 그림. 화면 아래 물약 칸/바닥 아이템과 같은 병(BarArt.Bottle)을 써서 어디서나 똑같이 보인다. 체력은 붉은 액체+하트, 마나는 푸른 액체+별, 고급은 금색 마개.</summary>
+        private void DrawBottle(RectangleF a, uint id)
+        {
+            bool hp = id == 1001 || id == 1003, grand = id == 1003 || id == 1005;
+            if (_bottleRes == null) _bottleRes = new Resources();
+            float h = Math.Min(a.Height * 0.96f, a.Width * 1.25f), w = h * 0.8f;
+            Color liquid = hp ? Color.FromArgb(232, 70, 80) : Color.FromArgb(86, 132, 244);
+            BarArt.Bottle(_g, _bottleRes, a.X + (a.Width - w) / 2f, a.Y + (a.Height - h) / 2f, w, h, liquid, grand, hp);
+        }
+
+        private void DrawScroll(RectangleF a)
+        {
+            float W = a.Width, H = a.Height, X = a.X, Y = a.Y;
+            RectangleF sheet = new RectangleF(X + W * 0.2f, Y + H * 0.16f, W * 0.6f, H * 0.68f);
+            // 바닥 그림자
+            using (SolidBrush sb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) _g.FillEllipse(sb, X + W * 0.16f, Y + H * 0.9f, W * 0.68f, H * 0.07f);
+            // 양피지: 가로로 어두워지는 가장자리 + 세로 그라데이션 2겹, 오래된 얼룩
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(sheet.X, sheet.Y, sheet.Width, sheet.Height), Color.FromArgb(255, 252, 242, 208), Color.FromArgb(255, 208, 178, 120), LinearGradientMode.Vertical)) _g.FillRectangle(br, sheet);
+            using (LinearGradientBrush sh = new LinearGradientBrush(new RectangleF(sheet.X, sheet.Y, sheet.Width, sheet.Height), Color.FromArgb(90, 120, 80, 30), Color.FromArgb(0, 120, 80, 30), LinearGradientMode.Horizontal)) _g.FillRectangle(sh, sheet.X, sheet.Y, sheet.Width * 0.22f, sheet.Height);
+            using (LinearGradientBrush sh = new LinearGradientBrush(new RectangleF(sheet.Right - sheet.Width * 0.22f, sheet.Y, sheet.Width * 0.22f + 1f, sheet.Height), Color.FromArgb(0, 120, 80, 30), Color.FromArgb(90, 120, 80, 30), LinearGradientMode.Horizontal)) _g.FillRectangle(sh, sheet.Right - sheet.Width * 0.22f, sheet.Y, sheet.Width * 0.22f, sheet.Height);
+            using (SolidBrush st = new SolidBrush(Color.FromArgb(40, 150, 100, 40)))
+            {
+                _g.FillEllipse(st, sheet.X + sheet.Width * 0.6f, sheet.Y + sheet.Height * 0.62f, sheet.Width * 0.3f, sheet.Height * 0.2f);
+                _g.FillEllipse(st, sheet.X + sheet.Width * 0.06f, sheet.Y + sheet.Height * 0.14f, sheet.Width * 0.22f, sheet.Height * 0.14f);
+            }
+            using (Pen pen = new Pen(Color.FromArgb(230, 84, 56, 26), 1.3f)) _g.DrawRectangle(pen, sheet.X, sheet.Y, sheet.Width, sheet.Height);
+            // 말린 부분 아래의 그림자
+            using (LinearGradientBrush cs = new LinearGradientBrush(new RectangleF(sheet.X, sheet.Y, sheet.Width, sheet.Height * 0.12f + 1f), Color.FromArgb(120, 60, 36, 10), Color.FromArgb(0, 60, 36, 10), LinearGradientMode.Vertical)) _g.FillRectangle(cs, sheet.X + 1f, sheet.Y + 1f, sheet.Width - 1f, sheet.Height * 0.12f);
+            using (LinearGradientBrush cs = new LinearGradientBrush(new RectangleF(sheet.X, sheet.Bottom - sheet.Height * 0.12f, sheet.Width, sheet.Height * 0.12f + 1f), Color.FromArgb(0, 60, 36, 10), Color.FromArgb(120, 60, 36, 10), LinearGradientMode.Vertical)) _g.FillRectangle(cs, sheet.X + 1f, sheet.Bottom - sheet.Height * 0.12f, sheet.Width - 1f, sheet.Height * 0.12f);
+
+            // 귀환 마법진: 번지는 청록 빛 + 이중 고리 + 육망성 + 중심 점
+            float cx = X + W * 0.5f, cy = Y + H * 0.47f, r = W * 0.19f;
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddEllipse(cx - r * 1.5f, cy - r * 1.5f, r * 3f, r * 3f);
+                using (PathGradientBrush pb = new PathGradientBrush(gp))
+                {
+                    pb.CenterColor = Color.FromArgb(150, 90, 235, 205);
+                    pb.SurroundColors = new Color[] { Color.FromArgb(0, 90, 235, 205) };
+                    _g.FillPath(pb, gp);
+                }
+            }
+            Color ink = Color.FromArgb(255, 20, 120, 112), glow = Color.FromArgb(255, 150, 255, 226);
+            using (Pen pen = new Pen(Color.FromArgb(230, 10, 70, 70), 2.6f)) { _g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2); }
+            using (Pen pen = new Pen(ink, 1.5f)) { _g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2); _g.DrawEllipse(pen, cx - r * 0.74f, cy - r * 0.74f, r * 1.48f, r * 1.48f); }
+            PointF[] t1 = new PointF[3], t2 = new PointF[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                double a1 = -Math.PI / 2 + i * 2 * Math.PI / 3, a2 = Math.PI / 2 + i * 2 * Math.PI / 3;
+                t1[i] = new PointF(cx + (float)Math.Cos(a1) * r * 0.74f, cy + (float)Math.Sin(a1) * r * 0.74f);
+                t2[i] = new PointF(cx + (float)Math.Cos(a2) * r * 0.74f, cy + (float)Math.Sin(a2) * r * 0.74f);
+            }
+            using (Pen pen = new Pen(ink, 1.3f) { LineJoin = LineJoin.Round }) { _g.DrawPolygon(pen, t1); _g.DrawPolygon(pen, t2); }
+            for (int i = 0; i < 8; ++i)         // 바깥 고리의 룬 눈금
+            {
+                double an = i * Math.PI / 4;
+                using (Pen pen = new Pen(ink, 1.2f)) _g.DrawLine(pen, cx + (float)Math.Cos(an) * r * 1.0f, cy + (float)Math.Sin(an) * r * 1.0f, cx + (float)Math.Cos(an) * r * 1.22f, cy + (float)Math.Sin(an) * r * 1.22f);
+            }
+            using (SolidBrush gb = new SolidBrush(glow)) _g.FillEllipse(gb, cx - r * 0.2f, cy - r * 0.2f, r * 0.4f, r * 0.4f);
+            using (Pen pen = new Pen(Color.FromArgb(230, 10, 80, 76), 1f)) _g.DrawEllipse(pen, cx - r * 0.2f, cy - r * 0.2f, r * 0.4f, r * 0.4f);
+            // 글줄(희미하게)
+            using (Pen pen = new Pen(Color.FromArgb(120, 130, 84, 40), 1.1f))
+            {
+                _g.DrawLine(pen, sheet.X + sheet.Width * 0.22f, sheet.Y + sheet.Height * 0.2f, sheet.Right - sheet.Width * 0.22f, sheet.Y + sheet.Height * 0.2f);
+                _g.DrawLine(pen, sheet.X + sheet.Width * 0.3f, sheet.Y + sheet.Height * 0.27f, sheet.Right - sheet.Width * 0.3f, sheet.Y + sheet.Height * 0.27f);
+                _g.DrawLine(pen, sheet.X + sheet.Width * 0.28f, sheet.Y + sheet.Height * 0.8f, sheet.Right - sheet.Width * 0.28f, sheet.Y + sheet.Height * 0.8f);
+            }
+            // 붉은 리본과 밀랍 인장(아래쪽)
+            float sx = cx, sy = Y + H * 0.73f, sr = W * 0.075f;
+            using (SolidBrush rb = new SolidBrush(Color.FromArgb(255, 176, 36, 44)))
+            {
+                _g.FillPolygon(rb, new PointF[] { new PointF(sx - sr * 0.3f, sy), new PointF(sx - sr * 1.6f, sy + sr * 2.4f), new PointF(sx - sr * 0.8f, sy + sr * 2.0f), new PointF(sx - sr * 0.2f, sy + sr * 2.6f) });
+                _g.FillPolygon(rb, new PointF[] { new PointF(sx + sr * 0.3f, sy), new PointF(sx + sr * 1.6f, sy + sr * 2.4f), new PointF(sx + sr * 0.8f, sy + sr * 2.0f), new PointF(sx + sr * 0.2f, sy + sr * 2.6f) });
+            }
+            using (LinearGradientBrush wb = new LinearGradientBrush(new RectangleF(sx - sr, sy - sr, sr * 2, sr * 2 + 1f), Color.FromArgb(255, 236, 84, 80), Color.FromArgb(255, 130, 20, 32), LinearGradientMode.Vertical)) _g.FillEllipse(wb, sx - sr, sy - sr, sr * 2, sr * 2);
+            using (Pen pen = new Pen(Color.FromArgb(235, 70, 8, 16), 1.2f)) _g.DrawEllipse(pen, sx - sr, sy - sr, sr * 2, sr * 2);
+            using (Pen pen = new Pen(Color.FromArgb(200, 255, 190, 170), 1f)) _g.DrawEllipse(pen, sx - sr * 0.55f, sy - sr * 0.55f, sr * 1.1f, sr * 1.1f);
+            using (SolidBrush hb = new SolidBrush(Color.FromArgb(130, 255, 255, 255))) _g.FillEllipse(hb, sx - sr * 0.6f, sy - sr * 0.75f, sr * 0.7f, sr * 0.5f);
+
+            // 위/아래 나무 축과 금색 마개
+            for (int k = 0; k < 2; ++k)
+            {
+                float ry = k == 0 ? Y + H * 0.07f : Y + H * 0.82f, rh = H * 0.11f;
+                RectangleF rod = new RectangleF(X + W * 0.14f, ry, W * 0.72f, rh);
+                using (LinearGradientBrush rb = new LinearGradientBrush(new RectangleF(rod.X, rod.Y, rod.Width, rod.Height + 1f), Color.FromArgb(255, 206, 140, 84), Color.FromArgb(255, 98, 58, 30), LinearGradientMode.Vertical)) _g.FillRectangle(rb, rod);
+                using (Pen pen = new Pen(Color.FromArgb(235, 40, 22, 8), 1.2f)) _g.DrawRectangle(pen, rod.X, rod.Y, rod.Width, rod.Height);
+                using (Pen pen = new Pen(Color.FromArgb(120, 255, 230, 180), 1f)) _g.DrawLine(pen, rod.X + 2f, rod.Y + rod.Height * 0.28f, rod.Right - 2f, rod.Y + rod.Height * 0.28f);
+                for (int c = 0; c < 2; ++c)
+                {
+                    float ex = c == 0 ? rod.X - W * 0.04f : rod.Right - W * 0.04f;
+                    RectangleF cap = new RectangleF(ex, ry - H * 0.015f, W * 0.08f, rh + H * 0.03f);
+                    using (LinearGradientBrush gb = new LinearGradientBrush(new RectangleF(cap.X, cap.Y, cap.Width, cap.Height + 1f), Color.FromArgb(255, 255, 236, 140), Color.FromArgb(255, 170, 112, 28), LinearGradientMode.Vertical)) _g.FillEllipse(gb, cap);
+                    using (Pen pen = new Pen(Color.FromArgb(235, 70, 44, 8), 1.1f)) _g.DrawEllipse(pen, cap);
+                }
+            }
+            // 반짝임
+            using (Pen pen = new Pen(Color.FromArgb(240, 220, 255, 240), 1.4f))
+            {
+                float qx = X + W * 0.84f, qy = Y + H * 0.34f, u = W * 0.07f;
+                _g.DrawLine(pen, qx - u, qy, qx + u, qy); _g.DrawLine(pen, qx, qy - u, qx, qy + u);
+                float q2x = X + W * 0.15f, q2y = Y + H * 0.6f, u2 = W * 0.045f;
+                _g.DrawLine(pen, q2x - u2, q2y, q2x + u2, q2y); _g.DrawLine(pen, q2x, q2y - u2, q2x, q2y + u2);
+            }
+        }
+
+        private void DrawSword(RectangleF a, Color steel)
+        {
+            Poly(a, Col.Light(steel, 0.4f), Col.Dark(steel, 0.25f), 0.78f, 0.04f, 0.9f, 0.16f, 0.36f, 0.68f, 0.26f, 0.58f);        // 칼날
+            Poly(a, Color.FromArgb(255, 235, 190, 70), Color.FromArgb(255, 160, 110, 30), 0.2f, 0.6f, 0.4f, 0.8f, 0.34f, 0.88f, 0.12f, 0.68f);   // 가드
+            Poly(a, Color.FromArgb(255, 130, 80, 45), Color.FromArgb(255, 80, 48, 25), 0.2f, 0.82f, 0.28f, 0.74f, 0.4f, 0.86f, 0.32f, 0.94f);    // 손잡이
+            using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.2f)) _g.DrawLine(pen, a.X + a.Width * 0.76f, a.Y + a.Height * 0.12f, a.X + a.Width * 0.38f, a.Y + a.Height * 0.62f);
+        }
+
+        private void DrawBow(RectangleF a, Color wood)
+        {
+            using (Pen pen = new Pen(Color.FromArgb(255, Col.Light(wood, 0.1f)), Math.Max(2.5f, a.Width * 0.09f))) _g.DrawArc(pen, a.X + a.Width * 0.02f, a.Y + a.Height * 0.04f, a.Width * 0.7f, a.Height * 0.92f, -80, 160);
+            using (Pen pen = new Pen(Color.FromArgb(240, 235, 235, 220), 1.2f)) _g.DrawLine(pen, a.X + a.Width * 0.40f, a.Y + a.Height * 0.07f, a.X + a.Width * 0.40f, a.Y + a.Height * 0.93f);
+            using (Pen pen = new Pen(Color.FromArgb(255, 200, 200, 210), 1.6f)) _g.DrawLine(pen, a.X + a.Width * 0.40f, a.Y + a.Height * 0.5f, a.X + a.Width * 0.96f, a.Y + a.Height * 0.5f);
+            Poly(a, Color.FromArgb(255, 230, 235, 245), Color.FromArgb(255, 150, 160, 175), 0.98f, 0.5f, 0.86f, 0.42f, 0.86f, 0.58f);
+            Poly(a, Color.FromArgb(255, 230, 90, 80), Color.FromArgb(255, 160, 50, 50), 0.40f, 0.5f, 0.5f, 0.42f, 0.5f, 0.58f);
+        }
+
+        private void DrawRobe(RectangleF a, Color c0)
+        {
+            Poly(a, Col.Light(c0, 0.3f), Col.Dark(c0, 0.4f), 0.34f, 0.08f, 0.66f, 0.08f, 0.92f, 0.34f, 0.8f, 0.5f, 0.76f, 0.94f, 0.24f, 0.94f, 0.2f, 0.5f, 0.08f, 0.34f);
+            using (Pen pen = new Pen(Color.FromArgb(230, 240, 210, 100), 1.6f)) { _g.DrawLine(pen, a.X + a.Width * 0.5f, a.Y + a.Height * 0.16f, a.X + a.Width * 0.5f, a.Y + a.Height * 0.94f); _g.DrawLine(pen, a.X + a.Width * 0.36f, a.Y + a.Height * 0.08f, a.X + a.Width * 0.5f, a.Y + a.Height * 0.22f); _g.DrawLine(pen, a.X + a.Width * 0.64f, a.Y + a.Height * 0.08f, a.X + a.Width * 0.5f, a.Y + a.Height * 0.22f); }
+            Orb(a, Color.FromArgb(255, 120, 220, 255), 0.42f, 0.4f, 0.16f, 0.16f);
+        }
+
+        private void DrawCrown(RectangleF a, Color gold)
+        {
+            Poly(a, Col.Light(gold, 0.35f), Col.Dark(gold, 0.3f), 0.08f, 0.82f, 0.08f, 0.3f, 0.3f, 0.52f, 0.5f, 0.16f, 0.7f, 0.52f, 0.92f, 0.3f, 0.92f, 0.82f);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(255, 190, 130, 40))) _g.FillRectangle(b, a.X + a.Width * 0.08f, a.Y + a.Height * 0.7f, a.Width * 0.84f, a.Height * 0.12f);
+            Orb(a, Color.FromArgb(255, 235, 60, 80), 0.42f, 0.5f, 0.16f, 0.16f);
+            Orb(a, Color.FromArgb(255, 80, 170, 255), 0.18f, 0.55f, 0.1f, 0.1f);
+            Orb(a, Color.FromArgb(255, 80, 220, 140), 0.72f, 0.55f, 0.1f, 0.1f);
+        }
+
+        private void DrawTooth(RectangleF a)
+        {
+            Poly(a, Color.FromArgb(255, 250, 245, 225), Color.FromArgb(255, 190, 175, 140), 0.3f, 0.12f, 0.7f, 0.12f, 0.78f, 0.45f, 0.58f, 0.92f, 0.5f, 0.92f, 0.42f, 0.92f, 0.22f, 0.45f);
+            Gloss(a, 0.3f, 0.16f, 0.14f, 0.3f);
+        }
+
+        private void DrawOre(RectangleF a)
+        {
+            Poly(a, Color.FromArgb(255, 150, 156, 170), Color.FromArgb(255, 70, 76, 90), 0.1f, 0.7f, 0.22f, 0.34f, 0.5f, 0.2f, 0.8f, 0.4f, 0.92f, 0.72f, 0.62f, 0.9f, 0.3f, 0.9f);
+            Poly(a, Color.FromArgb(255, 235, 170, 90), Color.FromArgb(255, 170, 100, 40), 0.46f, 0.46f, 0.62f, 0.5f, 0.58f, 0.64f, 0.44f, 0.6f);
+            Poly(a, Color.FromArgb(255, 235, 170, 90), Color.FromArgb(255, 170, 100, 40), 0.22f, 0.68f, 0.32f, 0.62f, 0.34f, 0.76f);
+        }
+
+        private void DrawGem(RectangleF a, Color c0)
+        {
+            Poly(a, Col.Light(c0, 0.55f), Col.Dark(c0, 0.3f), 0.26f, 0.12f, 0.74f, 0.12f, 0.94f, 0.4f, 0.5f, 0.94f, 0.06f, 0.4f);
+            using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.1f))
+            {
+                _g.DrawLine(pen, a.X + a.Width * 0.06f, a.Y + a.Height * 0.4f, a.X + a.Width * 0.94f, a.Y + a.Height * 0.4f);
+                _g.DrawLine(pen, a.X + a.Width * 0.26f, a.Y + a.Height * 0.12f, a.X + a.Width * 0.38f, a.Y + a.Height * 0.4f);
+                _g.DrawLine(pen, a.X + a.Width * 0.74f, a.Y + a.Height * 0.12f, a.X + a.Width * 0.62f, a.Y + a.Height * 0.4f);
+                _g.DrawLine(pen, a.X + a.Width * 0.38f, a.Y + a.Height * 0.4f, a.X + a.Width * 0.5f, a.Y + a.Height * 0.94f);
+                _g.DrawLine(pen, a.X + a.Width * 0.62f, a.Y + a.Height * 0.4f, a.X + a.Width * 0.5f, a.Y + a.Height * 0.94f);
+            }
+        }
+
+        private void DrawKey(RectangleF a, Color gold)
+        {
+            RectangleF ring = new RectangleF(a.X + a.Width * 0.08f, a.Y + a.Height * 0.08f, a.Width * 0.4f, a.Height * 0.4f);
+            using (Pen pen = new Pen(Color.FromArgb(255, Col.Light(gold, 0.1f)), Math.Max(2.5f, a.Width * 0.1f))) _g.DrawEllipse(pen, ring);
+            using (Pen pen = new Pen(Color.FromArgb(255, gold), Math.Max(2.5f, a.Width * 0.1f)))
+            {
+                _g.DrawLine(pen, a.X + a.Width * 0.4f, a.Y + a.Height * 0.4f, a.X + a.Width * 0.9f, a.Y + a.Height * 0.9f);
+                _g.DrawLine(pen, a.X + a.Width * 0.7f, a.Y + a.Height * 0.7f, a.X + a.Width * 0.58f, a.Y + a.Height * 0.82f);
+                _g.DrawLine(pen, a.X + a.Width * 0.82f, a.Y + a.Height * 0.82f, a.X + a.Width * 0.7f, a.Y + a.Height * 0.94f);
+            }
+        }
+
+        // 모르는 아이템: 종류(천 단위)별 색 + 둥근 보석 모양
+        private void DrawGeneric(RectangleF a, uint id)
+        {
             Color baseC = HueColor(id, 0.55f, 0.85f);
-            RectangleF b = r; b.Inflate(-r.Width * 0.12f, -r.Height * 0.12f);
+            RectangleF b = a; b.Inflate(-a.Width * 0.08f, -a.Height * 0.08f);
             using (GraphicsPath p = Round(b, b.Width * 0.22f))
             {
                 using (LinearGradientBrush br = new LinearGradientBrush(b, Col.Light(baseC, 0.35f), Col.Dark(baseC, 0.35f), LinearGradientMode.ForwardDiagonal)) _g.FillPath(br, p);
-                using (Pen pen = new Pen(Color.FromArgb(160, 20, 20, 30), 1.2f)) _g.DrawPath(pen, p);
+                using (Pen pen = new Pen(Color.FromArgb(170, 20, 20, 30), 1.2f)) _g.DrawPath(pen, p);
             }
-            // 모양: ID 에 따라 안쪽 무늬가 달라진다(같은 색이어도 구별되게)
-            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, u = Math.Min(r.Width, r.Height) * 0.2f;
-            using (SolidBrush w = new SolidBrush(Color.FromArgb(200, 255, 255, 255)))
-            {
-                switch (id % 4)
-                {
-                    case 0: _g.FillEllipse(w, cx - u, cy - u, u * 2, u * 2); break;
-                    case 1: _g.FillPolygon(w, new PointF[] { new PointF(cx, cy - u * 1.2f), new PointF(cx + u, cy), new PointF(cx, cy + u * 1.2f), new PointF(cx - u, cy) }); break;
-                    case 2: _g.FillRectangle(w, cx - u, cy - u, u * 2, u * 2); break;
-                    default: _g.FillPolygon(w, new PointF[] { new PointF(cx, cy - u * 1.1f), new PointF(cx + u * 1.1f, cy + u), new PointF(cx - u * 1.1f, cy + u) }); break;
-                }
-            }
-            using (SolidBrush hl = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
-                _g.FillEllipse(hl, b.X + b.Width * 0.12f, b.Y + b.Height * 0.08f, b.Width * 0.5f, b.Height * 0.3f);
+            Gloss(b, 0.12f, 0.08f, 0.5f, 0.3f);
         }
 
         private void DrawSkill(RectangleF r, uint id)
         {
-            Color baseC = HueColor(id + 3, 0.6f, 0.9f);
+            Color baseC = HueColor(id + 3, 0.65f, 0.9f);
             RectangleF b = r; b.Inflate(-1, -1);
-            using (GraphicsPath p = new GraphicsPath()) { p.AddEllipse(b); using (LinearGradientBrush br = new LinearGradientBrush(b, Col.Light(baseC, 0.3f), Col.Dark(baseC, 0.4f), LinearGradientMode.Vertical)) _g.FillPath(br, p); }
-            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, R0 = r.Width * 0.32f, R1 = R0 * 0.42f;
-            PointF[] star = new PointF[10];
-            for (int i = 0; i < 10; ++i) { double a = -Math.PI / 2 + i * Math.PI / 5; float rr = i % 2 == 0 ? R0 : R1; star[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr); }
-            using (SolidBrush w = new SolidBrush(Color.FromArgb(220, 255, 255, 255))) _g.FillPolygon(w, star);
-            using (Pen pen = new Pen(Color.FromArgb(150, 20, 20, 30), 1.2f)) _g.DrawEllipse(pen, b);
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                p.AddEllipse(b);
+                using (LinearGradientBrush br = new LinearGradientBrush(b, Col.Light(baseC, 0.35f), Col.Dark(baseC, 0.55f), LinearGradientMode.Vertical)) _g.FillPath(br, p);
+            }
+            RectangleF ringR = b; ringR.Inflate(-b.Width * 0.08f, -b.Height * 0.08f);
+            using (Pen pen = new Pen(Color.FromArgb(120, 255, 255, 255), 1.2f)) _g.DrawEllipse(pen, ringR);
+            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, R0 = r.Width * 0.3f, R1 = R0 * 0.45f;
+            int pts = 4 + (int)(id % 3) * 2;                       // 스킬마다 4/6/8 꼭짓점 별
+            PointF[] star = new PointF[pts * 2];
+            for (int i = 0; i < star.Length; ++i) { double a = -Math.PI / 2 + i * Math.PI / pts; float rr = i % 2 == 0 ? R0 : R1; star[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr); }
+            using (SolidBrush w = new SolidBrush(Color.FromArgb(235, 255, 250, 225))) _g.FillPolygon(w, star);
+            using (Pen pen = new Pen(Color.FromArgb(150, 40, 30, 20), 1f)) _g.DrawPolygon(pen, star);
+            Gloss(b, 0.14f, 0.06f, 0.5f, 0.26f);
+            using (Pen pen = new Pen(Color.FromArgb(220, 16, 14, 22), 1.4f)) _g.DrawEllipse(pen, b);
         }
 
         private void DrawCurrency(RectangleF r, uint id)
@@ -264,51 +511,255 @@ namespace GameViewer.App.Render
             }
         }
 
-        private void DrawMail(RectangleF r, bool open)
+        // ------------------------------------------------------------ 독 단추 아이콘(가방/스킬북/우편/상점/설정). 정사각형 안에 0..1 비율로 그린다.
+
+        private void Ln(Pen pen, PointF a, PointF b) { _g.DrawLine(pen, a.X, a.Y, b.X, b.Y); }
+
+        private static RectangleF Sq(RectangleF r)
         {
-            RectangleF b = new RectangleF(r.X + r.Width * 0.08f, r.Y + r.Height * 0.22f, r.Width * 0.84f, r.Height * 0.58f);
-            using (SolidBrush br = new SolidBrush(open ? Color.FromArgb(255, 170, 175, 185) : Color.FromArgb(255, 240, 232, 200))) _g.FillRectangle(br, b);
-            using (Pen pen = new Pen(Color.FromArgb(220, 60, 50, 30), 1.2f))
-            {
-                _g.DrawRectangle(pen, b.X, b.Y, b.Width, b.Height);
-                _g.DrawLine(pen, b.X, b.Y, b.X + b.Width / 2, b.Y + b.Height * (open ? 0.2f : 0.6f));
-                _g.DrawLine(pen, b.Right, b.Y, b.X + b.Width / 2, b.Y + b.Height * (open ? 0.2f : 0.6f));
-            }
-            if (!open) using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 220, 70, 60))) _g.FillEllipse(br, b.X + b.Width / 2 - b.Width * 0.09f, b.Y + b.Height * 0.5f, b.Width * 0.18f, b.Width * 0.18f);
+            float s = Math.Min(r.Width, r.Height);
+            return new RectangleF(r.X + (r.Width - s) / 2, r.Y + (r.Height - s) / 2, s, s);
+        }
+
+        private static RectangleF Rc(RectangleF s, float fx, float fy, float fw, float fh) { return new RectangleF(s.X + s.Width * fx, s.Y + s.Height * fy, s.Width * fw, s.Height * fh); }
+
+        private static Color Cl(int r, int g, int b, int a = 255) { return Color.FromArgb(a, r, g, b); }
+
+        private void FillGrad(GraphicsPath p, RectangleF bb, Color a, Color b, LinearGradientMode m)
+        {
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(bb.X, bb.Y - 0.5f, bb.Width, bb.Height + 1), a, b, m)) _g.FillPath(br, p);
+        }
+
+        private void FillPoly(PointF[] pts, Color a, Color b, LinearGradientMode m)
+        {
+            float x0 = pts[0].X, y0 = pts[0].Y, x1 = x0, y1 = y0;
+            for (int i = 1; i < pts.Length; ++i) { x0 = Math.Min(x0, pts[i].X); y0 = Math.Min(y0, pts[i].Y); x1 = Math.Max(x1, pts[i].X); y1 = Math.Max(y1, pts[i].Y); }
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(x0, y0 - 0.5f, Math.Max(1f, x1 - x0), Math.Max(1f, y1 - y0) + 1), a, b, m)) _g.FillPolygon(br, pts);
+        }
+
+        private void Edge(GraphicsPath p, Color c, float w)
+        {
+            using (Pen pen = new Pen(c, w)) { pen.LineJoin = LineJoin.Round; _g.DrawPath(pen, p); }
+        }
+
+        private void EdgePoly(PointF[] pts, Color c, float w)
+        {
+            using (Pen pen = new Pen(c, w)) { pen.LineJoin = LineJoin.Round; _g.DrawPolygon(pen, pts); }
+        }
+
+        private void SoftShadow(RectangleF s, float fx, float fy, float fw, float fh)
+        {
+            for (int i = 0; i < 3; ++i)
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(38, 0, 0, 0)))
+                    _g.FillEllipse(br, s.X + s.Width * (fx + fw * 0.08f * i), s.Y + s.Height * (fy + fh * 0.1f * i), s.Width * fw * (1f - 0.16f * i), s.Height * fh * (1f - 0.2f * i));
+        }
+
+        private void Spark(float cx, float cy, float u, Color c)
+        {
+            using (Pen pen = new Pen(c, 1.3f)) { _g.DrawLine(pen, cx - u, cy, cx + u, cy); _g.DrawLine(pen, cx, cy - u, cx, cy + u); }
         }
 
         private void DrawBag(RectangleF r)
         {
-            RectangleF b = new RectangleF(r.X + r.Width * 0.14f, r.Y + r.Height * 0.3f, r.Width * 0.72f, r.Height * 0.62f);
-            using (Pen pen = new Pen(Color.FromArgb(255, 120, 80, 40), Math.Max(1.5f, r.Width * 0.08f))) _g.DrawArc(pen, r.X + r.Width * 0.3f, r.Y + r.Height * 0.04f, r.Width * 0.4f, r.Height * 0.5f, 180, 180);
-            using (GraphicsPath p = Round(b, r.Width * 0.2f))
+            RectangleF s = Sq(r);
+            SoftShadow(s, 0.10f, 0.88f, 0.80f, 0.11f);
+            // 손잡이(가죽 끈): 어두운 바깥선 위에 밝은 가죽색, 그 위에 하이라이트
+            float hw = Math.Max(2f, s.Width * 0.10f);
+            RectangleF har = Rc(s, 0.29f, 0.04f, 0.42f, 0.52f);
+            using (Pen pen = new Pen(Cl(54, 30, 12), hw + 2.4f)) _g.DrawArc(pen, har.X, har.Y, har.Width, har.Height, 180, 180);
+            using (Pen pen = new Pen(Cl(176, 116, 58), hw)) _g.DrawArc(pen, har.X, har.Y, har.Width, har.Height, 180, 180);
+            using (Pen pen = new Pen(Cl(255, 218, 160, 170), Math.Max(1f, hw * 0.28f))) _g.DrawArc(pen, har.X, har.Y - hw * 0.2f, har.Width, har.Height, 200, 110);
+            // 몸통: 아래로 불룩한 가죽 주머니
+            using (GraphicsPath body = new GraphicsPath())
             {
-                using (LinearGradientBrush br = new LinearGradientBrush(b, Color.FromArgb(255, 205, 150, 80), Color.FromArgb(255, 140, 90, 40), LinearGradientMode.Vertical)) _g.FillPath(br, p);
-                using (Pen pen = new Pen(Color.FromArgb(220, 70, 40, 15), 1.3f)) _g.DrawPath(pen, p);
+                body.AddLine(P(s, .20f, .30f), P(s, .80f, .30f));
+                body.AddBezier(P(s, .80f, .30f), P(s, .97f, .46f), P(s, .99f, .78f), P(s, .86f, .92f));
+                body.AddBezier(P(s, .86f, .92f), P(s, .68f, .98f), P(s, .32f, .98f), P(s, .14f, .92f));
+                body.AddBezier(P(s, .14f, .92f), P(s, .01f, .78f), P(s, .03f, .46f), P(s, .20f, .30f));
+                body.CloseFigure();
+                FillGrad(body, s, Cl(218, 156, 84), Cl(112, 66, 28), LinearGradientMode.ForwardDiagonal);
+                Edge(body, Cl(48, 26, 10), 1.5f);
             }
-            using (Pen pen = new Pen(Color.FromArgb(200, 70, 40, 15), 1.2f)) _g.DrawLine(pen, b.X + b.Width * 0.15f, b.Y + b.Height * 0.3f, b.Right - b.Width * 0.15f, b.Y + b.Height * 0.3f);
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(70, 255, 236, 190))) _g.FillEllipse(br, s.X + s.Width * 0.14f, s.Y + s.Height * 0.60f, s.Width * 0.11f, s.Height * 0.22f);
+            // 덮개
+            using (GraphicsPath flap = new GraphicsPath())
+            {
+                flap.AddLine(P(s, .20f, .30f), P(s, .80f, .30f));
+                flap.AddBezier(P(s, .80f, .30f), P(s, .88f, .40f), P(s, .90f, .50f), P(s, .88f, .56f));
+                flap.AddBezier(P(s, .88f, .56f), P(s, .72f, .70f), P(s, .58f, .72f), P(s, .50f, .72f));
+                flap.AddBezier(P(s, .50f, .72f), P(s, .42f, .72f), P(s, .28f, .70f), P(s, .12f, .56f));
+                flap.AddBezier(P(s, .12f, .56f), P(s, .10f, .50f), P(s, .12f, .40f), P(s, .20f, .30f));
+                flap.CloseFigure();
+                FillGrad(flap, s, Cl(240, 186, 108), Cl(172, 108, 52), LinearGradientMode.Vertical);
+                Edge(flap, Cl(48, 26, 10), 1.4f);
+            }
+            using (GraphicsPath st = new GraphicsPath())                    // 박음질
+            {
+                st.AddBezier(P(s, .83f, .53f), P(s, .70f, .64f), P(s, .58f, .66f), P(s, .50f, .66f));
+                st.AddBezier(P(s, .50f, .66f), P(s, .42f, .66f), P(s, .30f, .64f), P(s, .17f, .53f));
+                using (Pen pen = new Pen(Cl(255, 232, 178, 190), 1f)) { pen.DashStyle = DashStyle.Dot; _g.DrawPath(pen, st); }
+            }
+            // 금 버클
+            RectangleF bk = Rc(s, .41f, .60f, .18f, .20f);
+            using (GraphicsPath bp = Round(bk, bk.Width * 0.22f))
+            {
+                FillGrad(bp, bk, Cl(255, 244, 150), Cl(200, 140, 30), LinearGradientMode.ForwardDiagonal);
+                Edge(bp, Cl(92, 56, 8), 1.2f);
+            }
+            using (SolidBrush br = new SolidBrush(Cl(70, 40, 6))) _g.FillEllipse(br, bk.X + bk.Width * 0.38f, bk.Y + bk.Height * 0.30f, bk.Width * 0.24f, bk.Height * 0.26f);
+            using (SolidBrush br = new SolidBrush(Cl(70, 40, 6))) _g.FillRectangle(br, bk.X + bk.Width * 0.46f, bk.Y + bk.Height * 0.5f, bk.Width * 0.08f, bk.Height * 0.28f);
+        }
+
+        private void DrawBook(RectangleF r)
+        {
+            RectangleF s = Sq(r);
+            SoftShadow(s, 0.06f, 0.88f, 0.88f, 0.11f);
+            // 표지
+            using (GraphicsPath cv = Round(Rc(s, .03f, .40f, .94f, .50f), s.Width * 0.09f))
+            {
+                FillGrad(cv, s, Cl(158, 104, 238), Cl(70, 36, 146), LinearGradientMode.Vertical);
+                Edge(cv, Cl(30, 14, 68), 1.5f);
+            }
+            using (Pen pen = new Pen(Cl(255, 214, 120, 150), 1f)) _g.DrawLine(pen, s.X + s.Width * 0.10f, s.Y + s.Height * 0.88f, s.X + s.Width * 0.90f, s.Y + s.Height * 0.88f);
+            // 펼친 두 쪽
+            PointF[] lp = { P(s, .10f, .44f), P(s, .48f, .51f), P(s, .48f, .83f), P(s, .10f, .77f) };
+            PointF[] rp = { P(s, .90f, .44f), P(s, .52f, .51f), P(s, .52f, .83f), P(s, .90f, .77f) };
+            FillPoly(lp, Cl(255, 251, 236), Cl(222, 202, 162), LinearGradientMode.Horizontal);
+            FillPoly(rp, Cl(222, 202, 162), Cl(255, 251, 236), LinearGradientMode.Horizontal);
+            EdgePoly(lp, Cl(86, 60, 36), 1.1f);
+            EdgePoly(rp, Cl(86, 60, 36), 1.1f);
+            using (Pen pen = new Pen(Cl(150, 118, 84, 150), 1f))
+                for (int k = 0; k < 3; ++k)
+                {
+                    float dy = 0.085f * k;
+                    Ln(pen, P(s, .16f, .51f + dy), P(s, .42f, .56f + dy));
+                    Ln(pen, P(s, .58f, .56f + dy), P(s, .84f, .51f + dy));
+                }
+            using (Pen pen = new Pen(Cl(58, 36, 100), 1.3f)) Ln(pen, P(s, .5f, .50f), P(s, .5f, .84f));
+            // 책 위로 떠오르는 별빛
+            float cx = s.X + s.Width * 0.5f, cy = s.Y + s.Height * 0.21f;
+            for (int i = 0; i < 4; ++i)
+            {
+                float hr = s.Width * (0.30f - 0.065f * i);
+                using (SolidBrush br = new SolidBrush(Cl(255, 226, 120, 22 + i * 20))) _g.FillEllipse(br, cx - hr, cy - hr, hr * 2, hr * 2);
+            }
+            float R0 = s.Width * 0.21f, R1 = s.Width * 0.065f;
+            PointF[] star = new PointF[8];
+            for (int i = 0; i < 8; ++i) { double a = -Math.PI / 2 + i * Math.PI / 4; float rr = i % 2 == 0 ? R0 : R1; star[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr); }
+            FillPoly(star, Cl(255, 255, 236), Cl(255, 206, 80), LinearGradientMode.Vertical);
+            EdgePoly(star, Cl(176, 112, 16, 200), 1f);
+            Spark(s.X + s.Width * 0.18f, s.Y + s.Height * 0.16f, s.Width * 0.05f, Cl(255, 240, 180, 230));
+            Spark(s.X + s.Width * 0.84f, s.Y + s.Height * 0.10f, s.Width * 0.04f, Cl(255, 240, 180, 200));
+        }
+
+        private void DrawMail(RectangleF r, bool open)
+        {
+            RectangleF s = Sq(r);
+            SoftShadow(s, 0.08f, 0.84f, 0.84f, 0.12f);
+            Color p1 = open ? Cl(236, 236, 230) : Cl(255, 252, 238), p2 = open ? Cl(190, 186, 176) : Cl(226, 206, 164), edge = Cl(84, 56, 28);
+            if (!open)
+            {
+                RectangleF b = Rc(s, .05f, .24f, .90f, .60f);
+                using (GraphicsPath bp = Round(b, s.Width * 0.07f))
+                {
+                    FillGrad(bp, b, p1, p2, LinearGradientMode.Vertical);
+                    Edge(bp, edge, 1.5f);
+                }
+                using (Pen pen = new Pen(Cl(150, 118, 78, 150), 1f)) { Ln(pen, P(s, .07f, .82f), P(s, .40f, .52f)); Ln(pen, P(s, .93f, .82f), P(s, .60f, .52f)); }
+                PointF[] fl = { P(s, .06f, .27f), P(s, .94f, .27f), P(s, .5f, .63f) };
+                FillPoly(fl, Cl(255, 248, 224), Cl(234, 214, 172), LinearGradientMode.Vertical);
+                EdgePoly(fl, edge, 1.4f);
+                // 밀랍 도장
+                float sx = s.X + s.Width * 0.5f, sy = s.Y + s.Height * 0.60f, sr = s.Width * 0.115f;
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(90, 0, 0, 0))) _g.FillEllipse(br, sx - sr, sy - sr + 1.2f, sr * 2, sr * 2);
+                RectangleF sb = new RectangleF(sx - sr, sy - sr, sr * 2, sr * 2);
+                using (LinearGradientBrush br = new LinearGradientBrush(sb, Cl(255, 128, 104), Cl(160, 24, 28), LinearGradientMode.ForwardDiagonal)) _g.FillEllipse(br, sb);
+                using (Pen pen = new Pen(Cl(96, 14, 18), 1.1f)) _g.DrawEllipse(pen, sb);
+                using (Pen pen = new Pen(Cl(255, 200, 180, 130), 1f)) _g.DrawEllipse(pen, sx - sr * 0.55f, sy - sr * 0.55f, sr * 1.1f, sr * 1.1f);
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(170, 255, 255, 255))) _g.FillEllipse(br, sx - sr * 0.62f, sy - sr * 0.72f, sr * 0.55f, sr * 0.38f);
+            }
+            else
+            {
+                PointF[] back = { P(s, .06f, .34f), P(s, .5f, .04f), P(s, .94f, .34f) };           // 위로 젖혀진 덮개
+                FillPoly(back, Cl(206, 202, 190), Cl(166, 160, 146), LinearGradientMode.Vertical);
+                EdgePoly(back, edge, 1.3f);
+                RectangleF pp = Rc(s, .18f, .16f, .64f, .56f);                                     // 꺼내다 만 편지지
+                using (GraphicsPath pg = Round(pp, 2f)) { FillGrad(pg, pp, Cl(255, 255, 255), Cl(232, 236, 244), LinearGradientMode.Vertical); Edge(pg, Cl(110, 120, 140), 1f); }
+                using (Pen pen = new Pen(Cl(140, 156, 190, 190), 1f)) for (int k = 0; k < 3; ++k) Ln(pen, P(s, .26f, .26f + .09f * k), P(s, .74f, .26f + .09f * k));
+                PointF[] front = { P(s, .05f, .36f), P(s, .5f, .62f), P(s, .95f, .36f), P(s, .95f, .82f), P(s, .05f, .82f) };
+                FillPoly(front, p1, p2, LinearGradientMode.Vertical);
+                EdgePoly(front, edge, 1.5f);
+            }
         }
 
         private void DrawShop(RectangleF r)
         {
-            RectangleF b = new RectangleF(r.X + r.Width * 0.14f, r.Y + r.Height * 0.4f, r.Width * 0.72f, r.Height * 0.5f);
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 230, 215, 180))) _g.FillRectangle(br, b);
-            float aw = b.Width / 4f;
-            for (int i = 0; i < 4; ++i)
-                using (SolidBrush br = new SolidBrush(i % 2 == 0 ? Color.FromArgb(255, 210, 70, 70) : Color.FromArgb(255, 245, 240, 230)))
-                    _g.FillRectangle(br, b.X + i * aw - r.Width * 0.02f + 0.0f, r.Y + r.Height * 0.14f, aw + r.Width * 0.01f, r.Height * 0.28f);
-            using (Pen pen = new Pen(Color.FromArgb(220, 80, 40, 30), 1.2f)) { _g.DrawRectangle(pen, b.X, b.Y, b.Width, b.Height); _g.DrawRectangle(pen, b.X - r.Width * 0.02f, r.Y + r.Height * 0.14f, b.Width + r.Width * 0.04f, r.Height * 0.28f); }
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 120, 80, 50))) _g.FillRectangle(br, b.X + b.Width * 0.38f, b.Y + b.Height * 0.3f, b.Width * 0.24f, b.Height * 0.7f);
+            RectangleF s = Sq(r);
+            SoftShadow(s, 0.08f, 0.88f, 0.84f, 0.11f);
+            // 건물
+            RectangleF b = Rc(s, .12f, .40f, .76f, .50f);
+            using (GraphicsPath bp = new GraphicsPath())
+            {
+                bp.AddRectangle(b);
+                FillGrad(bp, b, Cl(246, 232, 200), Cl(196, 168, 120), LinearGradientMode.Vertical);
+                Edge(bp, Cl(72, 44, 22), 1.4f);
+            }
+            RectangleF win = Rc(s, .19f, .56f, .27f, .22f);                                       // 쇼윈도
+            using (GraphicsPath wp = Round(win, 1.5f)) { FillGrad(wp, win, Cl(190, 230, 255), Cl(86, 150, 214), LinearGradientMode.Vertical); Edge(wp, Cl(72, 44, 22), 1.2f); }
+            using (Pen pen = new Pen(Cl(255, 255, 255, 190), 1.2f)) _g.DrawLine(pen, win.X + win.Width * 0.2f, win.Bottom - 2, win.X + win.Width * 0.5f, win.Y + 2);
+            RectangleF dr = Rc(s, .56f, .54f, .24f, .36f);                                       // 문
+            using (GraphicsPath dp = Round(dr, 1.5f)) { FillGrad(dp, dr, Cl(172, 112, 62), Cl(104, 62, 30), LinearGradientMode.Vertical); Edge(dp, Cl(50, 28, 12), 1.2f); }
+            using (SolidBrush br = new SolidBrush(Cl(255, 224, 110))) _g.FillEllipse(br, dr.X + dr.Width * 0.68f, dr.Y + dr.Height * 0.52f, dr.Width * 0.14f, dr.Width * 0.14f);
+            // 차양: 빨강/흰 줄무늬에 물결 모양 아랫단
+            Color[] stripe = { Cl(226, 66, 66), Cl(250, 244, 232) };
+            Color[] stripeDark = { Cl(158, 30, 36), Cl(206, 196, 176) };
+            float yt = 0.17f, yb = 0.40f, tl = 0.10f, tw = 0.80f, bl = 0.03f, bw = 0.94f;
+            int n = 5;
+            for (int i = 0; i < n; ++i)
+            {
+                float t0 = tl + tw * i / n, t1 = tl + tw * (i + 1) / n, b0 = bl + bw * i / n, b1 = bl + bw * (i + 1) / n;
+                PointF[] q = { P(s, t0, yt), P(s, t1, yt), P(s, b1, yb), P(s, b0, yb) };
+                FillPoly(q, stripe[i % 2], stripeDark[i % 2], LinearGradientMode.Vertical);
+                RectangleF sc = Rc(s, b0, yb - 0.06f, b1 - b0, 0.12f);
+                using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(sc.X, sc.Y, Math.Max(1f, sc.Width), sc.Height), stripe[i % 2], stripeDark[i % 2], LinearGradientMode.Vertical)) _g.FillEllipse(br, sc);
+                using (Pen pen = new Pen(Cl(70, 28, 26), 1f)) { _g.DrawArc(pen, sc.X, sc.Y, sc.Width, sc.Height, 0, 180); Ln(pen, q[0], q[3]); }
+            }
+            PointF[] top = { P(s, tl, yt), P(s, tl + tw, yt), P(s, bl + bw, yb), P(s, bl, yb) };
+            using (Pen pen = new Pen(Cl(70, 28, 26), 1.3f)) { pen.LineJoin = LineJoin.Round; Ln(pen, top[0], top[1]); Ln(pen, top[1], top[2]); Ln(pen, top[3], top[0]); }
+            RectangleF bar = Rc(s, .06f, .10f, .88f, .08f);                                       // 지붕 막대
+            using (GraphicsPath rp = Round(bar, 2f)) { FillGrad(rp, bar, Cl(150, 100, 56), Cl(88, 54, 26), LinearGradientMode.Vertical); Edge(rp, Cl(46, 26, 10), 1.2f); }
         }
 
         private void DrawGear(RectangleF r)
         {
-            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, ro = Math.Min(r.Width, r.Height) * 0.42f, ri = ro * 0.74f;
-            PointF[] pts = new PointF[24];
-            for (int i = 0; i < 24; ++i) { double a = i * Math.PI / 12; float rr = (i / 2) % 2 == 0 ? ro : ri; pts[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr); }
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 170, 180, 195))) _g.FillPolygon(br, pts);
-            using (Pen pen = new Pen(Color.FromArgb(220, 50, 60, 75), 1.2f)) _g.DrawPolygon(pen, pts);
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 30, 36, 48))) _g.FillEllipse(br, cx - ri * 0.45f, cy - ri * 0.45f, ri * 0.9f, ri * 0.9f);
+            RectangleF s = Sq(r);
+            SoftShadow(s, 0.12f, 0.90f, 0.76f, 0.09f);
+            float cx = s.X + s.Width / 2, cy = s.Y + s.Height * 0.49f, ro = s.Width * 0.47f, ri = ro * 0.78f;
+            const int teeth = 8;
+            double step = 2 * Math.PI / teeth;
+            double[] da = { -0.30, -0.17, 0.17, 0.30, 0.5 };
+            float[] rad = { ri, ro, ro, ri, ri };
+            List<PointF> pts = new List<PointF>();
+            for (int t = 0; t < teeth; ++t)
+                for (int k = 0; k < da.Length; ++k)
+                {
+                    double a = -Math.PI / 2 + t * step + da[k] * step;
+                    pts.Add(new PointF(cx + (float)Math.Cos(a) * rad[k], cy + (float)Math.Sin(a) * rad[k]));
+                }
+            PointF[] gp = pts.ToArray();
+            RectangleF bb = new RectangleF(cx - ro, cy - ro, ro * 2, ro * 2);
+            using (LinearGradientBrush br = new LinearGradientBrush(bb, Cl(226, 234, 246), Cl(88, 100, 124), LinearGradientMode.ForwardDiagonal)) _g.FillPolygon(br, gp);
+            EdgePoly(gp, Cl(26, 34, 50), 1.4f);
+            float fr = ri * 0.80f;                                                                  // 안쪽 원판(살짝 파인 느낌)
+            RectangleF face = new RectangleF(cx - fr, cy - fr, fr * 2, fr * 2);
+            using (LinearGradientBrush br = new LinearGradientBrush(face, Cl(112, 126, 150), Cl(190, 204, 224), LinearGradientMode.ForwardDiagonal)) _g.FillEllipse(br, face);
+            using (Pen pen = new Pen(Cl(40, 50, 70, 200), 1.1f)) _g.DrawEllipse(pen, face);
+            float hr = ri * 0.38f;                                                                  // 가운데 구멍
+            using (Pen pen = new Pen(Cl(255, 255, 255, 120), 1.4f)) _g.DrawEllipse(pen, cx - hr - 0.8f, cy - hr + 0.8f, hr * 2 + 1.6f, hr * 2 + 1.6f);
+            RectangleF hole = new RectangleF(cx - hr, cy - hr, hr * 2, hr * 2);
+            using (LinearGradientBrush br = new LinearGradientBrush(hole, Cl(8, 10, 16), Cl(44, 54, 74), LinearGradientMode.Vertical)) _g.FillEllipse(br, hole);
+            using (Pen pen = new Pen(Cl(20, 26, 38), 1.1f)) _g.DrawEllipse(pen, hole);
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(96, 255, 255, 255))) _g.FillEllipse(br, cx - ro * 0.72f, cy - ro * 0.86f, ro * 0.9f, ro * 0.42f);
         }
 
         private void DrawGift(RectangleF r)

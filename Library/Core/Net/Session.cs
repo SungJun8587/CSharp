@@ -37,9 +37,7 @@ public abstract class Session : INetSession
     private int _closeReason;
 
     // 유휴 감시: 마지막 수신 시각, 불완전 패킷의 진행 시각(Environment.TickCount64 기준)
-    private long _lastActivityTick;
-    private long _lastProgressTick;
-    private volatile bool _hasPartial;
+    private SessionIdle _idle;      // 가변 struct: readonly 로 만들지 말 것
     private bool _idleIncludesSend;
 
     // 통계(수신/송신은 각각 한 번에 하나만 진행되지만 읽는 쪽이 다른 스레드이므로 Interlocked 사용)
@@ -47,8 +45,7 @@ public abstract class Session : INetSession
     private long _bytesSent;
 
     // 세션별 직렬 잡 큐(필요할 때 생성)
-    private JobQueue? _jobs;
-    private bool _jobsOwned;
+    private SessionJobs _jobs;      // 가변 struct: readonly 로 만들지 말 것
 
     // 정상 종료 대기(DisconnectAfterSend)
     private volatile bool _gracefulClosing;
@@ -247,25 +244,7 @@ public abstract class Session : INetSession
     /// </summary>
     public JobQueue Jobs
     {
-        get
-        {
-            JobQueue? queue = Volatile.Read(ref _jobs);
-            if (queue != null)
-                return queue;
-
-            var created = new JobQueue();
-            queue = Interlocked.CompareExchange(ref _jobs, created, null);
-            if (queue != null)
-                return queue;
-
-            _jobsOwned = true;
-
-            // 이미 종료 정리가 끝난 뒤에 처음 접근했다면 바로 닫는다.
-            if (Volatile.Read(ref _finalized) != 0)
-                created.Close();
-
-            return created;
-        }
+        get { return _jobs.Get(ref _finalized); }
     }
 
     /// <summary>
@@ -274,11 +253,7 @@ public abstract class Session : INetSession
     /// </summary>
     public void AttachJobQueue(JobQueue queue)
     {
-        if (queue == null)
-            throw new ArgumentNullException(nameof(queue));
-
-        if (Interlocked.CompareExchange(ref _jobs, queue, null) != null)
-            throw new InvalidOperationException("이미 잡 큐가 지정되었거나 Jobs 가 사용되었습니다.");
+        _jobs.Attach(queue);
     }
 
     //****************************************************************
@@ -298,10 +273,7 @@ public abstract class Session : INetSession
         if (!IsConnected)
             return;
 
-        bool idle = nowTick - Volatile.Read(ref _lastActivityTick) > timeoutMs;
-        bool stalled = _hasPartial && nowTick - Volatile.Read(ref _lastProgressTick) > timeoutMs;
-
-        if (idle || stalled)
+        if (_idle.IsExpired(nowTick, timeoutMs))
             Disconnect(CloseReason.IdleTimeout);
     }
 
@@ -324,8 +296,7 @@ public abstract class Session : INetSession
         catch (ObjectDisposedException) { }
 
         long now = NetClock.NowMs;
-        Volatile.Write(ref _lastActivityTick, now);
-        Volatile.Write(ref _lastProgressTick, now);
+        _idle.Start(now);
 
         Interlocked.Exchange(ref _connected, 1);
         _service?.OnSessionStarted();
@@ -462,7 +433,7 @@ public abstract class Session : INetSession
 
         // 데이터 도착(또는 FIN)이 확인된 시점을 유휴 기준으로 기록한다.
         long now = NetClock.NowMs;
-        Volatile.Write(ref _lastActivityTick, now);
+        _idle.Touch(now);
 
         if (_recvIsZeroByte)
         {
@@ -518,19 +489,7 @@ public abstract class Session : INetSession
 
         _recvBuffer.Clean();
 
-        // 불완전한 패킷이 남아 있으면 '진행 시각'은 패킷이 새로 시작되거나 하나라도 완성될 때만 갱신한다.
-        // 한 바이트씩 흘려 보내는 연결은 활동 시각만 갱신되고 진행 시각은 멈추므로 stalled 로 걸러진다.
-        if (_recvBuffer.DataSize == 0)
-        {
-            _hasPartial = false;
-        }
-        else
-        {
-            if (processed > 0 || !hadData)
-                Volatile.Write(ref _lastProgressTick, now);
-
-            _hasPartial = true;
-        }
+        _idle.OnRecvProcessed(now, _recvBuffer.DataSize != 0, processed > 0 || !hadData);
 
         if (_zeroByteRecv)
         {
@@ -676,7 +635,7 @@ public abstract class Session : INetSession
         Interlocked.Add(ref _bytesSent, numOfBytes);
 
         if (_idleIncludesSend)
-            Volatile.Write(ref _lastActivityTick, NetClock.NowMs);
+            _idle.Touch(NetClock.NowMs);
 
         // 전송된 바이트만큼 배치 커서를 전진시킨다.
         int remain = numOfBytes;
@@ -808,8 +767,7 @@ public abstract class Session : INetSession
         catch (Exception e) { SafeOnException(e); }
 
         // 세션 전용 잡 큐는 OnDisconnected 안에서 넣은 잡까지 받도록 콜백 뒤에 닫는다(외부 큐는 건드리지 않음).
-        if (_jobsOwned)
-            Volatile.Read(ref _jobs)?.Close();
+        _jobs.CloseIfOwned();
 
         // 진행 중인 I/O 가 없으므로 수신 버퍼를 풀에 안전하게 반납할 수 있다.
         _recvBuffer.Release();

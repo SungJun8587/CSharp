@@ -40,10 +40,16 @@ public static class SqlScript
         List<string> result = new List<string>();
         StringBuilder cur = new StringBuilder();
         int i = 0, n = text.Length;
+        string delim = ";";         // mysql 클라이언트의 DELIMITER 명령으로 바뀐다(저장 프로시저/트리거 본문의 ; 를 문장 끝으로 오해하지 않게)
         while (i < n)
         {
             char c = text[i];
-            if (c == '\'' || c == '"' || c == '`')
+            if ((c == 'D' || c == 'd') && IsBlank(cur) && TryReadDelimiter(text, i, out string newDelim, out int next))
+            {
+                delim = newDelim;
+                i = next;
+            }
+            else if (c == '\'' || c == '"' || c == '`')
             {
                 int j = i + 1;
                 while (j < n)
@@ -75,10 +81,10 @@ public static class SqlScript
                     cur.Append(' ');
                 i = end;
             }
-            else if (c == ';')
+            else if (c == delim[0] && string.CompareOrdinal(text, i, delim, 0, delim.Length) == 0)
             {
                 Flush(cur, result);
-                ++i;
+                i += delim.Length;
             }
             else
             {
@@ -88,6 +94,37 @@ public static class SqlScript
         }
         Flush(cur, result);
         return result;
+    }
+
+    private static bool IsBlank(StringBuilder sb)
+    {
+        for (int k = 0; k < sb.Length; ++k)
+            if (!char.IsWhiteSpace(sb[k]))
+                return false;
+        return true;
+    }
+
+    // 문장 시작에서 "DELIMITER <구분자>" 한 줄을 읽는다. next 는 그 줄 다음 위치.
+    private static bool TryReadDelimiter(string text, int i, out string delimiter, out int next)
+    {
+        delimiter = ";";
+        next = i;
+        const string Kw = "DELIMITER";
+        if (i + Kw.Length >= text.Length || string.Compare(text, i, Kw, 0, Kw.Length, StringComparison.OrdinalIgnoreCase) != 0)
+            return false;
+        char sep = text[i + Kw.Length];
+        if (sep != ' ' && sep != '\t')
+            return false;
+
+        int eol = text.IndexOf('\n', i);
+        if (eol < 0) eol = text.Length;
+        string d = text.Substring(i + Kw.Length, eol - i - Kw.Length).Trim();
+        if (d.Length == 0 || d.IndexOfAny(new[] { ' ', '\t' }) >= 0)
+            return false;
+
+        delimiter = d;
+        next = eol;
+        return true;
     }
 
     private static void Flush(StringBuilder cur, List<string> result)

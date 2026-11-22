@@ -133,5 +133,45 @@ namespace GameViewer.Core.Logic
             float k = 1f - age / 260f;
             return k * k;
         }
+
+        // ------------------------------------------------------------------ 공격 연출(전조/착탄/피격)
+
+        /// <summary>시전 진행도(0..1)에서 기 모으기 세기 0..1. 처음에는 약하고 끝으로 갈수록 급히 강해진다.</summary>
+        public static float ChargeLevel(float castP)
+        {
+            if (castP <= 0f) return 0f;
+            if (castP >= 1f) return 1f;
+            return castP * castP * (0.4f + 0.6f * castP);
+        }
+
+        /// <summary>시전 끝 15% 동안 0..1 로 오르는 "터지기 직전" 번쩍임.</summary>
+        public static float ChargeFlash(float castP) { return castP <= 0.85f ? 0f : Math.Min(1f, (castP - 0.85f) / 0.15f); }
+
+        /// <summary>(px,py) 가 중심 (cx,cy) 반경 r 의 범위 안인가.</summary>
+        public static bool InZone(float px, float py, float cx, float cy, float r)
+        {
+            float dx = px - cx, dy = py - cy;
+            return dx * dx + dy * dy <= r * r;
+        }
+
+        /// <summary>보스 범위 스킬이 터질 때 화면 흔들림 진폭. 범위 안에 있으면 훨씬 세다.</summary>
+        public static float ImpactShake(float radius, bool inside)
+        {
+            float a = 4f + Math.Min(4f, radius * 0.6f);
+            return inside ? a * 1.7f : a;
+        }
+
+        /// <summary>범위 안에서 맞을 때만 짧게 멈춘다(ms).</summary>
+        public static int ImpactHitStop(bool inside) { return inside ? 55 : 0; }
+
+        /// <summary>충격 번쩍임 세기 0..1 (범위 안이 더 세다).</summary>
+        public static float ImpactPower(bool inside) { return inside ? 1f : 0.45f; }
+
+        /// <summary>보스에게 맞았을 때 화면 흔들림 진폭. 최대 체력 대비 피해 비율(0..1)이 클수록 세다.</summary>
+        public static float HitShake(float ratio)
+        {
+            if (ratio < 0f) ratio = 0f; if (ratio > 1f) ratio = 1f;
+            return 3f + 6f * Math.Min(1f, ratio * 4f);
+        }
     }
 }

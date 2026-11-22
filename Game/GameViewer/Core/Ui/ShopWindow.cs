@@ -1,10 +1,11 @@
-//***************************************************************************
+﻿//***************************************************************************
 // ShopWindow.cs : 상점 창. 구매/판매 탭, 목록, 상세(수량 조절, 합계, 부족 사유), 처리 중 표시.
 // 구매/판매는 IShopBackend 로 요청하고 결과 메시지를 토스트로 보여 준다(서버가 정답이므로 요청 중에는 버튼을 막는다).
 //***************************************************************************
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Core.Ui;
 
 namespace GameViewer.Core.Ui
 {
@@ -24,7 +25,6 @@ namespace GameViewer.Core.Ui
         private readonly UiButton _act;
         private readonly List<int> _sell = new List<int>();             // 판매 탭에 보이는 가방 칸 번호
         private bool _pending;
-        private uint _selItem;                                           // 선택 유지용(목록이 바뀌어도 같은 물건 선택)
 
         public ShopWindow(string shopName, List<UiShopEntry> entries, UiBag bag, UiWallet wallet, IShopBackend backend) : base(WindowId, shopName, 600, 452)
         {
@@ -122,8 +122,7 @@ namespace GameViewer.Core.Ui
             info = _bag.Catalog.Get(itemId);
             int g = info != null ? info.Grade : 0;
             UiRect ic = new UiRect(r.X + 6, r.Y + 5, 40, 40);
-            c.Fill(ic, UiTheme.SlotBg, 5);
-            c.Stroke(ic, UiTheme.WithAlpha(UiTheme.Grade(g), 200), 1.5f, 5);
+            UiDraw.SlotFrame(c, ic, true, g);
             c.Icon(UiIconKind.Item, id, ic.Inset(4, 4, 4, 4), g);
             c.Text(info != null ? info.Name : "알 수 없음", new UiRect(r.X + 54, r.Y + 6, r.W - 54 - 96, 18), new UiTextStyle(13, UiTheme.Grade(g), UiAlign.Left, true));
             string sub = info != null ? ItemInfo.KindName(info.Kind) : "";

@@ -1,6 +1,7 @@
 ﻿// DropData.cs : 몬스터 드롭 테이블 데이터와 지면 아이템 엔티티 (서버 구동 시 로드되는 불변 데이터)
 using System;
 using System.Collections.Generic;
+using Core.Util;
 using Game.Generated;
 
 namespace Game.ZoneCore;
@@ -201,10 +202,7 @@ public sealed class DropSystem
         Vec2 pos = center;
         for (int tries = 0; tries < 8; ++tries)
         {
-            const double TwoPi = 6.283185307179586;
-            double r = GameConsts.DropScatterRadius * Math.Sqrt(_rng.NextDouble());
-            double th = TwoPi * _rng.NextDouble();
-            Vec2 p = new Vec2 { X = center.X + (float)(r * Math.Cos(th)), Y = center.Y + (float)(r * Math.Sin(th)) };
+            Vec2 p = ZoneRandom.PointInDisc(_rng, center, (float)GameConsts.DropScatterRadius);
             if (_zone.IsWalkable(p) && (_zone.BlockMap == null || _zone.BlockMap.IsSegmentClear(center, p)))
             {
                 pos = p;
@@ -231,6 +229,14 @@ public sealed class DropSystem
                 z.RemoveEntity(id);
             }
         });
+
+        // 타이머를 걸 수 없으면 영구히 남아 지면 칸을 차지하지 않도록 바로 치운다.
+        if (item._expireTimerId == 0)
+        {
+            LogManager.Error("[DropSystem] expire timer failed; removing item. zoneId={0}, entityId={1}", _zone.ZoneId, id);
+            _zone.RemoveEntity(id);
+            return null;
+        }
         return item;
     }
 

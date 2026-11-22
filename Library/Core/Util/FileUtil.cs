@@ -21,7 +21,9 @@ public static class FileReplace
                 File.Move(from, to, true);
                 return;
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            // 다른 프로세스가 잡고 있는 일시적 잠김만 재시도한다. 원본/폴더가 없거나 경로가 너무 긴 것은 다시 해도 같으므로 바로 던진다.
+            catch (Exception e) when ((e is IOException && !(e is FileNotFoundException || e is DirectoryNotFoundException || e is PathTooLongException))
+                                      || e is UnauthorizedAccessException)
             {
                 if (attempt >= 5) throw;
                 Thread.Sleep(100);

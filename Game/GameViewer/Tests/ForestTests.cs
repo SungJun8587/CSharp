@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using GameViewer.App.Forest;
+using Core.Gfx;
 
 namespace GameViewer.Tests
 {

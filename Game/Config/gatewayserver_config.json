@@ -13,6 +13,7 @@
   "ClientMaxPacketsPerSec": 120,
   "ClientMaxSendQueueBytes": 1048576,
   "GameDB": "",
+  "SchemaDir": "",
   "SaveFlushIntervalMs": 1000,
   "SaveBatchSize": 100
 }

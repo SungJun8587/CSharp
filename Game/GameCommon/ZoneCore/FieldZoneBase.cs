@@ -1,4 +1,4 @@
-﻿﻿// FieldZoneBase.cs : implementation of the FieldZoneBase class. (스킬/상태 효과 구현은 FieldZoneSkill.cs)
+﻿// FieldZoneBase.cs : implementation of the FieldZoneBase class. (스킬/상태 효과 구현은 FieldZoneSkill.cs)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -929,6 +929,25 @@ public abstract partial class FieldZoneBase : Zone
         if (source != null && !ReferenceEquals(source, entity) && !source._dead)
             HandleHealedBy(source, entity, (int)healed);
         return true;
+    }
+
+    /// <summary>
+    /// MP를 회복한다. 최대 MP를 넘지 않으며, 죽은 엔티티나 MP가 없는(MaxMp 0) 엔티티, 이미 가득 찬 엔티티는 무시한다.
+    /// 존 스레드에서만 호출해야 한다.
+    /// </summary>
+    /// <returns>실제로 회복한 양 (0이면 회복하지 않음)</returns>
+    public int RestoreMp(ZoneEntity entity, int amount)
+    {
+        Debug.Assert(CanTouchZoneState());
+        Debug.Assert(entity._inZone);
+
+        if (amount <= 0 || entity._dead || entity._stats.MaxMp <= 0 || entity._mp >= entity._stats.MaxMp)
+            return 0;
+
+        int gained = (int)Math.Min((long)amount, (long)entity._stats.MaxMp - entity._mp);
+        entity._mp += gained;
+        HandleStatChanged(entity);
+        return gained;
     }
 
     /// <summary>엔티티가 속박 상태인지. 아직 정리되지 않은 만료된 효과는 세지 않는다.</summary>

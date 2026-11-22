@@ -22,6 +22,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
+using Core.Util;
 
 namespace GameViewer.App.Render
 {

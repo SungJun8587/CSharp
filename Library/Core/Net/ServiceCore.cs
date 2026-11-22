@@ -148,8 +148,14 @@ internal sealed class ServiceCore
         }
     }
 
+    private int _sweeping;
+
     private void Sweep(Action<long> sweep)
     {
+        // Timer 콜백은 이전 호출이 끝나기 전에도 다시 불린다(세션이 많아 스윕이 주기보다 길어질 때): 겹치면 건너뛴다.
+        if (Interlocked.Exchange(ref _sweeping, 1) != 0)
+            return;
+
         try
         {
             sweep(NetClock.NowMs);
@@ -158,6 +164,10 @@ internal sealed class ServiceCore
         {
             // 타이머 콜백의 예외가 프로세스를 죽이지 않도록 기록만 하고 삼킨다(개별 세션 예외는 세션 내부에서 처리).
             Log(NetLogLevel.Error, "유휴 세션 검사 실패", e);
+        }
+        finally
+        {
+            Volatile.Write(ref _sweeping, 0);
         }
     }
 

@@ -118,6 +118,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         DropData? dropData = null;
         LevelData? levelData = null;
         CurrencyData? currencyData = null;
+        ConsumableData? consumableData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -132,7 +133,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 levelData = GameDataLoader.LoadLevels(options.GameDataDir, monsterData);
             if (monsterData != null)
                 currencyData = GameDataLoader.LoadCurrencies(options.GameDataDir, monsterData);
-            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null)
+            if (heroData != null)
+                consumableData = GameDataLoader.LoadConsumables(options.GameDataDir, heroData);
+            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
                 return false;
@@ -152,7 +155,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         BattleZone zone;
         try
         {
-            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData);
+            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData);
             zone.Capacity = options.Capacity;
             zone.GuardEnabled = options.RequestGuardEnabled;
             zone.SetRules(allowPvp, allowDuel);
@@ -281,24 +284,26 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         Volatile.Write(ref _registered, 0);
 
         PostGatewayReset("connected");
-        SendRegisterReq();
 
         // 등록 응답이 제한 시간 안에 오지 않으면 연결을 끊는다. 끊으면 OnLinkDisconnected 가 백오프 재접속을 예약한다.
         // (연결은 받아 놓고 응답하지 않는 Gateway 에 영원히 미등록으로 붙어 있지 않게 한다. TCP keep-alive 는 응용 계층 무응답을 못 잡는다)
-        if (_options.RegisterTimeoutMs == 0)
-            return;     // 0 이면 응답 시간 제한을 쓰지 않는다
+        // 0 이면 응답 시간 제한을 쓰지 않는다. 대기는 요청을 보내기 전에 걸어 둔다: 응답이 먼저 도착해 아직 걸리지 않은 대기를 놓치면,
+        // 이미 등록된 연결을 나중에 타임아웃이 끊게 된다.
+        if (_options.RegisterTimeoutMs != 0)
+        {
+            long ownerId = session.SessionId;
+            Volatile.Write(ref _registerRequestId, _registerPending.Register(ownerId, (int)Math.Min(_options.RegisterTimeoutMs, int.MaxValue),
+                static _ => { },
+                reason =>
+                {
+                    if (reason != PendingFailure.Timeout)
+                        return;
+                    LogManager.Warning("[ZoneServerMain] gateway did not answer registration. zoneId={0}, timeoutMs={1}", _options.ZoneId, _options.RegisterTimeoutMs);
+                    session.Disconnect(CloseReason.IdleTimeout);
+                }));
+        }
 
-        long ownerId = session.SessionId;
-        _registerRequestId = _registerPending.Register(ownerId, (int)Math.Min(_options.RegisterTimeoutMs, int.MaxValue),
-            static _ => { },
-            reason =>
-            {
-                if (reason != PendingFailure.Timeout)
-                    return;
-
-                LogManager.Warning("[ZoneServerMain] gateway did not answer registration. zoneId={0}, timeoutMs={1}", _options.ZoneId, _options.RegisterTimeoutMs);
-                session.Disconnect(CloseReason.IdleTimeout);
-            });
+        SendRegisterReq();
     }
 
     /// <summary>

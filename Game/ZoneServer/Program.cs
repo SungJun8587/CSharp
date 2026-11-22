@@ -21,9 +21,9 @@ public static class Program
         bool ok = true;
         ok &= args.ReadUInt("zone-id", ref o.ZoneId, 0, uint.MaxValue);
         uint kind = (uint)o.Kind;
-        ok &= args.ReadUInt("kind", ref kind, 0, 255);
+        ok &= args.ReadUInt("kind", ref kind, (uint)ZoneKind.Field, (uint)ZoneKind.Dungeon);
         o.Kind = (ZoneKind)kind;
-        ok &= args.ReadUInt("capacity", ref o.Capacity, 0, uint.MaxValue);
+        ok &= args.ReadUInt("capacity", ref o.Capacity, 1, uint.MaxValue);
         string name = string.Empty;
         ok &= args.ReadString("name", ref name);
         if (name.Length != 0)

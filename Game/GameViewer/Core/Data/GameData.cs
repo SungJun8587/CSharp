@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Core.Util;
 
 namespace GameViewer.Core.Data
 {
@@ -33,7 +34,7 @@ namespace GameViewer.Core.Data
         public bool IsBurst { get { return IsArea || IsSelf; } }
         public bool Heals { get { return HealPercent != 0 || FlatHeal != 0; } }
     }
-    public sealed class StatusRow { public uint Id; public string Name; public bool IsDot, TargetsSelf; public string Kind; public uint TickMs; public uint DamagePercent; public int AttackPercent, DefensePercent, SpeedPercent; public uint DurationMs; }
+    public sealed class StatusRow { public uint Id; public string Name; public bool IsDot, TargetsSelf; public string Kind; public uint TickMs; public uint DamagePercent; public int AttackPercent, DefensePercent, SpeedPercent; public uint DurationMs; public int FlatHeal; }
     public sealed class BlockRow { public bool IsCircle; public float X, Y, W, H, R; }
     public sealed class SpawnRow { public uint MonsterId, Count; public float X, Y, Radius; }
     public sealed class BossPhaseRow { public uint Phase, HpBelowPercent, EnterStatusId; }
@@ -146,7 +147,7 @@ namespace GameViewer.Core.Data
                 r.Id = U(o, "Id"); r.Name = MiniJson.Str(o, "Name", "#" + r.Id);
                 r.Kind = MiniJson.Str(o, "Kind", "Dot"); r.IsDot = r.Kind == "Dot"; r.TargetsSelf = MiniJson.Str(o, "Target", "Hit") == "Self"; r.TickMs = U(o, "TickMs"); r.DamagePercent = U(o, "DamagePercent");
                 r.AttackPercent = (int)MiniJson.Num(o, "AttackPercent", 0); r.DefensePercent = (int)MiniJson.Num(o, "DefensePercent", 0);
-                r.SpeedPercent = (int)MiniJson.Num(o, "SpeedPercent", 0); r.DurationMs = U(o, "DurationMs");
+                r.SpeedPercent = (int)MiniJson.Num(o, "SpeedPercent", 0); r.DurationMs = U(o, "DurationMs"); r.FlatHeal = (int)MiniJson.Num(o, "FlatHeal", 0);
                 d.Statuses[r.Id] = r;
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "HeroSkill"))

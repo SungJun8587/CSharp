@@ -18,7 +18,9 @@ namespace GameViewer.Core.Audio
         ZoneForest, ZoneDesert, ZoneSnow, ZoneVolcano, ZoneSwamp, ZoneRuins, ZoneCoast, ZoneCrystal, ZoneSky, ZoneDark,     // 존 입장 효과음 (MapKind 순서)
         // 영웅별 공격음(전사 베기, 궁수 활, 마법사 영창, 창병 찌르기)과 몬스터 피격/사망음. Zone* 뒤에 붙여 존 순서 계산을 건드리지 않는다.
         SlashWarrior, ShotArcher, SpellMage, ThrustLancer, HitMonster, DeathMonster, DeathBoss,
-        LevelUp         // 레벨 업 팡파르
+        LevelUp,        // 레벨 업 팡파르
+        PickupCommon, PickupGood, PickupRare, PickupEpic,      // 아이템 획득음 (일반 / 고급 / 희귀 / 영웅 이상)
+        CoinGain, CoinBig                                      // 골드 획득음 (보통 / 많이 얻었을 때)
     }
 
     public static class SfxSynth
@@ -64,6 +66,12 @@ namespace GameViewer.Core.Audio
                 case SfxKind.HitMonster:   return Thump(rate, 0.12f, 160f, 55f, 0.55f, 0.65f);
                 case SfxKind.DeathMonster: return Sweep(rate, 0.3f, 300f, 70f, 0.45f, 0.5f, false);
                 case SfxKind.LevelUp:      return Chime(rate, new float[] { 392f, 523f, 659f, 784f, 1047f, 1319f, 1568f, 2093f }, 0.085f, 0.5f);
+                case SfxKind.CoinGain:     return Chime(rate, new float[] { 1976f, 2637f }, 0.045f, 0.28f);
+                case SfxKind.CoinBig:      return Chime(rate, new float[] { 1568f, 1976f, 2349f, 2637f, 3136f }, 0.045f, 0.34f);
+                case SfxKind.PickupCommon: return Chime(rate, new float[] { 1320f, 1760f }, 0.035f, 0.3f);
+                case SfxKind.PickupGood:   return Chime(rate, new float[] { 880f, 1175f, 1568f }, 0.05f, 0.32f);
+                case SfxKind.PickupRare:   return Chime(rate, new float[] { 784f, 988f, 1175f, 1568f }, 0.06f, 0.36f);
+                case SfxKind.PickupEpic:   return Chime(rate, new float[] { 523f, 659f, 784f, 1047f, 1319f, 1568f, 2093f }, 0.06f, 0.42f);
                 case SfxKind.DeathBoss:    return Sweep(rate, 0.9f, 220f, 40f, 0.3f, 0.7f, false);
             }
             return new float[0];

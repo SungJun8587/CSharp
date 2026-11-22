@@ -8,6 +8,7 @@
 // 순수 계산이라 테스트할 수 있다.
 //***************************************************************************
 using System;
+using Core.Gfx;
 
 namespace GameViewer.Core.Model3D
 {

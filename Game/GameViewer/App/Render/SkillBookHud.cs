@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using GameViewer.Core;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
@@ -90,11 +91,11 @@ namespace GameViewer.App.Render
             int n = all.Count;
             g.FillRectangle(_res.Brush(150, 0, 0, 0), 0, 0, v.Width, v.Height);
             RectangleF w = Window(v, n);
-            g.FillRectangle(_res.Brush(240, 16, 20, 30), w.X, w.Y, w.Width, w.Height);
-            g.DrawRectangle(_res.Pen(210, 206, 176, 108, 1.5f), w.X, w.Y, w.Width, w.Height);
-            g.DrawString("스킬  -  " + s.Data.HeroName(s.HeroId), _res.Big, _res.Brush(Color.FromArgb(255, 235, 150)), w.X + 16, w.Y + 10);
+            Ui.Frame(g, _res, w.X, w.Y, w.Width, w.Height, 8f, Color.FromArgb(206, 176, 108));
+            Plate(g, new RectangleF(w.X + 6, w.Y + 6, w.Width - 12, 36), Color.FromArgb(170, 150, 112, 40), Color.FromArgb(40, 150, 112, 40), Color.FromArgb(130, 206, 176, 108), 5f);
+            g.DrawString("스킬  -  " + s.Data.HeroName(s.HeroId), _res.Big, _res.Brush(Color.FromArgb(255, 240, 170)), w.X + 18, w.Y + 11);
             string gold = "골드 " + s.World.Gold.ToString("N0");
-            g.DrawString(gold, _res.Bold, _res.Brush(Color.FromArgb(255, 226, 140)), w.Right - 16, w.Y + 16, _right);
+            g.DrawString(gold, _res.Bold, _res.Brush(Color.FromArgb(255, 226, 140)), w.Right - 18, w.Y + 16, _right);
 
             if (!s.World.SkillBookKnown)
             {
@@ -110,7 +111,7 @@ namespace GameViewer.App.Render
                 foreach (uint k in all) if (s.SlotOf(k) == i + 1) id = k;
                 uint lockLv = s.SlotLockLevel(i + 1);
                 bool sel = v.SkillBookTarget == i + 1 && i >= ViewerSession.FixedSlots;
-                g.FillRectangle(_res.Brush(200, 30, 36, 52), r.X, r.Y, r.Width, r.Height);
+                Plate(g, r, Color.FromArgb(255, 10, 13, 18), Color.FromArgb(255, 26, 32, 42), Color.FromArgb(0, 0, 0, 0), 6f);
                 if (id != 0) DrawIcon(g, s, id, r.X + 4, r.Y + 4, r.Width - 8);
                 if (lockLv > 0)
                 {
@@ -120,8 +121,8 @@ namespace GameViewer.App.Render
                     g.DrawString("Lv " + lockLv, _res.Small, _res.Brush(Color.FromArgb(255, 226, 140)), r, _center);
                 }
                 else if (id == 0 && i >= ViewerSession.FixedSlots) g.DrawString("+", _res.Big, _res.Brush(Color.FromArgb(220, 255, 232, 160)), r, _center);
-                g.DrawRectangle(_res.Pen(sel ? 255 : 150, sel ? 255 : 150, sel ? 220 : 160, sel ? 120 : 170, sel ? 2.5f : 1f), r.X, r.Y, r.Width, r.Height);
-                g.DrawString((i + 1).ToString(), _res.Small, _res.Brush(Color.FromArgb(230, 230, 230, 200)), r.X + 3, r.Y + 1);
+                Plate(g, r, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0, 0, 0, 0), sel ? Color.FromArgb(255, 255, 224, 110) : (id != 0 ? Color.FromArgb(230, 206, 176, 108) : Color.FromArgb(255, 70, 78, 90)), 6f, sel ? 2.5f : 1.5f);
+                g.DrawString((i + 1).ToString(), _res.Small, _res.Brush(Color.FromArgb(230, 240, 235, 200)), r.X + 4, r.Y + 2);
             }
             g.DrawString("칸 1~6: 레벨이 되면 스킬을 자동으로 얻습니다(고정).  칸 7~8: 상점에서 산 스킬을 끼우는 칸입니다. 7·8 칸을 눌러 두면 그 칸에 장착합니다(차 있으면 자리 교환).", _res.Small, _res.Brush(Color.FromArgb(170, 190, 180)), new RectangleF(w.X + 16, w.Y + 56f + SlotSize + 6f, w.Width - 32, 28f));
 
@@ -133,8 +134,8 @@ namespace GameViewer.App.Render
                 RectangleF r = RowRect(v, n, i);
                 bool owned = s.Owns(id);
                 byte slot = s.SlotOf(id);
-                g.FillRectangle(_res.Brush(owned ? 120 : 70, 40, 48, 70), r.X, r.Y, r.Width, r.Height);
-                g.DrawRectangle(_res.Pen(owned ? 160 : 80, 180, 190, 210, 1f), r.X, r.Y, r.Width, r.Height);
+                Plate(g, r, Color.FromArgb(owned ? 130 : 70, 52, 62, 86), Color.FromArgb(owned ? 80 : 40, 26, 32, 48), Color.FromArgb(owned ? 170 : 80, 150, 162, 190), 6f);
+                if (slot != 0) Plate(g, new RectangleF(r.X, r.Y + 3, 3, r.Height - 6), Color.FromArgb(255, 240, 200, 90), Color.FromArgb(255, 240, 200, 90), Color.FromArgb(0, 0, 0, 0), 1.5f);
                 DrawIcon(g, s, id, r.X + 6, r.Y + 5, r.Height - 10);
                 Brush nameBrush = _res.Brush(owned ? Color.FromArgb(255, 245, 215) : Color.FromArgb(170, 175, 185));
                 g.DrawString(s.Data.SkillName(id), _res.Bold, nameBrush, r.X + r.Height + 6, r.Y + 4);
@@ -155,8 +156,7 @@ namespace GameViewer.App.Render
                 }
                 else if (owned && u.IsFree) { label = "칸 " + slot + " 고정"; fill = Color.FromArgb(150, 40, 60, 50); edge = Color.FromArgb(120, 150, 190, 160); }
                 else { label = u.IsFree ? "Lv " + u.UnlockLevel + " 에 개방" : "Lv " + u.UnlockLevel + " 부터 구매"; fill = Color.FromArgb(120, 40, 40, 48); edge = Color.FromArgb(90, 150, 150, 150); }
-                g.FillRectangle(_res.Brush(fill), b.X, b.Y, b.Width, b.Height);
-                g.DrawRectangle(_res.Pen(edge, 1f), b.X, b.Y, b.Width, b.Height);
+                Plate(g, b, Col.Light(fill, 0.22f), Col.Dark(fill, 0.25f), edge, 5f);
                 g.DrawString(label, _res.Small, _res.Brush(act == SkillBookAction.None ? Color.FromArgb(170, 175, 180) : Color.White), b, _center);
             }
 
@@ -167,6 +167,18 @@ namespace GameViewer.App.Render
         }
 
         private static uint Wallet(ViewerSession s, SkillUnlockRow u) { uint a; s.World.Wallet.TryGetValue(u.PriceCurrencyId, out a); return a; }
+
+        /// <summary>둥근 그라데이션 판. edge.A 가 0 이면 테두리 없음, top/bot 의 A 가 0 이면 바탕 없음.</summary>
+        private static void Plate(IGfx g, RectangleF r, Color top, Color bot, Color edge, float rad, float edgeW = 1.2f)
+        {
+            using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, rad))
+            {
+                if (top.A > 0 || bot.A > 0)
+                    using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(r.X, r.Y, r.Width, r.Height + 1), top, bot, LinearGradientMode.Vertical)) g.FillPath(b, p);
+                if (edge.A > 0)
+                    using (Pen pen = new Pen(edge, edgeW)) g.DrawPath(pen, p);
+            }
+        }
 
         private void DrawIcon(IGfx g, ViewerSession s, uint id, float x, float y, float size)
         {

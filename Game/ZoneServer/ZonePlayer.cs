@@ -13,6 +13,7 @@ public sealed class ZonePlayer : ZoneEntity
 {
     private readonly BattleZone _zone;
     private readonly Dictionary<uint, ulong> _skillReadyMs = new Dictionary<uint, ulong>();
+    private readonly Dictionary<ulong, ulong> _itemReadyMs = new Dictionary<ulong, ulong>();
     private bool _leaving;
 
     public ZonePlayer(ulong charId, ulong clientSessionId, BattleZone zone, uint heroId)
@@ -48,6 +49,9 @@ public sealed class ZonePlayer : ZoneEntity
     internal RequestGuard Guard { get; } = new RequestGuard();
 
     /// <summary>위반 점수가 한계에 이르러 현재 패킷 처리가 끝나면 추방할 예정이면 true.</summary>
+    /// <summary>마지막 저장 뒤에 경험치/재화/아이템/스킬이 바뀌었는지. 주기 저장이 이 표시가 켜진 플레이어만 보낸다.</summary>
+    internal bool SaveDirty { get; set; }
+
     internal bool KickPending { get; set; }
 
     /// <summary>존 전체 채팅을 다시 보낼 수 있는 시각(존 논리 시간, ms).</summary>
@@ -60,6 +64,9 @@ public sealed class ZonePlayer : ZoneEntity
 
     /// <summary>스킬의 "다시 쓸 수 있는 존 논리 시각"에 대한 참조. 없으면 0으로 만들어 돌려준다.</summary>
     public ref ulong SkillReadyAt(uint skillId) => ref CollectionsMarshal.GetValueRefOrAddDefault(_skillReadyMs, skillId, out _);
+
+    /// <summary>소모품의 "다시 쓸 수 있는 존 논리 시각"에 대한 참조. key 는 ConsumableTemplate.CooldownKey. 없으면 0으로 만들어 돌려준다.</summary>
+    public ref ulong ItemReadyAt(ulong key) => ref CollectionsMarshal.GetValueRefOrAddDefault(_itemReadyMs, key, out _);
 
     protected override void OnAoiEnter(ZoneEntity other) => _zone.SendSpawn(this, other);
 

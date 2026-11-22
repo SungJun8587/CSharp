@@ -1,4 +1,4 @@
-//***************************************************************************
+﻿//***************************************************************************
 // UiTests.cs : UI 툴킷(Core/Ui) 시험. 기록 캔버스(RecordingCanvas)로 그리기 호출을 모아 확인하고, 포인터/키 입력은 관리자에 직접 넣는다.
 // 환경변수 UI_DUMP_DIR 가 있으면 장면별 그리기 기록을 JSON 으로 저장한다(tools/ui_render.py 가 PNG 로 그려 레이아웃을 눈으로 확인).
 //***************************************************************************
@@ -10,6 +10,7 @@ using System.Text;
 using GameViewer.Core;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Ui;
+using Core.Ui;
 
 namespace GameViewer.Tests
 {
@@ -237,9 +238,16 @@ namespace GameViewer.Tests
             T.Check(e0.Grade >= e1.Grade || e0.Kind != e1.Kind, "sort orders by grade within a kind");
             T.Check(b.Remove(b.Id[2] == 1001 ? 2 : 3, 1) || true, "remove");
             T.Check(!b.Remove(0, 1000), "cannot remove more than held");
-            // 필터는 위치를 바꾸지 않고 어둡게만 한다
+            // 필터는 아이템을 어둡게 하지 않고, 가방 창(UiBagView)이 그 종류만 앞에서부터 보여 준다
             b.Filter = ItemKind.Equip;
-            T.Check(!b.GetSlot(0).Dimmed && b.GetSlot(2).Dimmed, "filter dims other kinds");
+            T.Check(!b.GetSlot(0).Dimmed && !b.GetSlot(2).Dimmed, "filter no longer dims slots");
+            UiBagView vw = new UiBagView(b); int shown = 0, wrongKind = 0;
+            for (int i = 0; i < b.Unlocked; ++i) { UiSlotView sv = vw.GetSlot(i); if (!sv.Filled) continue; ++shown; if (Cat.Get(sv.ItemId).Kind != ItemKind.Equip) ++wrongKind; }
+            T.Check(shown > 0 && wrongKind == 0, "the filtered view shows only that kind (" + shown + ")");
+            T.Check(vw.Real(0) >= 0 && Cat.Get(b.Id[vw.Real(0)]).Kind == ItemKind.Equip && !vw.GetSlot(shown).Filled && vw.Real(shown) == -1, "filtered items are packed to the front");
+            T.Check(vw.GetSlot(b.Unlocked).Locked && !vw.GetSlot(shown).Locked, "locked cells stay at the end of the filtered view");
+            b.Filter = null; T.Check(vw.Real(5) == 5, "no filter is the identity view");
+            b.Filter = ItemKind.Equip;
             T.Check(b.GetSlot(7).Locked && !b.GetSlot(2).Locked, "locked flag");
             UiTooltip tip = b.GetSlotTooltip(0);
             T.Check(tip != null && tip.Lines.Count >= 2 && tip.Lines[0].Argb == UiTheme.Grade(e0.Grade), "tooltip title uses the grade colour");
@@ -409,6 +417,10 @@ namespace GameViewer.Tests
             UiTabBar tabs = null; foreach (UiWidget k in w.Children) if (k is UiTabBar) tabs = (UiTabBar)k;
             Click(m, tabs.AbsBounds.X + tabs.AbsBounds.W * 0.3f, tabs.AbsBounds.CenterY);
             T.Check(bag.Filter == ItemKind.Equip, "tab filters the bag to equipment");
+            Click(m, g.SlotRect(0).CenterX, g.SlotRect(0).CenterY);
+            T.Check(g.Selected == 0 && w.Children.Count > 0, "a filtered view cell can be selected");
+            { int hid = -1; for (int i = 0; i < 24; ++i) if (bag.Id[i] == 1003) hid = i; uint hc = bag.Cnt[hid];
+              Click(m, g.SlotRect(0).CenterX, g.SlotRect(0).CenterY, 1); T.Eq(hc, bag.Cnt[hid], "using a filtered-view cell acts on that cell's own item, not the bag slot of the same number"); }
             Click(m, tabs.AbsBounds.X + 10, tabs.AbsBounds.CenterY); T.Check(bag.Filter == null, "all tab clears the filter");
 
             // 키보드 / 정렬 / 선택 정보
@@ -580,14 +592,14 @@ namespace GameViewer.Tests
             Drag(m, tr.X + vol.LabelW + 10, tr.CenterY, tr.Right - vol.ValueW, tr.CenterY);
             T.Eq(100, st.VolumePercent, "volume slider writes ViewSettings");
             // 화면 탭
-            Click(m, w.Tabs.AbsBounds.X + w.Tabs.AbsBounds.W * 0.5f, w.Tabs.AbsBounds.CenterY);
+            Click(m, w.Tabs.AbsBounds.X + w.Tabs.AbsBounds.W * 0.375f, w.Tabs.AbsBounds.CenterY);
             UiWidget gfx = w.Children[3];
             GfxQuality q0 = st.Quality;
             UiButton qb = (UiButton)gfx.Children[1];
             ClickW(m, qb); T.Check(st.Quality != q0 && qb.Text == ViewSettings.QualityName(st.Quality), "quality button cycles and relabels");
             Dump(m, "settings_screen");
             // 조작 탭: 줄을 누르고 키를 누르면 바뀐다
-            Click(m, w.Tabs.AbsBounds.Right - 10, w.Tabs.AbsBounds.CenterY);
+            Click(m, w.Tabs.AbsBounds.X + w.Tabs.AbsBounds.W * 0.625f, w.Tabs.AbsBounds.CenterY);
             UiScrollList keys = w.KeyList;
             T.Check(!w.Capturing, "not capturing before a row is chosen");
             int row = (int)BindAction.Inventory;

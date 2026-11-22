@@ -50,6 +50,8 @@ namespace GameViewer.Tests
         public static int Main(string[] args)
         {
             T.Run("packet sizes vs C++ sizeof", PacketTests.SizesMatchCpp);
+            T.Run("packet defs vs server generated", PacketTests.MatchesServerGenerated);
+            T.Run("packet field layout vs server generated", PacketTests.FieldLayoutMatchesServer);
             T.Run("framer", PacketTests.Framer);
             T.Run("parsers", PacketTests.Parsers);
             T.Run("builders", PacketTests.Builders);
@@ -111,6 +113,20 @@ namespace GameViewer.Tests
             T.Run("demo: simulation", DemoTests.SimulationRuns);
             T.Run("demo: client commands", DemoTests.ClientCommandsReachTheSimulator);
             T.Run("demo: dead cannot act", DemoTests.DeadCannotAct);
+            T.Run("items: packets", ItemTests.Packets);
+            T.Run("items: world", ItemTests.WorldApplies);
+            T.Run("items: potion pick and keys", ItemTests.PotionPick);
+            T.Run("items: potion policy and auto use", ItemTests.PotionPolicyAndAuto);
+            T.Run("items: pickup flow", ItemTests.PickupFlow);
+            T.Run("items: pickup effects", ItemTests.PickupFx);
+            T.Run("items: server bag", ItemTests.ServerBag);
+            T.Run("items: coin effects and dock flash", ItemTests.CoinFx);
+            T.Run("items: demo potions", ItemTests.DemoPotions);
+            T.Run("rush: route planner", RushTests.Planner);
+            T.Run("rush: zone 1 routes", RushTests.PlannerOnZoneData);
+            T.Run("rush: boss rush in demo", RushTests.RushInDemo);
+            T.Run("boss attack fx rules", BossAttackTests.Rules);
+            T.Run("potion fx rules", PotionFxTests.Rules);
             T.Run("boss view: data", BossViewTests.BossData);
             T.Run("boss view: phases", BossViewTests.PhaseTracking);
             T.Run("boss view: ghost hp / shake", BossViewTests.GhostHpAndShake);
@@ -131,6 +147,12 @@ namespace GameViewer.Tests
             T.Run("forest: assets", ForestTests.Assets);
             T.Run("forest: hero models", ForestTests.HeroModels);
             T.Run("forest: hero meshes", ForestTests.HeroMeshes);
+            T.Run("zone camera: basics", ZoneCameraTests.Basics);
+            T.Run("zone camera: round trip", ZoneCameraTests.RoundTrip);
+            T.Run("zone camera: GL matrix", ZoneCameraTests.MatrixMatchesProject);
+            T.Run("zone camera: local approximation", ZoneCameraTests.LocalApproximation);
+            T.Run("zone camera: local view", ZoneCameraTests.LocalViewIsExactAtItsPoint);
+            T.Run("zone camera: ground bounds", ZoneCameraTests.GroundBoundsCoverScreen);
             T.Run("forest: hero stage", ForestTests.HeroStage);
             T.Run("live: reconnect policy", LiveTests.ReconnectPolicyTest);
             T.Run("live: reconnect session", LiveTests.ReconnectSession);

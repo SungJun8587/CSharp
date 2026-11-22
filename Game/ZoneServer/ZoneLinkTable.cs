@@ -45,11 +45,11 @@ public static class ZoneLinkTable
     {
         List<ZoneGateLink> list = new List<ZoneGateLink>();
         string path = Path.Combine(dir, "ZoneLink.json");
-        if (!File.Exists(path))
+        GameDataLoader.ReadResult read = GameDataLoader.ReadOptional(dir, "ZoneLink.json", out LinkFile? file, (_, _) => { });
+        if (read == GameDataLoader.ReadResult.Missing)
             return list;
-
-        if (!JsonTableLoader.TryLoadFile(path, out LinkFile? file, out string error))
-            return Fail(path, error);
+        if (read == GameDataLoader.ReadResult.Failed)
+            return null;
 
         for (int i = 0; i < file!.ZoneLink.Count; ++i)
         {

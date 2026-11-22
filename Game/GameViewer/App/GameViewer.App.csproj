@@ -12,9 +12,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Core\GameViewer.Core.csproj" />
+    <ProjectReference Include="..\..\..\Library\Core\Gfx\Core.Gfx.csproj" />
   </ItemGroup>
 
-  <!-- SkiaSharp 그리기 구현(선택). 기본 빌드는 GDI+ 만 쓴다. 켜려면: dotnet build -p:UseSkia=true (NuGet 복원 필요) 후 실행 때 -renderer skia -->
+  <!-- SkiaSharp 그리기 구현(선택). 기본 빌드는 GDI+ 만 쓴다. 켜려면: dotnet build -p:UseSkia=true (NuGet 복원 필요) 후 실행 때 renderer 옵션을 skia 로 준다 -->
   <PropertyGroup Condition="'$(UseSkia)' == 'true'">
     <DefineConstants>$(DefineConstants);SKIA</DefineConstants>
   </PropertyGroup>

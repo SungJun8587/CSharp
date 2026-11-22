@@ -10,6 +10,7 @@ using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Net;
 using GameViewer.Core.World;
+using Core.Util;
 
 namespace GameViewer.Tests
 {

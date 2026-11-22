@@ -39,10 +39,10 @@ public static class GameDataLoader
         return true;
     }
 
-    private enum ReadResult { Missing, Ok, Failed }
+    internal enum ReadResult { Missing, Ok, Failed }
 
     /// <summary>파일이 없으면 Missing(오류 아님), 있는데 읽기/검증에 실패하면 Failed.</summary>
-    private static ReadResult ReadOptional<TTable>(string dir, string fileName, out TTable? table, Action<TTable, List<string>> validate) where TTable : class
+    internal static ReadResult ReadOptional<TTable>(string dir, string fileName, out TTable? table, Action<TTable, List<string>> validate) where TTable : class
     {
         table = null;
         if (!File.Exists(Path.Combine(dir, fileName)))
@@ -349,6 +349,40 @@ public static class GameDataLoader
         }
 
         LogManager.Info("[GameData] loaded. currencies={0}, monsterRewards={1}", data.CurrencyCount, data.RewardCount);
+        return data;
+    }
+
+    /// <summary>
+    /// Consumable.json(소모품 효과)을 읽는다. 선택이며, 없으면 소모품 없는 데이터를 돌려준다.
+    /// 상태 효과 ID는 Status 표에 있어야 하고 해로운 상태(Dot/Stun/Root)는 쓸 수 없다. 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static ConsumableData? LoadConsumables(string dir, HeroData heroes)
+    {
+        ConsumableData data = new ConsumableData();
+        ReadResult read = ReadOptional(dir, ConsumableRow.FileName, out ConsumableTable? table, (t, e) => { });
+        if (read == ReadResult.Failed)
+            return null;
+        if (read == ReadResult.Ok)
+        {
+            foreach (ConsumableRow r in table!.Consumable)
+            {
+                ConsumableTemplate t = new ConsumableTemplate
+                {
+                    ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
+                    StatusId = r.StatusId, HotStatusId = r.HotStatusId, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
+                };
+                if (!Registered(data.Add(t), "consumable", r.Id))
+                    return null;
+            }
+        }
+
+        if (!data.Validate(heroes, out string error))
+        {
+            LogManager.Error("[GameData] consumable validation failed. {0}", error);
+            return null;
+        }
+
+        LogManager.Info("[GameData] loaded. consumables={0}", data.Count);
         return data;
     }
 

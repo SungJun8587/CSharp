@@ -6,6 +6,7 @@
 //   행렬은 열 우선 float[16] (GL 의 uniform 에 그대로 올린다).
 //***************************************************************************
 using System;
+using Core.Gfx;
 
 namespace GameViewer.Core.Model3D
 {

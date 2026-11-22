@@ -1,0 +1,2 @@
+trees/*.png : rendered from "Ultimate Nature Pack" by Quaternius (https://quaternius.com), CC0 1.0 Universal (Public Domain).
+Re-render with Tools/render_nature.py <OBJ folder> Assets/trees --trees

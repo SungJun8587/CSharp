@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Data;
+using Core.Util;
 using Dapper;
 using Game.ZoneCommon;
 using MySqlConnector;
@@ -13,14 +15,30 @@ namespace Game.Persistence.MySql;
 
 public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
 {
-    private readonly MySqlDataSource _ds;
+    private readonly MySqlDb _db;
+    private readonly bool _ownsDb;
 
+    /// <summary>연결 문자열로 자기 MySqlDb 를 만들어 쓴다(닫을 때 함께 닫는다).</summary>
     public MySqlPlayerStore(string connectionString)
+        : this(new MySqlDb(connectionString), true)
     {
-        _ds = new MySqlDataSource(connectionString);
     }
 
-    public void Dispose() => _ds.Dispose();
+    /// <summary>이미 만든 MySqlDb 를 쓴다(서킷 브레이커, 지표 이름, 재시도 설정을 바꾸거나 다른 저장소와 연결 풀을 나눠 쓸 때). ownsDb 가 true 면 Dispose 에서 DB 도 닫는다.</summary>
+    public MySqlPlayerStore(MySqlDb db, bool ownsDb = false)
+    {
+        _db = db ?? throw new ArgumentNullException(nameof(db));
+        _ownsDb = ownsDb;
+    }
+
+    /// <summary>일시적 오류(교착, 락 대기 초과, 연결 끊김)로 다시 시도한 횟수.</summary>
+    public long Retries => _db.Retries;
+
+    public void Dispose()
+    {
+        if (_ownsDb)
+            _db.Dispose();
+    }
 
     private sealed class PlayerRow
     {
@@ -54,34 +72,36 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public byte Slot { get; set; }
     }
 
-    public async Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)
+    public Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)
+        => _db.WithConnectionAsync("player.load", (conn, t) => LoadCore(conn, charId, t), ct);
+
+    // 네 표를 문장 네 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
+    private const string LoadSql =
+        "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
+        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp FROM players WHERE char_id = @CharId;" +
+        "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot;" +
+        "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id;" +
+        "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id";
+
+    private static async Task<PlayerState?> LoadCore(MySqlConnection conn, ulong charId, CancellationToken ct)
     {
-        await using MySqlConnection conn = await _ds.OpenConnectionAsync(ct).ConfigureAwait(false);
-        PlayerRow? row = await conn.QueryFirstOrDefaultAsync<PlayerRow>(new CommandDefinition(
-            "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
-            "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp FROM players WHERE char_id = @CharId",
-            new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
+        using SqlMapper.GridReader multi = await conn.QueryMultipleAsync(new CommandDefinition(LoadSql, new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
+        // 결과 네 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
+        PlayerRow? row = await multi.ReadFirstOrDefaultAsync<PlayerRow>().ConfigureAwait(false);
+        IEnumerable<ItemRow> items = await multi.ReadAsync<ItemRow>().ConfigureAwait(false);
+        IEnumerable<CurrencyRow> wallet = await multi.ReadAsync<CurrencyRow>().ConfigureAwait(false);
+        IEnumerable<SkillRow> skills = await multi.ReadAsync<SkillRow>().ConfigureAwait(false);
         if (row == null)
             return null;
-
-        IEnumerable<ItemRow> items = await conn.QueryAsync<ItemRow>(new CommandDefinition(
-            "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot",
-            new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
 
         PlayerState s = new PlayerState
         {
             CharId = row.CharId, HeroId = row.HeroId, HasVitals = row.HasVitals, Hp = row.Hp, Mp = row.Mp,
             ArrivalZone = row.ArrivalZone, ArrivalX = row.ArrivalX, ArrivalY = row.ArrivalY, Level = row.Level, Exp = row.Exp,
         };
-        IEnumerable<CurrencyRow> wallet = await conn.QueryAsync<CurrencyRow>(new CommandDefinition(
-            "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id",
-            new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
         foreach (CurrencyRow c in wallet)
             if (s.Wallet.Count < PlayerState.MaxCurrencies)
                 s.Wallet.Add(new KeyValuePair<uint, uint>(c.CurrencyId, c.Amount));
-        IEnumerable<SkillRow> skills = await conn.QueryAsync<SkillRow>(new CommandDefinition(
-            "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id",
-            new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
         foreach (SkillRow k in skills)
             if (s.Skills.Count < PlayerState.MaxSkills)
                 s.Skills.Add(new KeyValuePair<uint, byte>(k.SkillId, k.Slot));
@@ -91,72 +111,98 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         return s;
     }
 
-    public async Task SaveAsync(PlayerState state, CancellationToken ct)
-    {
-        await using MySqlConnection conn = await _ds.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using MySqlTransaction tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await SaveCore(conn, tx, state, ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-    }
+    public Task SaveAsync(PlayerState state, CancellationToken ct)
+        => SaveBatchAsync(new[] { state }, ct);
 
+    private static readonly string[] PlayerCols = { "char_id", "hero_id", "has_vitals", "hp", "mp", "arrival_zone", "arrival_x", "arrival_y", "level", "exp" };
+    private static readonly string[] PlayerKey = { "char_id" };
+    private static readonly string[] WalletCols = { "char_id", "currency_id", "amount" };
+    private static readonly string[] SkillCols = { "char_id", "skill_id", "slot" };
+    private static readonly string[] ItemCols = { "char_id", "slot", "item_id", "item_cnt" };
+
+    // 마지막으로 커밋한 표별 지문. 바뀐 표만 쓰고, 아무것도 안 바뀐 플레이어는 건너뛴다(변경 없는 주기 저장과 로그아웃 저장이 DB 를 건드리지 않는다).
+    private readonly FingerprintCache<ulong> _saved = new FingerprintCache<ulong>(PlayerStateFingerprint.SectionCount);
+    private long _skipped, _tablesWritten;
+
+    /// <summary>바뀐 것이 없어 건너뛴 플레이어 저장 수(누적).</summary>
+    public long SkippedSaves => Interlocked.Read(ref _skipped);
+
+    /// <summary>저장 배치마다 실제로 쓴 표 수의 합(누적, 최대 4개/배치).</summary>
+    public long TablesWritten => Interlocked.Read(ref _tablesWritten);
+
+    /// <summary>DB 를 이 프로세스 밖에서 고쳤을 때 부른다. 다음 저장은 모든 플레이어의 모든 표를 다시 쓴다.</summary>
+    public void InvalidateSavedCache() => _saved.Clear();
+
+    /// <summary>
+    /// 여러 플레이어를 트랜잭션 하나로 저장한다. 마지막 커밋과 비교해 바뀐 표만 쓰고(아무것도 안 바뀌면 DB 에 가지 않는다), 모든 문장을 한 명령으로 묶어 보낸다
+    /// (왕복: 트랜잭션 시작, 문장 묶음, 커밋 = 3번). players 는 다중 행 UPSERT 로, 재화/스킬/가방은 키 목록으로 지우고 다중 행 INSERT 로 다시 넣는다.
+    /// 같은 CharId 가 여럿이면 마지막 것만 쓴다. 일시적 오류면 트랜잭션을 통째로 다시 한다(통째 교체/UPSERT 라 여러 번 실행해도 결과가 같다).
+    /// 지문은 커밋에 성공한 뒤에만 기록하므로 실패한 저장은 다음에 다시 보낸다. 같은 캐릭터를 동시에 저장하지 않는다는 전제다(WriteBehind 는 한 스레드로 저장한다).
+    /// </summary>
     public async Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct)
     {
         if (states.Count == 0)
             return;
-        await using MySqlConnection conn = await _ds.OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using MySqlTransaction tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        Dictionary<ulong, PlayerState> last = new Dictionary<ulong, PlayerState>(states.Count);
         foreach (PlayerState s in states)
-            await SaveCore(conn, tx, s, ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-    }
+            last[s.CharId] = s;
+        // 키 순서로 잠그면 서로 겹치는 두 배치가 서로를 기다리는 교착이 줄어든다.
+        List<PlayerState> ordered = new List<PlayerState>(last.Values);
+        ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
 
-    private static async Task SaveCore(MySqlConnection conn, MySqlTransaction tx, PlayerState s, CancellationToken ct)
-    {
-        await conn.ExecuteAsync(new CommandDefinition(
-            "INSERT INTO players (char_id, hero_id, has_vitals, hp, mp, arrival_zone, arrival_x, arrival_y, level, exp) " +
-            "VALUES (@CharId, @HeroId, @HasVitals, @Hp, @Mp, @ArrivalZone, @ArrivalX, @ArrivalY, @Level, @Exp) " +
-            "ON DUPLICATE KEY UPDATE hero_id = VALUES(hero_id), has_vitals = VALUES(has_vitals), hp = VALUES(hp), mp = VALUES(mp), " +
-            "arrival_zone = VALUES(arrival_zone), arrival_x = VALUES(arrival_x), arrival_y = VALUES(arrival_y), level = VALUES(level), exp = VALUES(exp)",
-            new { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp },
-            tx, cancellationToken: ct)).ConfigureAwait(false);
-
-        // 가방은 통째로 갈아 끼운다(칸 수가 작아 변경분 비교보다 단순하고, 같은 트랜잭션이라 중간 상태는 보이지 않는다).
-        // 재화도 같은 방식으로 통째로 갈아 끼운다.
-        await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM player_currency WHERE char_id = @CharId", new { s.CharId }, tx, cancellationToken: ct)).ConfigureAwait(false);
-        if (s.Wallet.Count != 0)
+        List<object?[]> players = new List<object?[]>();
+        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>();
+        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>();
+        List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
+        foreach (PlayerState s in ordered)
         {
-            List<object> wrows = new List<object>(s.Wallet.Count);
-            foreach (KeyValuePair<uint, uint> w in s.Wallet)
-                wrows.Add(new { s.CharId, CurrencyId = w.Key, Amount = w.Value });
-            await conn.ExecuteAsync(new CommandDefinition(
-                "INSERT INTO player_currency (char_id, currency_id, amount) VALUES (@CharId, @CurrencyId, @Amount)",
-                wrows, tx, cancellationToken: ct)).ConfigureAwait(false);
+            ulong[] h = PlayerStateFingerprint.Compute(s);
+            uint changed = _saved.Changed(s.CharId, h);
+            if (changed == 0)
+            {
+                Interlocked.Increment(ref _skipped);
+                continue;
+            }
+            toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
+            if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
+                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp });
+            if ((changed & PlayerStateFingerprint.WalletBit) != 0)
+            {
+                walletKeys.Add(s.CharId);
+                foreach (KeyValuePair<uint, uint> w in s.Wallet)
+                    wallet.Add(new object?[] { s.CharId, w.Key, w.Value });
+            }
+            if ((changed & PlayerStateFingerprint.SkillsBit) != 0)
+            {
+                skillKeys.Add(s.CharId);
+                foreach (KeyValuePair<uint, byte> k in s.Skills)
+                    skills.Add(new object?[] { s.CharId, k.Key, k.Value });
+            }
+            if ((changed & PlayerStateFingerprint.ItemsBit) != 0)
+            {
+                itemKeys.Add(s.CharId);
+                for (int i = 0; i < s.Items.Count; ++i)
+                    items.Add(new object?[] { s.CharId, (ushort)i, s.Items[i].Key, s.Items[i].Value });
+            }
         }
-
-        // 보유 스킬과 장착 칸도 통째로 갈아 끼운다.
-        await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM player_skill WHERE char_id = @CharId", new { s.CharId }, tx, cancellationToken: ct)).ConfigureAwait(false);
-        if (s.Skills.Count != 0)
-        {
-            List<object> krows = new List<object>(s.Skills.Count);
-            foreach (KeyValuePair<uint, byte> k in s.Skills)
-                krows.Add(new { s.CharId, SkillId = k.Key, Slot = k.Value });
-            await conn.ExecuteAsync(new CommandDefinition(
-                "INSERT INTO player_skill (char_id, skill_id, slot) VALUES (@CharId, @SkillId, @Slot)",
-                krows, tx, cancellationToken: ct)).ConfigureAwait(false);
-        }
-
-        await conn.ExecuteAsync(new CommandDefinition(
-            "DELETE FROM player_items WHERE char_id = @CharId", new { s.CharId }, tx, cancellationToken: ct)).ConfigureAwait(false);
-        if (s.Items.Count == 0)
+        if (toCommit.Count == 0)
             return;
 
-        List<object> rows = new List<object>(s.Items.Count);
-        for (int i = 0; i < s.Items.Count; ++i)
-            rows.Add(new { s.CharId, Slot = (ushort)i, ItemId = s.Items[i].Key, Count = s.Items[i].Value });
-        await conn.ExecuteAsync(new CommandDefinition(
-            "INSERT INTO player_items (char_id, slot, item_id, item_cnt) VALUES (@CharId, @Slot, @ItemId, @Count)",
-            rows, tx, cancellationToken: ct)).ConfigureAwait(false);
+        await _db.InTransactionAsync("player.save", async (conn, tx, t) =>
+        {
+            SqlBatch b = new SqlBatch();
+            if (players.Count != 0)
+                b.AddUpsertRows("players", PlayerCols, PlayerKey, players);
+            // 재화/스킬/가방은 바뀐 표만 통째로 갈아 끼운다(칸 수가 작아 변경분 비교보다 단순하고, 같은 트랜잭션이라 중간 상태는 보이지 않는다).
+            b.AddReplaceRows("player_currency", "char_id", walletKeys, WalletCols, wallet);
+            b.AddReplaceRows("player_skill", "char_id", skillKeys, SkillCols, skills);
+            b.AddReplaceRows("player_items", "char_id", itemKeys, ItemCols, items);
+            await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
+        }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
+
+        foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
+            _saved.Commit(c.Key, c.Value);
+        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0));
     }
 }

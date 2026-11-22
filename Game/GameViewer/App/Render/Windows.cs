@@ -54,111 +54,191 @@ namespace GameViewer.App.Render
         public void DrawWorldMap(IGfx g, ViewerSession s, ViewState v, long now)
         {
             GameData d = s.Data;
-            g.FillRectangle(_res.Brush(150, 0, 0, 0), 0, 0, v.Width, v.Height);
+            g.FillRectangle(_res.Brush(165, 0, 0, 0), 0, 0, v.Width, v.Height);
             RectangleF win = MapWindow(v);
             MapColors pal = MapPalette.For(ZoneTheme.Current);
             Ui.Frame(g, _res, win.X, win.Y, win.Width, win.Height, 12, pal.Accent);
-            _res.OutlinedText(g, "월드맵  -  존 " + s.ZoneId + " " + ZoneTheme.NameOf(s.ZoneId), _res.Big, Color.FromArgb(255, 238, 190), win.X + 16, win.Y + 10, _left);
+
+            // 제목 줄: 존 이름 + 사용법 칩
+            _res.OutlinedText(g, "월드맵", _res.Big, Color.FromArgb(255, 238, 190), win.X + 18, win.Y + 10, _left);
+            float tw = g.MeasureString("월드맵", _res.Big).Width;
+            MapChip(g, "존 " + s.ZoneId + "  " + ZoneTheme.NameOf(s.ZoneId), win.X + 18 + tw + 12f, win.Y + 15f, false, Color.FromArgb(246, 232, 186), pal.Accent);
+            MapChip(g, "휠 확대   드래그 이동   클릭 이동   M / Esc 닫기", win.Right - 16f, win.Y + 15f, true, Color.FromArgb(214, 224, 214), pal.Accent);
 
             MapProjection m = MapProj(d, v);
             RectangleF area = MapArea(v);
-            string help = "휠: 확대   드래그: 이동   클릭: 그곳으로 이동   M / Esc: 닫기";
-            _res.OutlinedText(g, help, _res.Small, Color.FromArgb(200, 210, 200), win.Right - 16, win.Y + 16, _right);
+            float wx0 = d.WorldMinX, wy0 = d.WorldMinY;
 
             GfxState gs = g.Save();
-            g.SetClip(area, CombineMode.Replace);
-            g.FillRectangle(_res.Brush(255, 8, 10, 12), area);
+            using (GraphicsPath ap = P.RoundPath(area.X, area.Y, area.Width, area.Height, 6f)) g.SetClip(ap, CombineMode.Replace);
+            g.FillRectangle(_res.Brush(255, 6, 8, 10), area);
             float x0 = m.ToScreenX(d.WorldMinX), y0 = m.ToScreenY(d.WorldMinY), x1 = m.ToScreenX(d.WorldMaxX), y1 = m.ToScreenY(d.WorldMaxY);
-            g.FillRectangle(_res.Brush(Color.FromArgb(255, pal.Bg)), x0, y0, x1 - x0, y1 - y0);
+            // 지형 바탕: 왼쪽 위가 밝은 대각선 그라데이션
+            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x0, y0, Math.Max(1f, x1 - x0), Math.Max(1f, y1 - y0) + 1f), Col.Light(pal.Bg, 0.14f), Col.Dark(pal.Bg, 0.3f), LinearGradientMode.ForwardDiagonal))
+                g.FillRectangle(bg, x0, y0, x1 - x0, y1 - y0);
             DrawGrid(g, d, m, area);
 
-            // 몬스터 서식지
+            // 몬스터 서식지: 가운데가 진한 붉은 빛 + 얇은 점선 테두리
             for (int i = 0; i < d.Spawns.Count; ++i)
             {
                 SpawnRow sp = d.Spawns[i];
-                float cx = m.ToScreenX(sp.X), cy = m.ToScreenY(sp.Y), r = Math.Max(4f, sp.Radius * m.Scale);
+                float cx = m.ToScreenX(sp.X), cy = m.ToScreenY(sp.Y), r = Math.Max(5f, sp.Radius * m.Scale);
+                if (cx + r < area.X || cx - r > area.Right || cy + r < area.Y || cy - r > area.Bottom) continue;
                 bool boss = d.Bosses.ContainsKey(sp.MonsterId);
-                g.FillEllipse(_res.Brush(boss ? 70 : 52, boss ? 255 : 230, boss ? 190 : 90, boss ? 60 : 80), cx - r, cy - r, r * 2, r * 2);
-                g.DrawEllipse(_res.Pen(boss ? 150 : 90, boss ? 255 : 230, boss ? 200 : 100, boss ? 70 : 90, 1f), cx - r, cy - r, r * 2, r * 2);
+                Color hc = boss ? Color.FromArgb(255, 196, 64) : Color.FromArgb(236, 92, 80);
+                using (GraphicsPath ep = P.EllipsePath(cx, cy, r, r))
+                using (PathGradientBrush pb = new PathGradientBrush(ep))
+                {
+                    pb.CenterColor = Color.FromArgb(boss ? 110 : 84, hc);
+                    pb.SurroundColors = new Color[] { Color.FromArgb(boss ? 28 : 14, hc) };
+                    g.FillPath(pb, ep);
+                }
+                using (Pen dp = new Pen(Color.FromArgb(boss ? 170 : 110, hc), 1f)) { dp.DashStyle = DashStyle.Dot; g.DrawEllipse(dp, cx - r, cy - r, r * 2, r * 2); }
                 if (boss || m.Zoom >= 1.8f)
                 {
                     string nm = (boss ? "★ " : "") + d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "");
-                    _res.OutlinedText(g, nm, _res.Small, boss ? Color.FromArgb(255, 226, 140) : Color.FromArgb(255, 200, 196), cx, cy - 7, _center);
+                    _res.OutlinedText(g, nm, _res.Small, boss ? Color.FromArgb(255, 226, 140) : Color.FromArgb(255, 204, 198), cx, cy - 7, _center);
                 }
             }
-            // 장애물
+            // 장애물: 그림자 + 위가 밝은 그라데이션 + 윤곽
             for (int i = 0; i < d.Blocks.Count; ++i)
             {
                 BlockRow b = d.Blocks[i];
                 if (b.IsCircle)
                 {
-                    float r = Math.Max(2f, b.R * m.Scale);
-                    g.FillEllipse(_res.Brush(pal.Tree), m.ToScreenX(b.X) - r, m.ToScreenY(b.Y) - r, r * 2, r * 2);
+                    float r = Math.Max(2.2f, b.R * m.Scale), cx = m.ToScreenX(b.X), cy = m.ToScreenY(b.Y);
+                    if (cx + r < area.X || cx - r > area.Right || cy + r < area.Y || cy - r > area.Bottom) continue;
+                    g.FillEllipse(_res.Brush(80, 0, 0, 0), cx - r + 1f, cy - r + 1.6f, r * 2, r * 2);
+                    g.FillEllipse(_res.Brush(pal.Tree), cx - r, cy - r, r * 2, r * 2);
+                    g.FillEllipse(_res.Brush(Color.FromArgb(110, Col.Light(pal.Tree, 0.6f))), cx - r * 0.62f, cy - r * 0.7f, r * 1.0f, r * 0.85f);
+                    g.DrawEllipse(_res.Pen(Color.FromArgb(160, Col.Dark(pal.Tree, 0.55f)), 1f), cx - r, cy - r, r * 2, r * 2);
                 }
                 else
                 {
+                    float bx = m.ToScreenX(b.X), by = m.ToScreenY(b.Y), bw = Math.Max(2.5f, b.W * m.Scale), bh = Math.Max(2.5f, b.H * m.Scale);
+                    if (bx + bw < area.X || bx > area.Right || by + bh < area.Y || by > area.Bottom) continue;
                     bool pool = ZoneTheme.IsPool(ZoneTheme.CurrentZoneId, b.X, b.Y, b.W, b.H);
-                    float bx = m.ToScreenX(b.X), by = m.ToScreenY(b.Y);
-                    g.FillRectangle(_res.Brush(pool ? pal.Pool : pal.Rock), bx, by, Math.Max(2f, b.W * m.Scale), Math.Max(2f, b.H * m.Scale));
+                    Color c = pool ? pal.Pool : pal.Rock;
+                    float rad = Math.Min(3f, Math.Min(bw, bh) / 3f);
+                    if (!pool) using (GraphicsPath sh = P.RoundPath(bx + 1f, by + 1.6f, bw, bh, rad)) g.FillPath(_res.Brush(80, 0, 0, 0), sh);
+                    using (GraphicsPath rp = P.RoundPath(bx, by, bw, bh, rad))
+                    {
+                        using (LinearGradientBrush rb = GfxBrush.Linear(new RectangleF(bx, by, bw, bh + 1f), Col.Light(c, pool ? 0.22f : 0.3f), Col.Dark(c, 0.24f), LinearGradientMode.Vertical))
+                            g.FillPath(rb, rp);
+                        g.DrawPath(_res.Pen(Color.FromArgb(pool ? 130 : 170, Col.Dark(c, 0.6f)), 1f), rp);
+                    }
+                    if (pool && bw > 10f && bh > 10f)
+                        for (int k2 = 1; k2 <= 2; ++k2) g.DrawLine(_res.Pen(Color.FromArgb(110, Col.Light(c, 0.7f)), 1f), bx + bw * 0.18f, by + bh * 0.3f * k2, bx + bw * (0.5f + 0.1f * k2), by + bh * 0.3f * k2);
                 }
             }
-            // 엔티티
+            // 가장자리 비네트
+            using (GraphicsPath vp = new GraphicsPath())
+            {
+                vp.AddRectangle(area);
+                using (PathGradientBrush pb = new PathGradientBrush(vp))
+                {
+                    pb.CenterColor = Color.FromArgb(0, 0, 0, 0);
+                    pb.SurroundColors = new Color[] { Color.FromArgb(90, 0, 0, 0) };
+                    g.FillPath(pb, vp);
+                }
+            }
+            // 관문
+            for (int i = 0; i < d.Gates.Count; ++i) MapGate(g, d, d.Gates[i], m, area);
+
+            // 엔티티: 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료
+            for (int pass = 0; pass < 4; ++pass)
+                foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
+                {
+                    Entity e = kv.Value;
+                    if (e.Id == s.World.SelfId || (e.IsBoss && !e.Dead)) continue;
+                    int layer = e.IsItem ? 0 : (e.IsMonster ? (e.Dead ? 1 : 2) : 3);
+                    if (layer != pass) continue;
+                    float ex, ey; e.PosAt(now, out ex, out ey);
+                    float sx = m.ToScreenX(ex), sy = m.ToScreenY(ey);
+                    if (sx < area.X - 6 || sx > area.Right + 6 || sy < area.Y - 6 || sy > area.Bottom + 6) continue;
+                    if (pass == 0) MapDiamond(g, sx, sy, 3.6f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(210, 70, 46, 6));
+                    else if (pass == 1) g.FillEllipse(_res.Brush(110, 130, 130, 136), sx - 2.4f, sy - 2.4f, 4.8f, 4.8f);
+                    else MapDot(g, sx, sy, e.IsMonster ? 3.6f : 4.6f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
+                }
+            // 보스
             foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
             {
                 Entity e = kv.Value;
-                if (e.Id == s.World.SelfId) continue;
+                if (!e.IsBoss || e.Dead) continue;
                 float ex, ey; e.PosAt(now, out ex, out ey);
                 float sx = m.ToScreenX(ex), sy = m.ToScreenY(ey);
-                if (e.IsBoss && !e.Dead)
-                {
-                    float pr = 9f + 2f * (float)Math.Sin(now / 180.0);
-                    g.FillEllipse(_res.Brush(80, 255, 200, 60), sx - pr, sy - pr, pr * 2, pr * 2);
-                    g.FillEllipse(_res.Brush(Color.FromArgb(255, 210, 70)), sx - 5, sy - 5, 10, 10);
-                    g.DrawEllipse(_res.Pen(230, 60, 40, 10, 1.5f), sx - 5, sy - 5, 10, 10);
-                    _res.OutlinedText(g, s.World.NameOf(e), _res.Small, Color.FromArgb(255, 226, 140), sx, sy + 8, _center);
-                    continue;
-                }
-                Color c = e.IsMonster ? (e.Dead ? Color.FromArgb(120, 120, 120) : Color.FromArgb(255, 90, 90)) : Color.FromArgb(120, 190, 255);
-                float rr = e.IsMonster ? 3f : 4f;
-                g.FillEllipse(_res.Brush(c), sx - rr, sy - rr, rr * 2, rr * 2);
+                float ph = (now % 1400) / 1400f, pr = 8f + 20f * ph;
+                g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.8f), sx - pr, sy - pr, pr * 2, pr * 2);
+                g.FillEllipse(_res.Brush(70, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
+                MapStar(g, sx, sy, 9f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
+                _res.OutlinedText(g, s.World.NameOf(e), _res.Small, Color.FromArgb(255, 226, 140), sx, sy + 11, _center);
             }
-            // 이동 목적지: 내 위치에서 점선으로 잇고 맥박 치는 X
+            // 이동 목적지
             Entity meE = s.World.Self;
             if (meE != null && !meE.Dead && meE.Moving)
             {
                 float mx, my; meE.PosAt(now, out mx, out my);
-                float dx = m.ToScreenX(meE.DestX), dy = m.ToScreenY(meE.DestY);
-                using (Pen dp = new Pen(Color.FromArgb(190, 255, 240, 130), 1.5f))
-                {
-                    dp.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-                    g.DrawLine(dp, m.ToScreenX(mx), m.ToScreenY(my), dx, dy);
-                }
+                float ox = m.ToScreenX(mx), oy = m.ToScreenY(my), dx = m.ToScreenX(meE.DestX), dy = m.ToScreenY(meE.DestY);
+                g.DrawLine(_res.Pen(150, 0, 0, 0, 3.4f), ox, oy, dx, dy);
+                using (Pen dp = new Pen(Color.FromArgb(230, 255, 240, 130), 1.6f)) { dp.DashStyle = DashStyle.Dash; g.DrawLine(dp, ox, oy, dx, dy); }
                 float pr = 5f + 3f * (float)Math.Abs(Math.Sin(now / 220.0));
                 g.DrawEllipse(_res.Pen(200, 255, 245, 140, 1.5f), dx - pr * 1.6f, dy - pr * 1.6f, pr * 3.2f, pr * 3.2f);
-                g.DrawLine(_res.Pen(255, 255, 245, 140, 2.5f), dx - pr, dy - pr, dx + pr, dy + pr);
-                g.DrawLine(_res.Pen(255, 255, 245, 140, 2.5f), dx - pr, dy + pr, dx + pr, dy - pr);
+                g.DrawLine(_res.Pen(230, 0, 0, 0, 4f), dx - pr, dy - pr, dx + pr, dy + pr);
+                g.DrawLine(_res.Pen(230, 0, 0, 0, 4f), dx - pr, dy + pr, dx + pr, dy - pr);
+                g.DrawLine(_res.Pen(255, 255, 245, 140, 2.4f), dx - pr, dy - pr, dx + pr, dy + pr);
+                g.DrawLine(_res.Pen(255, 255, 245, 140, 2.4f), dx - pr, dy + pr, dx + pr, dy - pr);
             }
             // 현재 화면 범위
             float vx0 = m.ToScreenX(v.ToWorldX(0)), vy0 = m.ToScreenY(v.ToWorldY(0)), vx1 = m.ToScreenX(v.ToWorldX(v.Width)), vy1 = m.ToScreenY(v.ToWorldY(v.Height));
-            g.DrawRectangle(_res.Pen(210, 255, 255, 255, 1f), vx0, vy0, vx1 - vx0, vy1 - vy0);
+            g.DrawRectangle(_res.Pen(110, 0, 0, 0, 3f), vx0, vy0, vx1 - vx0, vy1 - vy0);
+            g.DrawRectangle(_res.Pen(225, 255, 255, 255, 1.2f), vx0, vy0, vx1 - vx0, vy1 - vy0);
             // 나
-            if (s.World.Self != null)
+            if (meE != null && !meE.Dead)
             {
-                float px, py; s.World.Self.PosAt(now, out px, out py);
+                float px, py; meE.PosAt(now, out px, out py);
                 float sx = m.ToScreenX(px), sy = m.ToScreenY(py);
-                float ang = (float)Math.Atan2(s.World.Self.FaceY, s.World.Self.FaceX);
-                PointF[] tri = {
-                    new PointF(sx + (float)Math.Cos(ang) * 10, sy + (float)Math.Sin(ang) * 10),
-                    new PointF(sx + (float)Math.Cos(ang + 2.5) * 7, sy + (float)Math.Sin(ang + 2.5) * 7),
-                    new PointF(sx + (float)Math.Cos(ang - 2.5) * 7, sy + (float)Math.Sin(ang - 2.5) * 7) };
-                int ring = 40 + (int)(35 * (0.5 + 0.5 * Math.Sin(now / 200.0)));
-                g.FillEllipse(_res.Brush(ring, 255, 235, 90), sx - 14, sy - 14, 28, 28);
-                g.FillPolygon(_res.Brush(Color.FromArgb(255, 235, 90)), tri);
-                g.DrawPolygon(_res.Pen(240, 60, 50, 10, 1.4f), tri);
+                float fx = meE.Moving ? meE.DestX - px : meE.FaceX, fy = meE.Moving ? meE.DestY - py : meE.FaceY;
+                float fl = (float)Math.Sqrt(fx * fx + fy * fy);
+                if (fl < 0.0001f) { fx = 0f; fy = -1f; } else { fx /= fl; fy /= fl; }
+                float qx = -fy, qy = fx, glow = 15f + 2f * (float)Math.Sin(now / 300.0);
+                using (GraphicsPath gp = P.EllipsePath(sx, sy, glow, glow))
+                using (PathGradientBrush pb = new PathGradientBrush(gp))
+                {
+                    pb.CenterColor = Color.FromArgb(120, 255, 232, 90);
+                    pb.SurroundColors = new Color[] { Color.FromArgb(0, 255, 232, 90) };
+                    g.FillPath(pb, gp);
+                }
+                PointF[] arrow = new PointF[]
+                {
+                    new PointF(sx + fx * 11f, sy + fy * 11f),
+                    new PointF(sx - fx * 7f + qx * 7.4f, sy - fy * 7f + qy * 7.4f),
+                    new PointF(sx - fx * 3f, sy - fy * 3f),
+                    new PointF(sx - fx * 7f - qx * 7.4f, sy - fy * 7f - qy * 7.4f),
+                };
+                using (Pen o = new Pen(Color.FromArgb(235, 40, 26, 0), 3f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, arrow);
+                g.FillPolygon(_res.Brush(255, 255, 236, 96), arrow);
+                using (Pen hi = new Pen(Color.FromArgb(230, 255, 255, 220), 1.1f) { LineJoin = LineJoin.Round }) g.DrawPolygon(hi, arrow);
             }
-            g.DrawRectangle(_res.Pen(210, 200, 220, 200, 1.5f), x0, y0, x1 - x0, y1 - y0);
+            // 월드 경계
+            g.DrawRectangle(_res.Pen(190, 220, 200, 150, 1.5f), x0, y0, x1 - x0, y1 - y0);
+            // 축척 막대(왼쪽 아래): 100 월드 단위
+            float sw = 100f * m.Scale, bx0 = area.X + 14f, by0 = area.Bottom - 16f;
+            if (sw >= 20f && sw < area.Width * 0.5f)
+            {
+                g.DrawLine(_res.Pen(200, 0, 0, 0, 4f), bx0, by0, bx0 + sw, by0);
+                g.DrawLine(_res.Pen(240, 236, 240, 226, 2f), bx0, by0, bx0 + sw, by0);
+                g.DrawLine(_res.Pen(240, 236, 240, 226, 2f), bx0, by0 - 4f, bx0, by0 + 4f);
+                g.DrawLine(_res.Pen(240, 236, 240, 226, 2f), bx0 + sw, by0 - 4f, bx0 + sw, by0 + 4f);
+                _res.OutlinedText(g, "100", _res.Small, Color.FromArgb(236, 240, 226), bx0 + sw / 2f, by0 - 18f, _center);
+            }
             g.Restore(gs);
-            g.DrawRectangle(_res.Pen(120, 200, 220, 200, 1f), area.X, area.Y, area.Width, area.Height);
+            // 지도 테두리: 금속 + 안쪽 어두운 선
+            using (GraphicsPath op = P.RoundPath(area.X - 1f, area.Y - 1f, area.Width + 2f, area.Height + 2f, 7f))
+            using (LinearGradientBrush eb = GfxBrush.Linear(new RectangleF(area.X, area.Y, area.Width, area.Height + 1f), Color.FromArgb(255, 240, 212, 134), Color.FromArgb(255, 118, 82, 32), LinearGradientMode.Vertical))
+            using (Pen ep = new Pen(eb, 2.4f))
+                g.DrawPath(ep, op);
+            using (GraphicsPath ip = P.RoundPath(area.X + 1.2f, area.Y + 1.2f, area.Width - 2.4f, area.Height - 2.4f, 6f))
+                g.DrawPath(_res.Pen(150, 0, 0, 0, 1.2f), ip);
 
             // 마우스 아래 정보
             if (v.MouseX >= 0 && m.Contains(v.MouseX, v.MouseY))
@@ -171,23 +251,121 @@ namespace GameViewer.App.Render
                     float dx = wx - sp.X, dy = wy - sp.Y;
                     if (dx * dx + dy * dy <= sp.Radius * sp.Radius) { tip += "   " + d.MonsterName(sp.MonsterId) + " 서식지 (" + sp.Count + "마리)"; break; }
                 }
-                float tw = g.MeasureString(tip, _res.Small).Width + 12;
-                float tx = Math.Min(v.MouseX + 14, area.Right - tw - 2), ty = Math.Min(v.MouseY + 16, area.Bottom - 22);
-                g.FillRectangle(_res.Brush(215, 10, 14, 12), tx, ty, tw, 20);
-                g.DrawRectangle(_res.Pen(150, 200, 220, 200, 1f), tx, ty, tw, 20);
-                g.DrawString(tip, _res.Small, _res.Brush(Color.White), tx + 6, ty + 3);
+                float tw2 = g.MeasureString(tip, _res.Small).Width + 14;
+                float tx = Math.Min(v.MouseX + 14, area.Right - tw2 - 2), ty = Math.Min(v.MouseY + 16, area.Bottom - 24);
+                using (GraphicsPath tp = P.RoundPath(tx, ty, tw2, 21, 6f))
+                {
+                    g.FillPath(_res.Brush(228, 10, 14, 18), tp);
+                    g.DrawPath(_res.Pen(170, 226, 200, 130, 1f), tp);
+                }
+                g.DrawString(tip, _res.Small, _res.Brush(Color.White), tx + 7, ty + 4);
             }
 
-            // 범례
-            float ly = win.Bottom - 28, lx = win.X + 18;
-            lx = Legend(g, lx, ly, Color.FromArgb(255, 235, 90), "나") + 14;
-            lx = Legend(g, lx, ly, Color.FromArgb(120, 190, 255), "플레이어") + 14;
-            lx = Legend(g, lx, ly, Color.FromArgb(255, 90, 90), "몬스터") + 14;
-            lx = Legend(g, lx, ly, Color.FromArgb(255, 210, 70), "보스") + 14;
-            lx = Legend(g, lx, ly, Color.FromArgb(120, 230, 90, 80), "서식지") + 14;
+            // 범례: 실제 표식 모양과 같게
+            float ly = win.Bottom - 29f, lx = win.X + 18f;
+            lx = LegendArrow(g, lx, ly, "나") + 14;
+            lx = LegendDot(g, lx, ly, Color.FromArgb(112, 190, 255), "플레이어") + 14;
+            lx = LegendDot(g, lx, ly, Color.FromArgb(255, 84, 84), "몬스터") + 14;
+            lx = LegendStar(g, lx, ly, "보스") + 14;
+            lx = Legend(g, lx, ly, Color.FromArgb(150, 236, 92, 80), "서식지") + 14;
             lx = Legend(g, lx, ly, pal.Pool, "물/용암") + 14;
             lx = Legend(g, lx, ly, pal.Rock, "장애물") + 14;
-            _res.OutlinedText(g, "확대 x" + m.Zoom.ToString("0.0"), _res.Small, Color.FromArgb(210, 220, 210), win.Right - 16, ly + 2, _right);
+            MapChip(g, "확대 x" + m.Zoom.ToString("0.0"), win.Right - 16f, ly - 1f, true, Color.FromArgb(214, 224, 214), pal.Accent);
+        }
+
+        private void MapChip(IGfx g, string text, float x, float y, bool right, Color textColor, Color accent)
+        {
+            float cw = g.MeasureString(text, _res.Small).Width + 16f, ch = 20f, cx = right ? x - cw : x;
+            using (GraphicsPath p = P.RoundPath(cx, y, cw, ch, 10f))
+            {
+                g.FillPath(_res.Brush(150, 6, 10, 16), p);
+                g.DrawPath(_res.Pen(Color.FromArgb(130, accent), 1f), p);
+            }
+            g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y + 1f, cw, ch), _center);
+        }
+
+        private void MapDot(IGfx g, float cx, float cy, float r, Color fill, Color outline)
+        {
+            g.FillEllipse(_res.Brush(outline), cx - r - 1f, cy - r - 1f, (r + 1f) * 2, (r + 1f) * 2);
+            g.FillEllipse(_res.Brush(fill), cx - r, cy - r, r * 2, r * 2);
+            g.FillEllipse(_res.Brush(110, 255, 255, 255), cx - r * 0.55f, cy - r * 0.6f, r * 0.8f, r * 0.7f);
+        }
+
+        private void MapDiamond(IGfx g, float cx, float cy, float r, Color fill, Color outline)
+        {
+            PointF[] p = new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy), new PointF(cx, cy + r), new PointF(cx - r, cy) };
+            using (Pen o = new Pen(outline, 1.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
+            g.FillPolygon(_res.Brush(fill), p);
+        }
+
+        private void MapStar(IGfx g, float cx, float cy, float r, Color fill, Color outline)
+        {
+            PointF[] p = new PointF[10];
+            for (int i = 0; i < 10; ++i)
+            {
+                double a = -Math.PI / 2 + i * Math.PI / 5;
+                float rr = (i % 2 == 0) ? r : r * 0.45f;
+                p[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr);
+            }
+            using (Pen o = new Pen(outline, 2.2f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
+            g.FillPolygon(_res.Brush(fill), p);
+        }
+
+        /// <summary>월드 경계의 관문: 가장자리 빛 띠 + 바깥을 가리키는 화살표 + 건너편 존 이름 칩.</summary>
+        private void MapGate(IGfx g, GameData d, ZoneGate gt, MapProjection m, RectangleF area)
+        {
+            float cx, cy; ZoneGates.CenterOf(gt, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY, out cx, out cy);
+            float gx = m.ToScreenX(cx), gy = m.ToScreenY(cy), half = Math.Max(8f, gt.Width * m.Scale * 0.5f);
+            float ox = 0f, oy = 0f;
+            switch (gt.Edge) { case 'W': ox = -1f; break; case 'E': ox = 1f; break; case 'N': oy = -1f; break; default: oy = 1f; break; }
+            float ax = Math.Abs(oy), ay = Math.Abs(ox);
+            Color ac = MapPalette.For(ZoneTheme.For(gt.TargetZone)).Accent;
+            Color lit = Color.FromArgb(255, Math.Min(255, ac.R + 40), Math.Min(255, ac.G + 40), Math.Min(255, ac.B + 40));
+            g.DrawLine(_res.Pen(Color.FromArgb(80, ac), 9f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
+            g.DrawLine(_res.Pen(Color.FromArgb(160, 0, 0, 0), 4f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
+            g.DrawLine(_res.Pen(lit, 2.4f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
+            float bx = gx - ox * 12f, by = gy - oy * 12f;
+            PointF[] tri = new PointF[]
+            {
+                new PointF(bx + ox * 8f, by + oy * 8f),
+                new PointF(bx - ox * 4f + ay * 7f, by - oy * 4f + ax * 7f),
+                new PointF(bx - ox * 4f - ay * 7f, by - oy * 4f - ax * 7f),
+            };
+            using (Pen o = new Pen(Color.FromArgb(220, 0, 0, 0), 2.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, tri);
+            g.FillPolygon(_res.Brush(lit), tri);
+            string name = ZoneTheme.NameOf(gt.TargetZone);
+            if (string.IsNullOrEmpty(name)) return;
+            float tw = g.MeasureString(name, _res.Small).Width + 14f, tx = gx - ox * 30f - tw / 2f, ty = gy - oy * 30f - 9f;
+            tx = Math.Max(area.X + 4f, Math.Min(area.Right - tw - 4f, tx)); ty = Math.Max(area.Y + 4f, Math.Min(area.Bottom - 22f, ty));
+            using (GraphicsPath p = P.RoundPath(tx, ty, tw, 18f, 9f))
+            {
+                g.FillPath(_res.Brush(170, 6, 10, 16), p);
+                g.DrawPath(_res.Pen(Color.FromArgb(170, lit), 1f), p);
+            }
+            g.DrawString(name, _res.Small, _res.Brush(lit), new RectangleF(tx, ty + 1f, tw, 18f), _center);
+        }
+
+        private float LegendDot(IGfx g, float x, float y, Color c, string text)
+        {
+            MapDot(g, x + 6f, y + 9f, 4.5f, c, Color.FromArgb(220, 8, 12, 20));
+            g.DrawString(text, _res.Small, _res.Brush(Color.FromArgb(225, 232, 225)), x + 16, y + 1);
+            return x + 16 + g.MeasureString(text, _res.Small).Width;
+        }
+
+        private float LegendStar(IGfx g, float x, float y, string text)
+        {
+            MapStar(g, x + 6f, y + 9f, 6.5f, Color.FromArgb(255, 214, 74), Color.FromArgb(240, 90, 44, 0));
+            g.DrawString(text, _res.Small, _res.Brush(Color.FromArgb(225, 232, 225)), x + 16, y + 1);
+            return x + 16 + g.MeasureString(text, _res.Small).Width;
+        }
+
+        private float LegendArrow(IGfx g, float x, float y, string text)
+        {
+            PointF[] a = new PointF[] { new PointF(x + 6f, y + 1.5f), new PointF(x + 12f, y + 15f), new PointF(x + 6f, y + 11.5f), new PointF(x, y + 15f) };
+            using (Pen o = new Pen(Color.FromArgb(235, 40, 26, 0), 2f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, a);
+            g.FillPolygon(_res.Brush(Color.FromArgb(255, 236, 96)), a);
+            g.DrawString(text, _res.Small, _res.Brush(Color.FromArgb(225, 232, 225)), x + 17, y + 1);
+            return x + 17 + g.MeasureString(text, _res.Small).Width;
         }
 
         private float Legend(IGfx g, float x, float y, Color c, string text)

@@ -95,6 +95,7 @@ namespace GameViewer.App.Render
                 if (spec != null && Draw3D(g, e, spec, look, v, now, sx, sy, hurt)) return;
             }
 
+            if (asset != null && asset.Frames == null) asset = null;       // 3D 전용 항목: 이미지 시트가 없으니 3D 가 안 될 때는 코드로 그린 그림으로
             float walked;
             bool walking = e.WalkingAt(now, out walked);
             int frame;
@@ -224,7 +225,7 @@ namespace GameViewer.App.Render
         {
             AssetSet a = AssetSprites.Find(e.IsMonster, e.TemplateId);
             float walked; bool walking = e.WalkingAt(now, out walked);
-            bool stepHop = walking && !e.Dead && a != null && a.WalkCount == 0;
+            bool stepHop = walking && !e.Dead && a != null && a.Frames != null && a.WalkCount == 0;
             return HoverOf(e, now, stepHop, walked);
         }
 

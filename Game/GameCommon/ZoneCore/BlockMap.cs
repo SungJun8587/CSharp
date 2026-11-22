@@ -316,6 +316,12 @@ public sealed class BlockMap
     // 호출마다 할당하지 않도록 스레드별 작업 공간을 재사용한다.
     [ThreadStatic] private static List<PathNode>? t_nodes;
     [ThreadStatic] private static Dictionary<long, int>? t_best;
+    [ThreadStatic] private static int[]? t_bestIdx;       // 셀별 최선 노드 번호 (t_bestStamp가 이번 호출 번호일 때만 유효)
+    [ThreadStatic] private static int[]? t_bestStamp;
+    [ThreadStatic] private static int t_stamp;
+
+    /// <summary>셀 수가 이 값 이하인 맵은 배열로 최선 노드를 기록한다(해시 조회 없음). 더 큰 맵은 Dictionary를 쓴다.</summary>
+    private const long ArrayBestMaxCells = 4L * 1024 * 1024;
     [ThreadStatic] private static List<bool>? t_closed;
     [ThreadStatic] private static List<Vec2>? t_pts;
     [ThreadStatic] private static PriorityQueue<int, (float F, int Node)>? t_open;
@@ -350,6 +356,28 @@ public sealed class BlockMap
 
         List<PathNode> nodes = t_nodes ??= new List<PathNode>();
         Dictionary<long, int> best = t_best ??= new Dictionary<long, int>();
+        long total = (long)_cellsX * _cellsY;
+        bool useArray = total <= ArrayBestMaxCells;
+        int[]? bestIdx = null;
+        int[]? bestStamp = null;
+        int stamp = 0;
+        if (useArray)
+        {
+            if (t_bestIdx == null || t_bestIdx.Length < total)
+            {
+                t_bestIdx = new int[total];
+                t_bestStamp = new int[total];
+                t_stamp = 0;
+            }
+            if (++t_stamp == int.MaxValue)
+            {
+                Array.Clear(t_bestStamp!);
+                t_stamp = 1;
+            }
+            bestIdx = t_bestIdx;
+            bestStamp = t_bestStamp;
+            stamp = t_stamp;
+        }
         List<bool> closed = t_closed ??= new List<bool>();
         PriorityQueue<int, (float F, int Node)> open = t_open ??= new PriorityQueue<int, (float F, int Node)>();
         nodes.Clear();
@@ -370,11 +398,39 @@ public sealed class BlockMap
 
         long Key(int x, int y) => (long)y * _cellsX + x;
 
+        bool TryGetBest(long key, out int node)
+        {
+            if (useArray)
+            {
+                if (bestStamp![key] == stamp)
+                {
+                    node = bestIdx![key];
+                    return true;
+                }
+                node = 0;
+                return false;
+            }
+            return best.TryGetValue(key, out node);
+        }
+
+        void SetBest(long key, int node)
+        {
+            if (useArray)
+            {
+                bestStamp![key] = stamp;
+                bestIdx![key] = node;
+            }
+            else
+            {
+                best[key] = node;
+            }
+        }
+
         int sx = CellX(from.X);
         int sy = CellY(from.Y);
         nodes.Add(new PathNode { G = 0.0f, X = sx, Y = sy, Parent = -1 });
         closed.Add(false);
-        best[Key(sx, sy)] = 0;
+        SetBest(Key(sx, sy), 0);
         open.Enqueue(0, (Heuristic(sx, sy), 0));
 
         int goalNode = -1;
@@ -386,7 +442,7 @@ public sealed class BlockMap
             closed[idx] = true;
 
             PathNode cur = nodes[idx];
-            if (best[Key(cur.X, cur.Y)] != idx)
+            if (!TryGetBest(Key(cur.X, cur.Y), out int curBest) || curBest != idx)
                 continue;       // 더 좋은 경로로 갱신되어 뒤처진 중복 노드 (다시 펼치지 않는다)
             if (cur.X == gx && cur.Y == gy)
             {
@@ -412,13 +468,13 @@ public sealed class BlockMap
 
                     float ng = cur.G + (dx != 0 && dy != 0 ? kDiag : 1.0f);
                     long key = Key(nx, ny);
-                    if (best.TryGetValue(key, out int prev) && ng >= nodes[prev].G)
+                    if (TryGetBest(key, out int prev) && ng >= nodes[prev].G)
                         continue;
 
                     nodes.Add(new PathNode { G = ng, X = nx, Y = ny, Parent = idx });
                     closed.Add(false);
                     int ni = nodes.Count - 1;
-                    best[key] = ni;
+                    SetBest(key, ni);
                     open.Enqueue(ni, (ng + Heuristic(nx, ny), ni));
                 }
             }

@@ -3,7 +3,7 @@
     {
       "Id": 1,
       "Name": "전사",
-      "MaxHp": 4500,
+      "MaxHp": 600,
       "Attack": 60,
       "Defense": 30,
       "AttackRange": 2.5,
@@ -16,7 +16,7 @@
     {
       "Id": 2,
       "Name": "궁수",
-      "MaxHp": 3000,
+      "MaxHp": 400,
       "Attack": 75,
       "Defense": 10,
       "AttackRange": 12.0,
@@ -29,7 +29,7 @@
     {
       "Id": 3,
       "Name": "마법사",
-      "MaxHp": 2400,
+      "MaxHp": 320,
       "Attack": 120,
       "Defense": 5,
       "AttackRange": 8.0,
@@ -42,7 +42,7 @@
     {
       "Id": 4,
       "Name": "수도사",
-      "MaxHp": 3600,
+      "MaxHp": 480,
       "Attack": 80,
       "Defense": 20,
       "AttackRange": 3.6,

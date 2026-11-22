@@ -44,7 +44,7 @@ namespace GameViewer.App.Render
                 case 0: return "좌클릭으로 이동하고 몬스터를 누르면 쫓아가서 공격합니다";
                 case 1: return KeyBindings.KeyName(Keys.Get(BindAction.Skill1)) + "~" + KeyBindings.KeyName(Keys.Get(BindAction.Skill9)) + " 키로 영웅 스킬을 쓰고, " + a + " 키로 자동 전투를 켤 수 있습니다";
                 case 2: return "게임 중 " + hh + " 키로 언제든 다른 영웅으로 다시 접속할 수 있습니다";
-                case 3: return b + " 키는 가장 가까운 보스를 선택하고 출현 위치로 이동합니다";
+                case 3: return b + " 키는 가장 가까운 보스에게 몬스터를 무시하고 돌진합니다 (다른 키나 클릭으로 멈춤)";
                 default: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 설정(F2)에서 바꿀 수 있습니다";
             }
         }
@@ -59,7 +59,7 @@ namespace GameViewer.App.Render
             GfxAttr.SetColorMatrix(_dim, m);
         }
 
-        public void Dispose() { _dim.Dispose(); }
+        public void Dispose() { _dim.Dispose(); foreach (Bitmap b in _cardDim.Values) b.Dispose(); _cardDim.Clear(); }
 
         // ------------------------------------------------------------------ 판정 영역
 
@@ -169,13 +169,16 @@ namespace GameViewer.App.Render
         // ------------------------------------------------------------------ 공통
 
         private bool _forestDrawn;
+        private bool _loadingScreen;            // 지금 그리는 화면이 로딩 화면인가(숲 GL 초기화를 미룬다)
         private static uint _bigHero;           // 이번 그리기에서 숲 위에 얹을 3D 영웅(0 없음)
 
         private void Background(IGfx g, int w, int h, int dark)
         {
             _forestDrawn = false;
             // 배경 우선순위: 3D 숲(OpenGL) > Assets/backdrop 이미지 > 초록 그라데이션. 숲을 만드는 동안(Pending)과 GL 을 못 쓸 때(Unavailable)는 다음 것으로 넘어간다.
-            if (ForestBackdrop.Draw(g, w, h) == ForestResult.Drawn) { g.FillRectangle(_res.Brush(Math.Max(40, dark - 90), 4, 10, 6), 0, 0, w, h); _forestDrawn = true; }
+            // 로딩 화면에서는 숲이 아직 준비 안 됐으면 여기서 GL 을 초기화하지 않는다(그 프레임이 길어져 로딩바가 안 보인다). 준비는 로딩 단계에서 따로 한다.
+            ForestResult fr = (_loadingScreen && !ForestBackdrop.IsReady) ? ForestResult.Pending : ForestBackdrop.Draw(g, w, h);
+            if (fr == ForestResult.Drawn) { g.FillRectangle(_res.Brush(Math.Max(40, dark - 90), 4, 10, 6), 0, 0, w, h); _forestDrawn = true; }
             else if (Backdrop.Draw(g, w, h)) g.FillRectangle(_res.Brush(dark, 4, 10, 6), 0, 0, w, h);
             else
             {
@@ -212,7 +215,9 @@ namespace GameViewer.App.Render
         public void DrawLoading(IGfx g, int w, int h, float shown, string label, long now)
         {
             shown = Math.Max(0f, Math.Min(1f, shown));
+            _loadingScreen = true;
             Background(g, w, h, 150);
+            _loadingScreen = false;
             Title(g, w, h);
             ForestNote(g, w, h);
             float bw = Math.Min(560f, w - 80f), bh = 18f, x = (w - bw) / 2f, y = h * 0.60f;
@@ -302,8 +307,10 @@ namespace GameViewer.App.Render
             Bitmap bmp = MonsterGl.Frame(e, spec, H, ppu, now, false);
             if (bmp == null) return;
             float cw = MonsterCamera.CellWorld(H) * (float)ppu;
-            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(bmp, fx * w - cw / 2f, fy * h - cw * MonsterCamera.FootRowFrac, cw, cw);
+            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            // 비트맵 크기 그대로(늘이거나 줄이지 않고) 정수 좌표에 그린다: 소수 좌표/배율이 있으면 GDI+ 가 픽셀마다 보간하는 느린 길로 간다.
+            // 그림 칸은 필요한 크기보다 최대 15px 크게 잡혀 있어 화면에서 거의 차이가 없다.
+            g.DrawImage(bmp, new Rectangle((int)Math.Round(fx * w - bmp.Width / 2f), (int)Math.Round(fy * h - bmp.Height * MonsterCamera.FootRowFrac), bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
             g.InterpolationMode = im;
         }
 
@@ -478,6 +485,8 @@ namespace GameViewer.App.Render
         }
 
         private readonly Dictionary<uint, Entity> _heroEnt = new Dictionary<uint, Entity>();
+        private readonly Dictionary<uint, Bitmap> _cardDim = new Dictionary<uint, Bitmap>();       // 선택 안 된 카드의 어둡게 만든 3D 그림(약 8fps 로 갱신)
+        private readonly Dictionary<uint, long> _cardKey = new Dictionary<uint, long>();
 
         /// <summary>영웅 카드의 3D 모습. 카드마다 가짜 엔티티 하나로 MonsterGl 에 맡긴다(대기 동작, 선택된 카드는 살짝 좌우로 돈다). 모델을 읽는 중이면 false(색 원).</summary>
         private bool Draw3DHero(IGfx g, uint id, AssetSet s, RectangleF art, float footY, bool sel, long now)
@@ -489,14 +498,46 @@ namespace GameViewer.App.Render
             e.FaceX = sel ? 0.55f * (float)Math.Sin(now / 700.0) : 0f; e.FaceY = 1f;
             float h = Math.Max(0.5f, s.Look.H);
             double ppu = (art.Height - 16f) / h;
-            Bitmap bmp = MonsterGl.Frame(e, spec, h, ppu, now, false);
-            if (bmp == null) return false;
+            Bitmap bmp, dimBmp = null;
+            if (sel)
+            {
+                bmp = MonsterGl.Frame(e, spec, h, ppu, now, false);
+                if (bmp == null) return false;
+            }
+            else
+            {
+                // 선택 안 된 카드는 어둡게 그리는데, 밝기 행렬(ImageAttributes)을 쓴 그리기가 프레임마다 느리다. 약 8fps 로만 새로 그려서
+                // 어둡게 만든 그림을 따로 보관해 두고, 그 사이 프레임은 그 그림을 그대로 복사한다.
+                long key = now / 125, lastKey;
+                _cardDim.TryGetValue(id, out dimBmp);
+                if (dimBmp != null && _cardKey.TryGetValue(id, out lastKey) && lastKey == key) bmp = dimBmp;
+                else
+                {
+                    Bitmap src = MonsterGl.Frame(e, spec, h, ppu, now, false);
+                    if (src == null) return false;
+                    if (dimBmp == null || dimBmp.Width != src.Width || dimBmp.Height != src.Height)
+                    {
+                        if (dimBmp != null) dimBmp.Dispose();
+                        dimBmp = new Bitmap(src.Width, src.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                        _cardDim[id] = dimBmp;
+                    }
+                    try
+                    {
+                        using (GdiGfx dg = GdiGfx.FromImage(dimBmp))
+                        {
+                            dg.Clear(Color.Transparent);
+                            dg.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, _dim);
+                        }
+                    }
+                    catch (Exception) { return false; }
+                    _cardKey[id] = key; bmp = dimBmp;
+                }
+            }
             g.FillEllipse(_res.Brush(90, 0, 0, 0), art.X + art.Width * 0.22f, footY - 7, art.Width * 0.56f, 14);          // 발 밑 그림자(모습이 나올 때만)
             float cw = MonsterCamera.CellWorld(h) * (float)ppu;
             RectangleF dst = new RectangleF(art.X + (art.Width - cw) / 2f, footY - cw * MonsterCamera.FootRowFrac, cw, cw);
-            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            if (sel) g.DrawImage(bmp, dst.X, dst.Y, dst.Width, dst.Height);
-            else g.DrawImage(bmp, dst, new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel, _dim);
+            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(bmp, new Rectangle((int)Math.Round(art.X + art.Width / 2f - bmp.Width / 2f), (int)Math.Round(footY - bmp.Height * MonsterCamera.FootRowFrac), bmp.Width, bmp.Height), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel);
             g.InterpolationMode = im;
             return true;
         }
@@ -523,7 +564,7 @@ namespace GameViewer.App.Render
             float k = Math.Min((art.Width - 6f) / src.Width, (art.Height - 16f) / src.Height);
             float dw = src.Width * k, dh = src.Height * k;
             RectangleF dst = new RectangleF(art.X + (art.Width - dw) / 2f, footY - dh, dw, dh);
-            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.Bilinear;
             if (sel) g.DrawImage(bmp, Rectangle.Round(dst), src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel);
             else g.DrawImage(bmp, Rectangle.Round(dst), (int)src.X, (int)src.Y, (int)src.Width, (int)src.Height, GraphicsUnit.Pixel, _dim);
             g.InterpolationMode = im;

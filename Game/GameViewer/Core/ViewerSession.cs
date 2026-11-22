@@ -106,6 +106,12 @@ namespace GameViewer.Core
         public byte SlotOf(uint skillId) { byte s; return World.SkillSlots.TryGetValue(skillId, out s) ? s : (byte)0; }
         public bool Owns(uint skillId) { return World.SkillSlots.ContainsKey(skillId); }
 
+        /// <summary>소모품 사용을 요청한다. 보유 수량/재사용 대기/효과는 서버가 검증하고 결과는 ZcItemUseResNotify 로 온다.</summary>
+        public bool UseItem(uint itemId) { return State == SessionState.InZone && Send(ZcItemUseReq.ToBytes(itemId)); }
+
+        /// <summary>지면 아이템 줍기를 요청한다. 거리/소유권/가방 자리는 서버가 검증하고, 성공하면 ZcItemGainNotify, 실패하면 ZcPickupRejectNotify 가 온다.</summary>
+        public bool Pickup(ulong entityId) { return CanAct && Send(Build.ZcPickupReq(entityId)); }
+
         /// <summary>스킬 구매를 요청한다. 검증과 결제는 서버가 하고 결과는 ZcSkillOpResNotify 로 온다.</summary>
         public bool BuySkill(uint skillId) { return State == SessionState.InZone && Send(ZcSkillBuyReq.ToBytes(skillId)); }
 

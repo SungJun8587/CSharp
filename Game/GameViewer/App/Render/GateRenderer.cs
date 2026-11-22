@@ -39,8 +39,9 @@ namespace GameViewer.App.Render
             {
                 ZoneGate gt = d.Gates[i];
                 float cx, cy; ZoneGates.CenterOf(gt, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY, out cx, out cy);
+                bool loc = v.BeginLocal(cx, cy);
                 float sx = v.ToScreenX(cx), sy = v.ToScreenY(cy);
-                if (sx < -260 || sx > v.Width + 260 || sy < -260 || sy > v.Height + 260) continue;
+                if (sx < -260 || sx > v.Width + 260 || sy < -260 || sy > v.Height + 260) { if (loc) v.EndLocal(); continue; }
                 float ox = gt.Edge == 'E' ? 1f : gt.Edge == 'W' ? -1f : 0f, oy = gt.Edge == 'S' ? 1f : gt.Edge == 'N' ? -1f : 0f;     // 바깥 방향
                 float px = -oy, py = ox;                                                                                           // 가장자리를 따르는 방향
                 MapKind nk = ZoneTheme.For(gt.TargetZone); Color ac = Accent(nk);
@@ -78,6 +79,7 @@ namespace GameViewer.App.Render
                 // 건너편 존 이름
                 string label = ZoneTheme.NameOf(gt.TargetZone) + (gt.Edge == 'E' ? " →" : gt.Edge == 'W' ? "← " : gt.Edge == 'N' ? " ↑" : " ↓");
                 _res.OutlinedText(g, label, _res.Bold, ac, sx, sy - v.Px(4.0f), _res.Center);
+                if (loc) v.EndLocal();
             }
         }
     }

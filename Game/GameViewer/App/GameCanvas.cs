@@ -15,6 +15,7 @@ using GameViewer.Core.Logic;
 using GameViewer.Core.Net;
 using GameViewer.Core.Ui;
 using GameViewer.Core.World;
+using Core.Ui;
 
 namespace GameViewer.App
 {
@@ -28,6 +29,9 @@ namespace GameViewer.App
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private ViewerSession _session;
         private AutoPilot _pilot;
+        private BossRush _rush;
+        private AutoPotion _autoPotion;
+        private ItemPicker _picker;
         private DemoDirector _demo;
         private bool _follow = true;
         private double _targetScale;                    // 확대 목표(부드럽게 따라간다)
@@ -54,6 +58,8 @@ namespace GameViewer.App
         private bool _mapDrag, _mapMoved; private int _mapDownX, _mapDownY;
         private readonly BgmPlayer _bgm = new BgmPlayer();
         private readonly BgmDirector _bgmDir = new BgmDirector();
+        private Forest.ZoneGl _gl;                      // 3D 존 화면: 게임 창에 OpenGL 로 직접 그린다(없으면 예전 GDI+ 2D)
+        private readonly Forest.ZoneCamera _zcam = new Forest.ZoneCamera();
         private ServerPanel _servers;                   // 시작 화면의 서버 선택(서버 모드에서만)
         private ServerProbe _probe;
 
@@ -76,6 +82,7 @@ namespace GameViewer.App
             _start = new StartScreen(_renderer.Res);
             _view.Settings = ViewSettings.Load(_settingsPath);
             ApplySettings(false);
+            _uiData.UseServerData(delegate { return _session; });          // 가방/재화는 서버가 주는 값으로 채운다
             _uiData.Register(_ui, _view.Settings, delegate { ApplySettings(true); });
             SetupDock();
             _ui.WindowToggled += delegate { if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 0.8f); };
@@ -92,11 +99,11 @@ namespace GameViewer.App
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
             UiDock d = _ui.Dock;
-            d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, hk(BindAction.Inventory), delegate { return _ui.IsOpen(InventoryWindow.WindowId); });
-            d.Add("스킬", UiIconKind.Skill, delegate { if (_view.SkillBookOpen) _view.SkillBookOpen = false; else OpenSkillBook(); }, hk(BindAction.SkillBook), delegate { return _view.SkillBookOpen; }, null, 7);
-            d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, hk(BindAction.Mail), delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; });
-            d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, hk(BindAction.Shop), delegate { return _ui.IsOpen(ShopWindow.WindowId); });
-            d.Add("환경설정", UiIconKind.Gear, delegate { _ui.Toggle(SettingsWindow.WindowId); }, null, delegate { return _ui.IsOpen(SettingsWindow.WindowId); });
+            d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, hk(BindAction.Inventory), delegate { return _ui.IsOpen(InventoryWindow.WindowId); }).Accent = unchecked((int)0xFFE8A458);
+            d.Add("스킬", UiIconKind.Book, delegate { if (_view.SkillBookOpen) _view.SkillBookOpen = false; else OpenSkillBook(); }, hk(BindAction.SkillBook), delegate { return _view.SkillBookOpen; }).Accent = unchecked((int)0xFFB985FF);
+            d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, hk(BindAction.Mail), delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; }).Accent = unchecked((int)0xFFF4DC96);
+            d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, hk(BindAction.Shop), delegate { return _ui.IsOpen(ShopWindow.WindowId); }).Accent = unchecked((int)0xFFEE6A5E);
+            d.Add("환경설정", UiIconKind.Gear, delegate { _ui.Toggle(SettingsWindow.WindowId); }, null, delegate { return _ui.IsOpen(SettingsWindow.WindowId); }).Accent = unchecked((int)0xFF9DB6D8);
         }
 
         public long Now { get { return _clock.ElapsedMilliseconds + 1000; } }
@@ -110,6 +117,9 @@ namespace GameViewer.App
             if (_session != null) { _session.Leave(); _session.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
             _pilot = new AutoPilot(_session);
+            _rush = new BossRush(_session); _view.Rush = _rush;
+            _autoPotion = new AutoPotion(_session);
+            _picker = new ItemPicker(_session);
             _demo = null;
             _view.SelectedId = 0;
             _sfxSeen.Clear(); _sfxPrimed = false;
@@ -132,10 +142,17 @@ namespace GameViewer.App
         {
             if (_phase == Phase.Loading)
             {
-                float target = _loader.Done ? 1f : Math.Min(0.99f, _loader.Progress);
-                _loadShown += (target - _loadShown) * 0.2f;
+                // 진행률: 데이터/에셋 읽기가 앞 60%, 그 뒤 UI 스레드에서 해야 하는 준비 두 단계(3D 숲/영웅 GL 초기화, 화면 데우기)가 각 20%.
+                // 준비 단계는 UI 스레드를 잠깐 막으므로, 단계 이름을 먼저 화면에 그려 로딩바가 보인 다음에 실행한다.
+                bool loadedOk = _loader.Done && _loader.Error == null && _loader.Data != null;
+                float target = !_loader.Done ? Math.Min(0.99f, _loader.Progress) * 0.6f : (loadedOk ? 0.6f + 0.2f * _warmStep : 1f);
+                _loadShown += (target - _loadShown) * 0.3f;
                 if (target - _loadShown < 0.003f) _loadShown = target;
-                if (_loader.Done && _loadShown >= 1f) FinishLoading();
+                if (_loader.Done)
+                {
+                    if (!loadedOk || _warmStep >= 2) { if (_loadShown >= 1f || !loadedOk) FinishLoading(); }
+                    else if (!_warmBusy && _loadShown >= target - 0.06f) RunWarmStep();       // 막대가 거의 다 찼으면 다음 단계(막대가 끝까지 차기를 기다리지 않는다)
+                }
             }
             else if (_phase == Phase.Select)
             {
@@ -148,6 +165,32 @@ namespace GameViewer.App
         }
 
         private bool _prewarmed;
+        private int _warmStep;                  // 로딩 뒤 준비 단계: 0 3D 초기화 전, 1 화면 데우기 전, 2 끝
+        private bool _warmBusy;
+        private string _warmLabel = "";
+
+        /// <summary>로딩 뒤 준비 한 단계를 실행한다. 단계 이름이 보이도록 먼저 한 번 그린 뒤(Refresh) 막히는 일을 한다.</summary>
+        private void RunWarmStep()
+        {
+            _warmBusy = true;
+            try
+            {
+                _data = _loader.Data;
+                if (_warmStep == 0)
+                {
+                    _warmLabel = "3D 화면 준비"; Refresh();
+                    Forest.ForestBackdrop.Warm(3000);
+                    Forest.MonsterGl.Warm();
+                }
+                else
+                {
+                    _warmLabel = "화면 준비"; Refresh();
+                    if (!_prewarmed) PrewarmScene();
+                }
+            }
+            catch (Exception ex) { Console.Error.WriteLine("warm: " + ex.Message); }
+            finally { ++_warmStep; _warmBusy = false; }
+        }
 
         /// <summary>영웅 선택 화면에 처음 들어왔을 때 한 번: 버려 둘 데모 장면을 화면 밖에 몇 프레임 그려
         /// JIT 와 첫 스프라이트 읽기, 글자/펜/붓 캐시를 미리 데운다(실제 첫 프레임이 수백 ms 걸리던 것을 선택 화면 뒤로 옮긴다).</summary>
@@ -211,6 +254,7 @@ namespace GameViewer.App
         private void BeginGame()
         {
             _phase = Phase.Playing; Cursor = Cursors.Default; _start.EndHeroDrag();
+            TryEnableGl();
             _hoverCard = -1; _start.HoverServer = -1; _start.HoverSkillCard = -1;
             if (_probe != null) _probe.Stop();
             StartSession();
@@ -226,6 +270,11 @@ namespace GameViewer.App
 
         private void DrawStart(IGfx g)
         {
+            DrawStartCore(g);
+        }
+
+        private void DrawStartCore(IGfx g)
+        {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if (_phase == Phase.Select)
@@ -234,7 +283,7 @@ namespace GameViewer.App
                 _start.Keys = _view.Settings.Keys;
                 _start.DrawSelect(g, _view.Width, _view.Height, _data, _selIndex, _hoverCard, target, Now, _cfg.ZoneId);
             }
-            else _start.DrawLoading(g, _view.Width, _view.Height, _loadShown, _phase == Phase.Loading ? _loader.Label : "", Now);
+            else _start.DrawLoading(g, _view.Width, _view.Height, _loadShown, _phase == Phase.Loading ? (_loader.Done ? _warmLabel : _loader.Label) : "", Now);
         }
 
         private void StartMouseDown(MouseEventArgs e)
@@ -336,7 +385,7 @@ namespace GameViewer.App
             ZoneTheme.Current = ZoneTheme.For(zoneId);
         }
 
-        private int _tickErrors;
+        private int _tickErrors; private long _camLastMs;
 
         /// <summary>한 프레임 진행: 패킷 처리 -> AI -> 카메라. 어느 단계에서 예외가 나도 타이머가 죽지 않게 감싸고,
         /// 첫 오류와 이후 10초(600틱)마다 한 번씩만 로그에 남긴다(그리기 오류 처리와 같은 방식).</summary>
@@ -365,8 +414,13 @@ namespace GameViewer.App
             if (_demo != null) _demo.Update(now);
             ApplyServerTerrain(now);
             _pilot.Update(now);
-            UpdateSeekBoss(now);
+            _autoPotion.Update(_view.Settings, now);
+            _picker.Update(_view.Settings, now);
+            SyncBag(now);
+            UpdateBossRush(now);
             PlayEffectSounds(now);
+            PlayPickupSound();
+            PlayCoinSound();
             UpdateGateTravel(now);
             UpdateIntro();
             _session.World.HitStopScale = _view.Settings.FeedbackScale;
@@ -381,10 +435,13 @@ namespace GameViewer.App
                 {
                     // 부드럽게 따라가되 너무 멀어지면 즉시 붙는다 (보정/순간이동 대응)
                     float dx = x - _view.CamX, dy = y - _view.CamY;
-                    float k = (dx * dx + dy * dy) > 900f ? 1f : 0.18f;
+                    // 프레임 간격이 들쭉날쭉해도 따라가는 속도가 같도록 시간 기반(16.7ms 당 0.18)
+                    float dtf = _camLastMs == 0 ? 16.7f : Math.Min(100f, Math.Max(1f, now - _camLastMs));
+                    float k = (dx * dx + dy * dy) > 900f ? 1f : 1f - (float)Math.Pow(1.0 - 0.18, dtf / 16.7);
                     _view.CamX += dx * k; _view.CamY += dy * k;
                 }
             }
+            _camLastMs = now;
             if (_session.World.Find(_view.SelectedId) == null) _view.SelectedId = 0;
             if (Math.Abs(_view.Scale - _targetScale) > 0.01) _view.Scale += (_targetScale - _view.Scale) * 0.25;     // 부드러운 확대/축소
             else _view.Scale = _targetScale;
@@ -392,6 +449,46 @@ namespace GameViewer.App
             ++_fpsFrames;
             if (now - _fpsLast >= 500) { _view.Fps = _fpsFrames * 1000.0 / (now - _fpsLast); _fpsFrames = 0; _fpsLast = now; }
             Invalidate();
+        }
+
+        private ViewerSession _bagSession;
+        private int _bagVersion = -1;
+
+        /// <summary>서버가 알려 준 보유 목록/재화를 가방 창 모델에 맞춘다(바뀐 것이 있을 때만). 가방 단추 위치도 알려 준다.</summary>
+        private int _bagFlashSeen;
+
+        private void SyncBag(long now)
+        {
+            WorldModel w = _session.World;
+            if (!ReferenceEquals(_bagSession, _session) || _bagVersion != w.ItemsVersion)
+            {
+                _bagSession = _session; _bagVersion = w.ItemsVersion;
+                _uiData.Bag.SyncFrom(w.Items);
+            }
+            foreach (KeyValuePair<uint, uint> kv in w.Wallet)
+                if (_uiData.Wallet.Get(kv.Key) != kv.Value) _uiData.Wallet.Set(kv.Key, kv.Value);
+            if (_view.BagFlashSeq != _bagFlashSeen) { _bagFlashSeen = _view.BagFlashSeq; _ui.Dock.Flash(0, now, _view.BagFlashArgb); }          // 아이템이 가방 단추에 닿았다
+            if (_ui.Dock.Items.Count > 0)
+            {
+                UiRect r = _ui.Dock.RectOf(0, _view.Width);
+                _view.BagTarget = new PointF(r.CenterX, r.CenterY);
+            }
+        }
+
+        /// <summary>재화를 얻으면 코인 소리를 낸다(500 이상을 한 번에 얻으면 더 풍성한 소리).</summary>
+        private void PlayCoinSound()
+        {
+            uint gained;
+            if (!_session.World.TakeCoinSound(out gained) || !_sfx.Enabled) return;
+            _sfx.Play(gained >= 500 ? SfxKind.CoinBig : SfxKind.CoinGain, 0.85f);
+        }
+
+        /// <summary>아이템을 얻으면 등급에 따라 다른 획득음을 낸다(한 틱에 여러 개를 얻으면 가장 높은 등급 하나만).</summary>
+        private void PlayPickupSound()
+        {
+            int grade;
+            if (!_session.World.TakePickupSound(out grade) || !_sfx.Enabled) return;
+            _sfx.Play(grade >= 3 ? SfxKind.PickupEpic : (grade == 2 ? SfxKind.PickupRare : (grade == 1 ? SfxKind.PickupGood : SfxKind.PickupCommon)), 0.9f);
         }
 
         /// <summary>이번 틱에 새로 생긴 연출마다 규칙(SfxRules)에 따라 효과음을 낸다. 접속 직후 이미 있던 연출은 소리 없이 넘긴다.</summary>
@@ -435,12 +532,14 @@ namespace GameViewer.App
             {
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) DrawStart(g); }
                 catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine(ex); } }
-                e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                _view.Cam3D = null;
+                if (!PresentGl(false)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
                 return;
             }
             try
             {
                 _drawSw.Restart();
+                _view.Cam3D = _gl != null ? _zcam : null;
 #if SKIA
                 if (_skia != null)
                 {
@@ -466,7 +565,7 @@ namespace GameViewer.App
                 // 그리는 중 예외가 나도 창이 멈추거나 빈 화면으로 굳지 않도록 한 번만 로그에 남기고 계속 진행한다
                 if (!_paintFailed) { _paintFailed = true; _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
             }
-            e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+            if (!PresentGl(true)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
         }
         private Bitmap _frame;
         private bool _paintFailed;
@@ -479,8 +578,11 @@ namespace GameViewer.App
         {
             _renderer.Draw(g, _session, _pilot, _view, _session.World.RenderTime(Now));
             _ui.Resize(_view.Width, _view.Height);
-            _uic.Begin(g);
-            try { _ui.Draw(_uic); } finally { _uic.End(); }
+            if (!UiViaGl)           // GL 로 직접 그리는 중이면 PresentGl 이 UI 를 그린다
+            {
+                _uic.Begin(g);
+                try { _ui.Draw(_uic); } finally { _uic.End(); }
+            }
             DrawGateFade(g);
         }
 
@@ -494,6 +596,7 @@ namespace GameViewer.App
             if (_phase != Phase.Playing) { StartMouseDown(e); return; }
             UpdateMouse(e.X, e.Y);
             long now = Now;
+            if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
             if (_view.KeysOpen) { if (e.Button == MouseButtons.Left) ClickKeys(e.X, e.Y); return; }
             if (_view.SettingsOpen) { if (e.Button == MouseButtons.Left && !ClickSettings(e.X, e.Y)) { } return; }
@@ -518,6 +621,7 @@ namespace GameViewer.App
                 if (e.Button == MouseButtons.Left && !ClickSkillBook(e.X, e.Y)) _view.SkillBookOpen = false;
                 return;
             }
+            if (e.Button == MouseButtons.Left && _view.HelpChip.Contains(e.X, e.Y)) { _view.ShowHelp = !_view.ShowHelp; return; }      // 오른쪽 위 F1 칩 = 도움말 토글
             if (e.Button == MouseButtons.Left && ClickMiniMap(e.X, e.Y, now)) return;
             if (e.Button == MouseButtons.Left) { int ss = SkillSlotAt(e.X, e.Y); if (ss > 0) { if (CanDragSlot(ss)) _view.DragSlot = ss; else if (_session.World.SkillBookKnown && _session.MySkills[ss - 1] == 0 && ss > ViewerSession.FixedSlots && _session.SlotLockLevel(ss) == 0) OpenSkillBook(); return; } }
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
@@ -526,13 +630,15 @@ namespace GameViewer.App
                 if (hit != null && hit.Id != _session.World.SelfId)
                 {
                     _view.SelectedId = hit.Id;
-                    if (hit.IsMonster && !hit.Dead) _pilot.ChaseTarget(hit.Id);
+                    if (hit.IsMonster && !hit.Dead) { _picker.Cancel(); _pilot.ChaseTarget(hit.Id); }
+                    else if (hit.IsItem) { _pilot.SetAuto(false); _rush.Cancel(); _picker.Request(hit.Id, now); }          // 아이템을 누르면 걸어가서 줍는다
                 }
                 else
                 {
+                    _picker.Cancel();
                     if (e.Button == MouseButtons.Left) _view.SelectedId = 0;
                     _pilot.SetAuto(false);
-                    _seekBoss = false; _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, now, true);
+                    _rush.Cancel(); _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, now, true);
                 }
                 if (e.Button == MouseButtons.Right) _rightDown = true;
             }
@@ -547,7 +653,7 @@ namespace GameViewer.App
             float wx = _data.WorldMinX + (sx - r.X) / r.Width * (_data.WorldMaxX - _data.WorldMinX);
             float wy = _data.WorldMinY + (sy - r.Y) / r.Height * (_data.WorldMaxY - _data.WorldMinY);
             _pilot.SetAuto(false);
-            _seekBoss = false; _session.MoveTo(wx, wy, now, true);
+            _rush.Cancel(); _session.MoveTo(wx, wy, now, true);
             return true;
         }
 
@@ -562,7 +668,7 @@ namespace GameViewer.App
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
-                _seekBoss = false;
+                _rush.Cancel();
                 _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, Now, false);
             }
             base.OnMouseMove(e);
@@ -639,13 +745,14 @@ namespace GameViewer.App
         {
             _view.HasMouse = true;
             _view.MouseX = x; _view.MouseY = y;
-            _view.MouseWorldX = _view.ToWorldX(x);
-            _view.MouseWorldY = _view.ToWorldY(y);
+            float mwx, mwy; _view.ToWorld(x, y, out mwx, out mwy);       // 3D 에서는 시선을 지면과 교차시켜 구한다
+            _view.MouseWorldX = mwx; _view.MouseWorldY = mwy;
         }
 
         private Entity PickEntity(int sx, int sy, long now)
         {
-            float wx = _view.ToWorldX(sx), wy = _view.ToWorldY(sy);
+            float wx, wy; _view.ToWorld(sx, sy, out wx, out wy);
+            bool d3 = _view.Cam3D != null;
             Entity best = null; float bd = 99f;
             foreach (KeyValuePair<ulong, Entity> kv in _session.World.Entities)
             {
@@ -653,9 +760,11 @@ namespace GameViewer.App
                 if (e.Id == _session.World.SelfId) continue;
                 Look look = CreatureRenderer.LookOf(e);
                 float x, y; e.PosAt(now, out x, out y);
-                y -= look.H * 0.4f;                             // 몸통 중심(발 위)
+                float hx = wx, hy = wy;
+                if (d3) _view.Cam3D.UnprojectAt(sx, sy, look.H * 0.5f, out hx, out hy);     // 3D: 몸통 높이의 수평면과 시선이 만나는 곳을 몸통 위치와 비교한다
+                else y -= look.H * 0.4f;                         // 2D: 몸통 중심(발 위)
                 float hit = Math.Max(1.1f, look.HalfW * 0.6f);  // 큰 몬스터는 클릭 범위도 넓다
-                float dx = x - wx, dy = y - wy;
+                float dx = x - hx, dy = y - hy;
                 float d = (float)Math.Sqrt(dx * dx + dy * dy);
                 if (e.Dead) d += 0.8f;                           // 시체보다 산 것을 우선
                 if (d < hit && d < bd) { bd = d; best = e; }
@@ -678,6 +787,7 @@ namespace GameViewer.App
             long now = Now;
             Keys k = e.KeyCode;
             KeyBindings kb = _view.Settings.Keys;
+            if (_rush.Active && !IsRushKey(k, e, kb)) CancelBossRush(now);              // 돌진 중 다른 키는 돌진을 멈춘다
             if (_ui.KeyDown((int)k)) { e.Handled = true; return; }
             if (k == Keys.F10) { _ui.Toggle(SettingsWindow.WindowId); e.Handled = true; return; }
             if (_view.KeysOpen) { KeysKey(k); e.Handled = true; return; }
@@ -772,6 +882,8 @@ namespace GameViewer.App
             if (a == BindAction.Inventory) { _ui.Toggle(InventoryWindow.WindowId); return; }         // 새 창 3종은 스킬 칸 번호 판정보다 먼저 처리한다
             if (a == BindAction.Mail) { _ui.Toggle(MailWindow.WindowId); return; }
             if (a == BindAction.Shop) { _ui.Toggle(ShopWindow.WindowId); return; }
+            if (a == BindAction.PotionHp) { UsePotion(true, now); return; }
+            if (a == BindAction.PotionMp) { UsePotion(false, now); return; }
             if ((int)a >= KeyBindings.FirstSkill) { UseSkillSlot((int)a - KeyBindings.FirstSkill, now); return; }
             switch (a)
             {
@@ -964,7 +1076,7 @@ namespace GameViewer.App
             if (!m.Contains(sx, sy)) return;
             float wx = m.ToWorldX(sx), wy = m.ToWorldY(sy);
             if (wx < _data.WorldMinX || wx > _data.WorldMaxX || wy < _data.WorldMinY || wy > _data.WorldMaxY) return;
-            _pilot.SetAuto(false); _seekBoss = false;
+            _pilot.SetAuto(false); _rush.Cancel();
             _session.MoveTo(wx, wy, Now, true);
             _session.World.AddLog(Now, 0, "지도에서 (" + wx.ToString("0") + ", " + wy.ToString("0") + ") 로 이동");
             _view.MapOpen = false;
@@ -1063,7 +1175,7 @@ namespace GameViewer.App
             }
             float k = GateTravel.Depth * 0.5f;
             switch (best.Edge) { case 'W': bx += k; break; case 'E': bx -= k; break; case 'N': by += k; break; default: by -= k; break; }
-            _pilot.SetAuto(false); _seekBoss = false;
+            _pilot.SetAuto(false); _rush.Cancel();
             _session.MoveTo(bx, by, now, true);
             _session.World.AddLog(now, 0, "관문으로 이동: " + ZoneTheme.NameOf(best.TargetZone));
         }
@@ -1235,9 +1347,6 @@ namespace GameViewer.App
             return false;
         }
 
-        private bool _seekBoss;             // 시야에 보스가 없어 보스 출현 위치로 이동 중
-        private float _seekX, _seekY;
-
         /// <summary>시야 안의 살아 있는 보스 중 가장 가까운 것을 고른다. 서버는 시야(AOI) 밖 엔티티를 알려주지 않으므로 없을 수 있다.</summary>
         private Entity FindBoss(long now)
         {
@@ -1255,39 +1364,62 @@ namespace GameViewer.App
             return best;
         }
 
-        /// <summary>B: 보스를 선택한다. 시야에 없으면 데이터(Spawn)의 가장 가까운 보스 출현 위치로 이동하고, 보스가 보이면 자동으로 선택한다.</summary>
+        /// <summary>
+        /// B: 보스에게 돌진한다. 가는 길에 몬스터를 만나도 싸우지 않고(자동 전투는 잠시 꺼진다) 장애물을 돌아 곧장 간다.
+        /// 시야에 보스가 없으면 가장 가까운 보스 출현 위치로 가다가 보스가 보이면 그쪽으로 바꾼다. 다른 키나 마우스 클릭이 들어오면 멈춘다(CancelBossRush).
+        /// </summary>
         private void SelectBoss(long now)
         {
+            if (!_session.CanAct) return;
+            bool wasOn = _rush.Active;
+            _rush.Begin(now, _pilot.Mode == PilotMode.Auto);
+            _pilot.SetAuto(false);
             Entity best = FindBoss(now);
-            if (best != null) { _seekBoss = false; _view.SelectedId = best.Id; return; }
-            float sx, sy;
-            if (!_session.SelfPos(now, out sx, out sy)) return;
-            SpawnRow near = null; float bd = float.MaxValue;
-            foreach (SpawnRow sp in _data.Spawns)
-            {
-                if (!_data.Bosses.ContainsKey(sp.MonsterId)) continue;
-                float d = (sp.X - sx) * (sp.X - sx) + (sp.Y - sy) * (sp.Y - sy);
-                if (d < bd) { bd = d; near = sp; }
-            }
-            if (near == null) { _session.World.AddLog(now, 1, "이 존에는 보스가 없습니다 (Spawn 데이터에 보스 몬스터가 없음)"); return; }
-            _seekBoss = true; _seekX = near.X; _seekY = near.Y;
-            _session.MoveTo(near.X, near.Y, now, true);
-            _session.World.AddLog(now, 0, _data.Bosses[near.MonsterId].Name + " 출현 위치 (" + near.X.ToString("0") + ", " + near.Y.ToString("0") + ") 로 이동합니다 - 거리 " + ((float)Math.Sqrt(bd)).ToString("0"));
+            if (best != null) _view.SelectedId = best.Id;
+            if (!wasOn) _session.World.AddLog(now, 0, best != null ? "보스에게 돌진합니다 (" + (best.Boss != null ? best.Boss.Name : "보스") + ") - 다른 키나 클릭으로 멈춥니다" : "보스 출현 위치로 돌진합니다 - 다른 키나 클릭으로 멈춥니다");
         }
 
-        /// <summary>보스 찾아 이동 중이면 보스가 시야에 들어오는 순간 선택하고, 도착했는데 없으면 멈춘다.</summary>
-        private void UpdateSeekBoss(long now)
+        private void UpdateBossRush(long now)
         {
-            if (!_seekBoss) return;
-            Entity b = FindBoss(now);
-            if (b != null) { _seekBoss = false; _view.SelectedId = b.Id; _session.World.AddLog(now, 0, "보스 선택: " + (b.Boss != null ? b.Boss.Name : "")); return; }
-            float sx, sy;
-            if (!_session.SelfPos(now, out sx, out sy)) return;
-            if ((sx - _seekX) * (sx - _seekX) + (sy - _seekY) * (sy - _seekY) < 9f)
+            RushStep st = _rush.Update(now);
+            if (_rush.BossId != 0 && _rush.Active) _view.SelectedId = _rush.BossId;
+            switch (st)
             {
-                _seekBoss = false;
-                _session.World.AddLog(now, 1, "출현 위치에 도착했지만 보스가 보이지 않습니다 (이미 처치되었거나 재출현 대기 중)");
+                case RushStep.Arrived:
+                    _view.SelectedId = _rush.BossId;
+                    _session.World.AddLog(now, 0, "보스 도착: " + _rush.BossName);
+                    if (_rush.ResumeAuto) _pilot.ChaseTarget(_rush.BossId);          // 자동 전투 중이었으면 그대로 보스와 싸운다
+                    break;
+                case RushStep.NoBoss:
+                    _session.World.AddLog(now, 1, "보스를 찾지 못했습니다 (이 존에 보스가 없거나 아직 재출현 대기 중)");
+                    if (_rush.ResumeAuto) _pilot.SetAuto(true);
+                    break;
+                case RushStep.Danger:
+                    _session.World.AddLog(now, 1, "체력이 위험한데 체력 물약이 없어 돌진을 멈춥니다");
+                    if (_rush.ResumeAuto) _pilot.SetAuto(true);
+                    break;
+                case RushStep.TimedOut:
+                    _session.World.AddLog(now, 1, "보스에게 닿지 못해 돌진을 멈춥니다");
+                    break;
             }
+        }
+
+        /// <summary>돌진을 멈추지 않는 키: 보스 키 자신(누르고 있어 반복되어도), 수식 키(Shift/Ctrl/Alt), 물약 키.</summary>
+        private static bool IsRushKey(Keys k, KeyEventArgs e, KeyBindings kb)
+        {
+            if (k == Keys.ShiftKey || k == Keys.ControlKey || k == Keys.Menu || k == Keys.LShiftKey || k == Keys.RShiftKey || k == Keys.LControlKey || k == Keys.RControlKey || k == Keys.LMenu || k == Keys.RMenu) return true;
+            BindAction act;
+            if (!e.Control && !e.Alt && kb.TryActionFor((int)k, out act)) return act == BindAction.SelectBoss || act == BindAction.PotionHp || act == BindAction.PotionMp;
+            return false;
+        }
+
+        /// <summary>돌진 중에 들어온 입력으로 멈춘다. 멈춘 자리에 선다.</summary>
+        private void CancelBossRush(long now)
+        {
+            if (!_rush.Active) return;
+            _rush.Cancel();
+            _session.StopMoving(now);
+            _session.World.AddLog(now, 0, "보스 돌진을 멈췄습니다");
         }
 
         /// <summary>현재 화면을 PNG 로 저장한다 (실행 폴더의 screenshots).</summary>
@@ -1317,6 +1449,15 @@ namespace GameViewer.App
             if (t == null) return;
             _view.SelectedId = t.Id;
             _pilot.ChaseTarget(t.Id);       // 사거리 밖이면 접근 후 공격 (스킬도 함께 사용)
+        }
+
+        /// <summary>물약 단축키. 쓸 아이템은 PotionBar 가 고르고, 수량/재사용 대기/효과는 서버가 검증한다(결과는 로그에 나온다).</summary>
+        private void UsePotion(bool hp, long now)
+        {
+            uint id = PotionBar.Pick(_session.World, hp, _view.Settings.PotionPolicy, PotionBar.Ratio(_session.World, hp));
+            if (_session.World.ItemCount(id) == 0) { _view.PotionDeniedMs[hp ? 0 : 1] = now; _session.World.AddLog(now, 1, (hp ? "체력" : "마나") + " 물약이 없습니다"); return; }
+            if (_session.World.ItemCooldownLeftMs(id, now) > 0) { _view.PotionDeniedMs[hp ? 0 : 1] = now; return; }
+            _session.UseItem(id);
         }
 
         private void UseSkillSlot(int index, long now)
@@ -1375,10 +1516,54 @@ namespace GameViewer.App
 
         private bool _formHooked;
 
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (_gl != null) { _gl.Dispose(); _gl = null; }
+            base.OnHandleDestroyed(e);
+        }
+
+        /// <summary>3D 존 화면을 켠다. 실패하면 조용히 예전 GDI+ 2D 로 계속한다(창은 건드리지 않은 채).</summary>
+        private bool _glFailed;
+
+        /// <summary>창을 OpenGL 로 직접 출력하게 연다. 로딩/영웅 선택 화면은 GDI+ 로 그리는 2D 화면인데, 창이 GL 출력 상태이면 프레임마다 GL 로 올려 표시하는 비용 때문에
+        /// (내장 그래픽에서) 크게 버벅였다. 그래서 존 안(Playing)에 들어갈 때 연다.</summary>
+        private void TryEnableGl()
+        {
+            if (_gl != null || _glFailed || !Forest.ZoneGl.Enabled || _cfg.Renderer == "skia" || !IsHandleCreated) return;
+            string err;
+            Forest.ZoneGl z;
+            try { z = Forest.ZoneGl.TryCreate(Handle, out err); }
+            catch (Exception ex) { z = null; err = ex.Message; }
+            if (z == null) { _glFailed = true; Console.Error.WriteLine("3D 존 화면을 쓸 수 없어 2D 로 진행합니다: " + err); return; }
+            _gl = z;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, false); DoubleBuffered = false;      // GL 이 직접 그리므로 WinForms 의 이중 버퍼 복사가 덮어쓰지 않게
+            string pitch = Environment.GetEnvironmentVariable("GAMEVIEWER_PITCH"), fov = Environment.GetEnvironmentVariable("GAMEVIEWER_FOV");
+            float pv, fv;
+            if (pitch != null && float.TryParse(pitch, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pv) && pv >= 25f && pv <= 85f) _zcam.ElevationRad = pv * (float)Math.PI / 180f;
+            if (fov != null && float.TryParse(fov, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fv) && fv >= 15f && fv <= 70f) _zcam.FovYRad = fv * (float)Math.PI / 180f;
+            Console.Error.WriteLine("존 화면: OpenGL 직접 출력 (" + z.Info + ")");
+        }
+
+        /// <summary>GDI+ 로 그린 프레임을 GL 창에 올린다(3D 이면 지면을 원근으로 먼저 그린다). GL 을 쓰지 않으면 false.</summary>
+        private static readonly bool GlUiAllowed = Environment.GetEnvironmentVariable("GAMEVIEWER_NOGLUI") == null;
+        /// <summary>새 UI 창(가방/상점/우편/환경설정/도크/툴팁)을 OpenGL 캔버스로 그리는가. GL 을 못 쓰거나 GL UI 가 실패하면 false(GDI 로 그린다).</summary>
+        private bool UiViaGl { get { return _gl != null && GlUiAllowed && !_gl.UiFailed && _phase == Phase.Playing; } }
+
+        private bool PresentGl(bool world)
+        {
+            if (_gl == null) return false;
+            Color c = world ? _renderer.LastClear : Color.Black;
+            try { return _gl.Present(_view.Width, _view.Height, world ? _zcam : null, world ? _renderer.GroundTex : null, _frame, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)_ui.Draw : null); }
+            catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine("GL 표시 오류: " + ex); } return true; }
+        }
+
         /// <summary>창이 비활성(다른 창으로 전환)이 되면 배경음악을 멈추고, 돌아오면 이어서 튼다.</summary>
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            if (_gl != null) { _gl.Dispose(); _gl = null; }           // 창 핸들이 다시 만들어졌다(전체 화면 전환 등): 새 창에 GL 을 다시 연결한다
+            _glFailed = false;
+            if (_phase == Phase.Playing) TryEnableGl();               // 로딩/영웅 선택 중이면 존에 들어갈 때(BeginGame) 연다
             Form f = FindForm();
             if (f != null && !_formHooked)
             {
@@ -1396,6 +1581,7 @@ namespace GameViewer.App
                 _bgm.Dispose();
                 if (_session != null) { _session.Leave(); _session.Dispose(); }
                 if (_frame != null) _frame.Dispose();
+                if (_gl != null) { _gl.Dispose(); _gl = null; }
                 _uic.Dispose();
 #if SKIA
                 if (_skia != null) _skia.Dispose();

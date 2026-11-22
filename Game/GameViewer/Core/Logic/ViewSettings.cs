@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using GameViewer.Core.Data;
+using Core.Util;
 
 namespace GameViewer.Core.Logic
 {
@@ -26,6 +27,12 @@ namespace GameViewer.Core.Logic
         public bool BgmOn = true;               // 배경음악
         public int BgmVolumePercent = 60;       // 배경음악 크기 0..100 (효과음 크기와 따로)
         public int FeedbackPercent = 100;       // 타격감 세기(히트스톱/피격 번쩍임/흔들림) 0..150
+        public bool AutoPotionHp = true;        // 체력이 기준 아래로 내려가면 체력 물약을 자동으로 쓴다
+        public int AutoPotionHpPercent = 50;    // 자동 체력 물약 기준 (최대 체력의 %, 10..90)
+        public bool AutoPickup = true;          // 가까이 있는 지면 아이템을 자동으로 줍는다
+        public bool AutoPotionMp = true;        // MP 가 기준 아래로 내려가면 마나 물약을 자동으로 쓴다
+        public int AutoPotionMpPercent = 30;    // 자동 마나 물약 기준 (최대 MP 의 %, 10..90)
+        public PotionPolicy PotionPolicy = PotionPolicy.NormalFirst;   // 일반/고급 물약 중 무엇을 먼저 쓸지 (단축키와 자동 사용 공통)
         public string LastServer = "";          // 마지막으로 고른 서버 이름
         public KeyBindings Keys = new KeyBindings();
 
@@ -46,9 +53,19 @@ namespace GameViewer.Core.Logic
             if (BgmVolumePercent > 100) BgmVolumePercent = 100;
             if (FeedbackPercent < 0) FeedbackPercent = 0;
             if (FeedbackPercent > 150) FeedbackPercent = 150;
+            AutoPotionHpPercent = Math.Max(10, Math.Min(90, AutoPotionHpPercent));
+            AutoPotionMpPercent = Math.Max(10, Math.Min(90, AutoPotionMpPercent));
+            if ((int)PotionPolicy < 0 || (int)PotionPolicy > 2) PotionPolicy = PotionPolicy.NormalFirst;
             if (LastServer == null) LastServer = "";
             if ((int)Quality < 0 || (int)Quality > 2) Quality = GfxQuality.High;
         }
+
+        public static string PolicyName(PotionPolicy p)
+        {
+            switch (p) { case PotionPolicy.GrandFirst: return "고급 물약 먼저"; case PotionPolicy.GrandWhenCritical: return "위급할 때만 고급"; default: return "일반 물약 먼저"; }
+        }
+
+        public void CyclePolicy() { PotionPolicy = (PotionPolicy)(((int)PotionPolicy + 1) % 3); }
 
         public static string QualityName(GfxQuality q)
         {
@@ -84,6 +101,12 @@ namespace GameViewer.Core.Logic
             sb.Append("  \"BgmOn\": " + B(BgmOn) + ",\r\n");
             sb.Append("  \"BgmVolumePercent\": " + BgmVolumePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"FeedbackPercent\": " + FeedbackPercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"AutoPotionHp\": " + B(AutoPotionHp) + ",\r\n");
+            sb.Append("  \"AutoPotionHpPercent\": " + AutoPotionHpPercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"AutoPotionMp\": " + B(AutoPotionMp) + ",\r\n");
+            sb.Append("  \"AutoPotionMpPercent\": " + AutoPotionMpPercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"AutoPickup\": " + B(AutoPickup) + ",\r\n");
+            sb.Append("  \"PotionPolicy\": " + ((int)PotionPolicy).ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"LastServer\": \"" + LastServer.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\",\r\n");
             sb.Append("  \"Keys\": " + Keys.ToJson() + "\r\n");
             sb.Append("}\r\n");
@@ -109,6 +132,12 @@ namespace GameViewer.Core.Logic
                 BgmOn = MiniJson.Bool(o, "BgmOn", BgmOn);
                 BgmVolumePercent = (int)MiniJson.Num(o, "BgmVolumePercent", BgmVolumePercent);
                 FeedbackPercent = (int)MiniJson.Num(o, "FeedbackPercent", FeedbackPercent);
+                AutoPotionHp = MiniJson.Bool(o, "AutoPotionHp", AutoPotionHp);
+                AutoPotionHpPercent = (int)MiniJson.Num(o, "AutoPotionHpPercent", AutoPotionHpPercent);
+                AutoPotionMp = MiniJson.Bool(o, "AutoPotionMp", AutoPotionMp);
+                AutoPotionMpPercent = (int)MiniJson.Num(o, "AutoPotionMpPercent", AutoPotionMpPercent);
+                AutoPickup = MiniJson.Bool(o, "AutoPickup", AutoPickup);
+                PotionPolicy = (PotionPolicy)(int)MiniJson.Num(o, "PotionPolicy", (int)PotionPolicy);
                 LastServer = MiniJson.Str(o, "LastServer", LastServer);
                 object ko;
                 if (o.TryGetValue("Keys", out ko)) Keys.FromObject(MiniJson.AsObject(ko));

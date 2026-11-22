@@ -25,6 +25,7 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     private readonly int _flushIntervalMs;
     private readonly int _batchSize;
     private readonly int _maxAttempts;
+    private readonly Func<Exception, bool>? _isOutage;
     private readonly int _shutdownTimeoutMs;
     private readonly int _pollMs;
     private readonly WriteBehindQueue<TKey, TValue> _queue = new WriteBehindQueue<TKey, TValue>();
@@ -47,9 +48,11 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     /// <param name="shutdownTimeoutMs">Dispose 가 남은 것을 비우려고 기다리는 최대 시간.</param>
     /// <param name="retryBackoffMs">실패 뒤 첫 대기 시간. 실패가 이어지면 두 배씩 늘어난다.</param>
     /// <param name="maxBackoffMs">대기 시간 상한.</param>
+    /// <param name="isOutage">이 오류는 저장소 장애(예: 서킷 열림)라서 시도 횟수에 세지 않고 버리지도 않는다는 판정. 묶음이 이런 오류로 실패하면 건별로 나누지 않고 통째로 되돌린다. null 이면 모든 실패를 센다.</param>
     public WriteBehindWorker(string name, Action<IReadOnlyList<KeyValuePair<TKey, TValue>>, CancellationToken> saveBatch, Action<TKey, TValue, CancellationToken> saveOne,
-        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000)
+        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null)
     {
+        _isOutage = isOutage;
         _name = name;
         _saveBatch = saveBatch ?? throw new ArgumentNullException(nameof(saveBatch));
         _saveOne = saveOne ?? throw new ArgumentNullException(nameof(saveOne));
@@ -188,19 +191,19 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
             }
 
             long t0 = TimeUtil.MonotonicNowMillis();
-            bool allOk = Save(batch);
+            bool storeOk = Save(batch);
             long ms = TimeUtil.MonotonicNowMillis() - t0;
             Interlocked.Exchange(ref _lastFlushMs, ms);
             if (ms > Interlocked.Read(ref _maxFlushMs))
                 Interlocked.Exchange(ref _maxFlushMs, ms);
-            if (allOk)
+            if (storeOk)
                 _backoff.Reset();
             else
                 _backoff.OnFail(TimeUtil.MonotonicNowMillis());
         }
     }
 
-    /// <summary>한 묶음을 저장한다. 묶음이 실패하면 한 건씩 나눠 시도한다. 모두 성공하면 true.</summary>
+    /// <summary>한 묶음을 저장한다. 묶음이 실패하면 한 건씩 나눠 시도한다. 저장소가 살아 있으면(묶음 성공 또는 건별로 하나라도 성공) true.</summary>
     private bool Save(List<KeyValuePair<TKey, TValue>> batch)
     {
         try
@@ -213,23 +216,30 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         {
             Interlocked.Increment(ref _failedBatches);
             LogManager.Warning("[{0}] batch save failed ({1} items): {2}", _name, batch.Count, e.Message);
+            if (_isOutage != null && _isOutage(e))
+            {
+                Complete(batch, 0, batch.Count, e);       // 저장소 장애: 건별로 나눠 두드리지 않고 통째로 되돌린다
+                return false;
+            }
         }
 
-        bool allOk = true;
+        // 건별 저장에서 하나라도 성공했으면 저장소는 살아 있다: 실패한 건(포이즌 필릿 등)은 자체 재시도/폐기로 다루고
+        // 워커 전체 백오프는 걸지 않는다. 전부 실패했을 때만 저장소 문제로 보고 백오프한다.
+        int ok = 0;
         for (int i = 0; i < batch.Count; ++i)
         {
             try
             {
                 _saveOne(batch[i].Key, batch[i].Value, _cts.Token);
                 Complete(batch, i, 1, null);
+                ++ok;
             }
             catch (Exception e)
             {
-                allOk = false;
                 Complete(batch, i, 1, e);
             }
         }
-        return allOk;
+        return ok > 0;
     }
 
     /// <summary>저장이 끝난 항목을 저장 중 목록에서 뺀다. 성공이면 끝. 실패면 시도 횟수를 올리고, 한도를 넘으면 버리고 아니면 큐로 되돌린다
@@ -246,6 +256,12 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
                 {
                     Interlocked.Increment(ref _saved);
                     _attempts.Remove(key);
+                    continue;
+                }
+
+                if (_isOutage != null && _isOutage(error))
+                {
+                    _queue.Requeue(key, batch[i].Value, TimeUtil.MonotonicNowMillis());       // 시도 횟수에 세지 않는다: 저장소가 돌아오면 저장한다
                     continue;
                 }
 

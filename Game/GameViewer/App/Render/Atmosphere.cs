@@ -49,18 +49,9 @@ namespace GameViewer.App.Render
         {
             if (ZoneTheme.Current == MapKind.Desert) { DrawDesertAir(g, v, now); return; }
             if (ZoneTheme.Current != MapKind.Forest) { DrawBiomeAir(g, v, now, ZoneTheme.Current); return; }
-            DrawForestGrade(g, v, now);
-            DrawBeams(g, v, now);
+            DrawBeams(g, v, now);               // 색조도 이 층에 함께 구워져 한 번에 깔린다
             DrawLeaves(g, v, now);
             DrawFireflies(g, v, now);
-        }
-
-        /// <summary>숲의 색조: 위쪽 햇빛은 따뜻하게, 아래쪽은 차갑게 눌러 분위기를 만든다.</summary>
-        private void DrawForestGrade(IGfx g, ViewState v, long now)
-        {
-            float W = v.Width, H = v.Height;
-            using (LinearGradientBrush t = GfxBrush.Linear(new RectangleF(0, 0, W, H + 1), Color.FromArgb(22, 255, 238, 160), Color.FromArgb(16, 20, 60, 90), LinearGradientMode.Vertical))
-                g.FillRectangle(t, 0, 0, W, H);
         }
 
         /// <summary>반딧불/꽃가루: 천천히 떠다니며 깜박이는 노란 빛 점.</summary>
@@ -133,7 +124,7 @@ namespace GameViewer.App.Render
 
         private void DrawBeams(IGfx g, ViewState v, long now)
         {
-            int lw = Math.Max(1, v.Width / 2), lh = Math.Max(1, v.Height / 2);
+            int lw = Math.Max(1, (v.Width + 1) / 2), lh = Math.Max(1, (v.Height + 1) / 2);
             if (_beamLayer == null || _beamW != lw || _beamH != lh)
             {
                 if (_beamLayer != null) _beamLayer.Dispose();
@@ -146,13 +137,21 @@ namespace GameViewer.App.Render
                 {
                     lg.Clear(Color.Transparent);
                     lg.ScaleTransform(0.5f, 0.5f);
+                    PaintGrade(lg, v.Width, v.Height);
                     PaintBeams(lg, v.Width, v.Height, now);
                 }
             }
+            // 정확히 2배 최근접 확대: 쌍선형 확대가 프레임당 15ms 였다. 빛줄기/색조는 아주 옅고 부드러워 2x2 계단은 보이지 않는다.
             InterpolationMode im = g.InterpolationMode;
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.DrawImage(_beamLayer, 0, 0, v.Width, v.Height);
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(_beamLayer, 0, 0, lw * 2, lh * 2);
             g.InterpolationMode = im;
+        }
+
+        private void PaintGrade(IGfx g, float W, float H)
+        {
+            using (LinearGradientBrush t = GfxBrush.Linear(new RectangleF(0, 0, W, H + 1), Color.FromArgb(22, 255, 238, 160), Color.FromArgb(16, 20, 60, 90), LinearGradientMode.Vertical))
+                g.FillRectangle(t, 0, 0, W, H);
         }
 
         private void PaintBeams(IGfx g, float W, float H, long now)

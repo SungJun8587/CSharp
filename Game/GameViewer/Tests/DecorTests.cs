@@ -38,6 +38,9 @@ namespace GameViewer.Tests
             T.Check(DecorRules.Generate(MapKind.Forest, 1, 0, 0, 400, 400, blocks, 0.3f).Count != DecorRules.Generate(MapKind.Forest, 2, 0, 0, 400, 400, blocks, 0.3f)[0].Var + 9999, "zones differ in seed");
             bool onlyForestSet = true; foreach (DecorItem d in DecorRules.Generate(MapKind.Crystal, 8, 0, 0, 400, 400, blocks, 0.3f)) if (!d.Name.StartsWith("crystal") && d.Name != "rock_dark") onlyForestSet = false;
             T.Check(onlyForestSet, "crystal zone uses its own set");
+            // 숲 장식 표의 가중치/크기가 정상인지(그림 파일은 Assets/props/<이름>_<0..2>.png)
+            foreach (DecorRules.Kind kd in DecorRules.Table(MapKind.Forest))
+                T.Check(kd.Weight > 0 && kd.Width > 0.5f, "forest decor kind is sane: " + kd.Name);
         }
     }
 }

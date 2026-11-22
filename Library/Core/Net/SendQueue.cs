@@ -48,12 +48,18 @@ internal sealed class SendQueue
             return EnqueueResult.Rejected;
 
         int size = buffer.WriteSize;
-        long queued = Interlocked.Add(ref _pendingBytes, size);
-
-        if (_maxBytes > 0 && queued > _maxBytes)
+        // 상한 검사와 예약을 한 번의 CAS 로 한다. Add 후 롤백하면 한도 근처에서 동시에 들어온 송신이 서로의
+        // 일시적 증가분 때문에 정상인데도 Overflow 로 판정될 수 있다(그러면 세션이 닫힌다).
+        long cur = Interlocked.Read(ref _pendingBytes);
+        while (true)
         {
-            Interlocked.Add(ref _pendingBytes, -size);
-            return EnqueueResult.Overflow;
+            if (_maxBytes > 0 && cur + size > _maxBytes)
+                return EnqueueResult.Overflow;
+
+            long seen = Interlocked.CompareExchange(ref _pendingBytes, cur + size, cur);
+            if (seen == cur)
+                break;
+            cur = seen;
         }
 
         lock (_lock)

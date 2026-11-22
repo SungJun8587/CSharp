@@ -219,10 +219,14 @@ public sealed class MySqlDb : IDisposable
     /// <param name="isolation">Unspecified 면 서버 기본값(보통 REPEATABLE READ). 여러 행을 지우고 다시 넣는 저장은 ReadCommitted 를 주면 갭 락이 줄어 동시 트랜잭션끼리 교착이 덜 난다(바이너리 로그가 STATEMENT 형식이면 쓸 수 없다).</param>
     public Task InTransactionAsync(string op, Func<MySqlConnection, MySqlTransaction, CancellationToken, Task> work, CancellationToken ct, IsolationLevel isolation = IsolationLevel.Unspecified)
     {
+        // 커밋 요청을 보낸 뒤의 실패는 서버가 이미 커밋했는지 알 수 없다. 그때 work 를 다시 실행하면 같은 변경이 두 번 적용될 수 있으므로
+        // 재시도하지 않고 예외를 그대로 올린다(호출자가 결과를 확인해야 한다).
+        bool commitSent = false;
         return _retry.ExecuteAsync<bool>(t => Guarded(async () =>
         {
             long t0 = Stopwatch.GetTimestamp();
             bool failed = true;
+            commitSent = false;
             try
             {
                 await using MySqlConnection conn = await _ds.OpenConnectionAsync(t).ConfigureAwait(false);
@@ -230,6 +234,7 @@ public sealed class MySqlDb : IDisposable
                     ? await conn.BeginTransactionAsync(t).ConfigureAwait(false)
                     : await conn.BeginTransactionAsync(isolation, t).ConfigureAwait(false);
                 await work(conn, tx, t).ConfigureAwait(false);
+                commitSent = true;
                 await tx.CommitAsync(t).ConfigureAwait(false);
                 failed = false;
                 return true;
@@ -238,19 +243,7 @@ public sealed class MySqlDb : IDisposable
             {
                 Metrics.Record(op, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, failed);
             }
-        }, ct), ex => ShouldRetry(ex, ct), ct);
-    }
-
-    private static void Bind(MySqlCommand cmd, IReadOnlyList<object?[]> rows, int from, int count, int columnCount)
-    {
-        for (int r = 0; r < count; ++r)
-        {
-            object?[] row = rows[from + r];
-            if (row.Length != columnCount)
-                throw new ArgumentException("row " + (from + r) + " has " + row.Length + " values, expected " + columnCount);
-            for (int c = 0; c < columnCount; ++c)
-                cmd.Parameters.AddWithValue(SqlBuilder.ParamName(r, c), row[c] ?? DBNull.Value);
-        }
+        }, ct), ex => !commitSent && ShouldRetry(ex, ct), ct);
     }
 
     /// <summary>
@@ -293,11 +286,9 @@ public sealed class MySqlDb : IDisposable
     {
         if (row.Length != columns.Count)
             throw new ArgumentException("row has " + row.Length + " values, expected " + columns.Count, nameof(row));
-        await using MySqlCommand cmd = new MySqlCommand(SqlBuilder.InsertRows(table, columns, 1), conn, tx);
-        Bind(cmd, new[] { row }, 0, 1, columns.Count);
         try
         {
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await ExecuteBatchAsync(conn, tx, new SqlBatch().AddInsertRows(table, columns, new[] { row }), ct).ConfigureAwait(false);
             return true;
         }
         catch (MySqlException e) when (e.Number == DbErrors.DuplicateEntry)

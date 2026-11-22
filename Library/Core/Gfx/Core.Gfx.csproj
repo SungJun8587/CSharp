@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Core.Gfx</RootNamespace>
+    <AssemblyName>Core.Gfx</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- 렌더링 기반: 얇은 OpenGL 바인딩(Gl), WGL 컨텍스트(GlContext), 작은 수학(V3, Mat4, FNoise). Windows 에서만 GL 호출이 동작하지만 어느 OS 에서나 컴파일된다. -->
+</Project>

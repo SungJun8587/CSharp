@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using Core.Gfx;
 
 namespace GameViewer.App.Forest
 {

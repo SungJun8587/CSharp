@@ -13,33 +13,24 @@ namespace Game.ZoneCommon;
 /// </summary>
 public sealed class MainArgs
 {
-    private readonly Dictionary<string, string> _values = new Dictionary<string, string>(StringComparer.Ordinal);
-    private readonly HashSet<string> _used = new HashSet<string>(StringComparer.Ordinal);
+    // 명령행 해석과 "조회하지 않은 옵션" 추적은 Core.Util.CommandLine이 한다. 이 클래스는 범위 검사와 로그가 붙은 읽기만 더한다.
+    private readonly CommandLine _cl;
 
     public MainArgs(string[] args)
     {
-        for (int i = 0; i < args.Length; ++i)
-        {
-            string a = args[i];
-            if (!a.StartsWith("--", StringComparison.Ordinal) || a.Length <= 2)
-                continue;
-
-            string body = a.Substring(2);
-            int eq = body.IndexOf('=');
-            if (eq >= 0)
-                _values[body.Substring(0, eq)] = body.Substring(eq + 1);
-            else if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                _values[body] = args[++i];
-            else
-                _values[body] = "1";
-        }
+        _cl = new CommandLine(args);
     }
 
-    /// <summary>읽기 함수가 한 번이라도 조회한 키를 기록한다(오타 난 옵션을 찾아내기 위해).</summary>
+    /// <summary>옵션이 주어졌는지 확인하고 값을 읽는다. 값 없이 주어진 옵션(플래그)은 "1"이다. 조회한 키는 CommandLine이 기록한다(오타 난 옵션을 찾아내기 위해).</summary>
     private bool TryGet(string key, out string value)
     {
-        _used.Add(key);
-        return _values.TryGetValue(key, out value!);
+        if (!_cl.Has(key))
+        {
+            value = string.Empty;
+            return false;
+        }
+        value = _cl.GetString(key) ?? "1";
+        return true;
     }
 
     /// <summary>
@@ -49,15 +40,10 @@ public sealed class MainArgs
     /// <returns>알 수 없는 옵션 수</returns>
     public int WarnUnknown()
     {
-        int n = 0;
-        foreach (string key in _values.Keys)
-        {
-            if (_used.Contains(key))
-                continue;
-            ++n;
+        IReadOnlyList<string> unknown = _cl.Unknown();
+        foreach (string key in unknown)
             LogManager.Warning("[Args] unknown option ignored. --{0}", key);
-        }
-        return n;
+        return unknown.Count;
     }
 
     public string GetString(string key, string defaultValue) => TryGet(key, out string v) ? v : defaultValue;

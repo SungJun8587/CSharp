@@ -2,51 +2,139 @@
   "Spawn": [
     {
       "ZoneId": 1,
-      "MonsterId": 3,
-      "Count": 8,
+      "MonsterId": 1,
+      "Count": 6,
       "X": 650.0,
       "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 1,
-      "MonsterId": 3,
-      "Count": 8,
+      "MonsterId": 25,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 1,
-      "MonsterId": 1,
-      "Count": 8,
+      "MonsterId": 26,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 1,
-      "MonsterId": 1,
-      "Count": 8,
+      "MonsterId": 2,
+      "Count": 6,
       "X": 480.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 1,
-      "MonsterId": 2,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
+      "MonsterId": 3,
+      "Count": 6,
+      "X": 300.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 1,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 25,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 26,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 1,
       "MonsterId": 2,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
+      "Count": 6,
+      "X": 880.0,
+      "Y": 680.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 3,
+      "Count": 6,
+      "X": 450.0,
+      "Y": 160.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 1,
+      "Count": 4,
+      "X": 118.0,
+      "Y": 188.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 25,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 26,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 2,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 550.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 3,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 931.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 1,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 1,
+      "MonsterId": 25,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 69.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 1,
@@ -58,51 +146,147 @@
     },
     {
       "ZoneId": 2,
-      "MonsterId": 2,
-      "Count": 8,
+      "MonsterId": 14,
+      "Count": 6,
+      "X": 650.0,
+      "Y": 180.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 27,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 2,
-      "MonsterId": 2,
-      "Count": 8,
+      "MonsterId": 28,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 2,
-      "MonsterId": 4,
-      "Count": 8,
+      "MonsterId": 29,
+      "Count": 6,
       "X": 480.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 2,
-      "MonsterId": 4,
-      "Count": 8,
+      "MonsterId": 5,
+      "Count": 6,
       "X": 820.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 2,
-      "MonsterId": 5,
-      "Count": 8,
+      "MonsterId": 14,
+      "Count": 6,
       "X": 300.0,
       "Y": 300.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 2,
-      "MonsterId": 5,
-      "Count": 8,
-      "X": 650.0,
-      "Y": 180.0,
+      "MonsterId": 27,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 28,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 29,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 5,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 14,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 27,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 28,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 29,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 5,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 14,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 27,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 931.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 2,
+      "MonsterId": 28,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 931.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 2,
@@ -114,51 +298,147 @@
     },
     {
       "ZoneId": 3,
-      "MonsterId": 5,
-      "Count": 8,
-      "X": 230.0,
-      "Y": 640.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 3,
-      "MonsterId": 5,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 3,
-      "MonsterId": 14,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 3,
-      "MonsterId": 14,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 3,
-      "MonsterId": 6,
-      "Count": 8,
+      "MonsterId": 4,
+      "Count": 6,
       "X": 650.0,
       "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 3,
-      "MonsterId": 6,
-      "Count": 8,
+      "MonsterId": 30,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 31,
+      "Count": 6,
+      "X": 230.0,
+      "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 32,
+      "Count": 6,
+      "X": 480.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 33,
+      "Count": 6,
+      "X": 820.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 4,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 30,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 31,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 32,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 33,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 4,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 30,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 31,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 32,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 33,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 4,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 30,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 931.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 3,
+      "MonsterId": 31,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 931.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 3,
@@ -170,40 +450,8 @@
     },
     {
       "ZoneId": 4,
-      "MonsterId": 8,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 4,
-      "MonsterId": 8,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 4,
-      "MonsterId": 10,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 4,
-      "MonsterId": 10,
-      "Count": 8,
-      "X": 650.0,
-      "Y": 180.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 4,
-      "MonsterId": 7,
-      "Count": 8,
+      "MonsterId": 6,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
@@ -211,10 +459,138 @@
     {
       "ZoneId": 4,
       "MonsterId": 7,
-      "Count": 8,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 34,
+      "Count": 6,
+      "X": 300.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 35,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 36,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 6,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 7,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 34,
+      "Count": 6,
+      "X": 520.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 35,
+      "Count": 6,
+      "X": 720.0,
+      "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 36,
+      "Count": 6,
+      "X": 880.0,
+      "Y": 680.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 6,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 7,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 34,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 35,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 36,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 6,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 7,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 931.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 4,
+      "MonsterId": 34,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 931.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 4,
@@ -226,51 +602,131 @@
     },
     {
       "ZoneId": 5,
-      "MonsterId": 7,
-      "Count": 8,
+      "MonsterId": 8,
+      "Count": 6,
+      "X": 650.0,
+      "Y": 180.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 10,
+      "Count": 6,
+      "X": 620.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 15,
+      "Count": 6,
+      "X": 230.0,
+      "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 9,
+      "Count": 6,
       "X": 820.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 5,
-      "MonsterId": 7,
-      "Count": 8,
+      "MonsterId": 11,
+      "Count": 6,
       "X": 300.0,
       "Y": 360.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 5,
-      "MonsterId": 11,
-      "Count": 8,
-      "X": 650.0,
-      "Y": 180.0,
+      "MonsterId": 8,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 5,
-      "MonsterId": 11,
-      "Count": 8,
-      "X": 620.0,
-      "Y": 430.0,
+      "MonsterId": 10,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 15,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 5,
       "MonsterId": 9,
-      "Count": 8,
-      "X": 230.0,
+      "Count": 6,
+      "X": 720.0,
       "Y": 640.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 5,
-      "MonsterId": 9,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
+      "MonsterId": 11,
+      "Count": 6,
+      "X": 450.0,
+      "Y": 160.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 8,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 10,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 15,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 9,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 11,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 931.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 5,
+      "MonsterId": 8,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 931.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 5,
@@ -282,51 +738,131 @@
     },
     {
       "ZoneId": 6,
-      "MonsterId": 9,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 6,
-      "MonsterId": 9,
-      "Count": 8,
+      "MonsterId": 11,
+      "Count": 6,
       "X": 650.0,
       "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 6,
-      "MonsterId": 15,
-      "Count": 8,
+      "MonsterId": 37,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 6,
-      "MonsterId": 15,
-      "Count": 8,
+      "MonsterId": 38,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 6,
-      "MonsterId": 12,
-      "Count": 8,
-      "X": 480.0,
+      "MonsterId": 13,
+      "Count": 6,
+      "X": 820.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 6,
       "MonsterId": 12,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
+      "Count": 6,
+      "X": 300.0,
+      "Y": 300.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 11,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 37,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 38,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 13,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 12,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 11,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 37,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 38,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 13,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 12,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 6,
+      "MonsterId": 11,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 6,
@@ -338,16 +874,16 @@
     },
     {
       "ZoneId": 7,
-      "MonsterId": 13,
-      "Count": 8,
+      "MonsterId": 39,
+      "Count": 6,
       "X": 650.0,
       "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 7,
-      "MonsterId": 13,
-      "Count": 8,
+      "MonsterId": 16,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
@@ -355,34 +891,130 @@
     {
       "ZoneId": 7,
       "MonsterId": 17,
-      "Count": 8,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 40,
+      "Count": 6,
+      "X": 480.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 41,
+      "Count": 6,
+      "X": 820.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 39,
+      "Count": 6,
+      "X": 300.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 16,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 7,
       "MonsterId": 17,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 7,
-      "MonsterId": 16,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
+      "MonsterId": 40,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 7,
-      "MonsterId": 16,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
+      "MonsterId": 41,
+      "Count": 6,
+      "X": 720.0,
+      "Y": 640.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 39,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 16,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 17,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 40,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 41,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 39,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 16,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 7,
+      "MonsterId": 17,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 7,
@@ -394,16 +1026,24 @@
     },
     {
       "ZoneId": 8,
-      "MonsterId": 16,
-      "Count": 8,
+      "MonsterId": 42,
+      "Count": 6,
+      "X": 650.0,
+      "Y": 180.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 43,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 8,
-      "MonsterId": 16,
-      "Count": 8,
+      "MonsterId": 19,
+      "Count": 6,
       "X": 230.0,
       "Y": 640.0,
       "Radius": 35.0
@@ -411,34 +1051,122 @@
     {
       "ZoneId": 8,
       "MonsterId": 24,
-      "Count": 8,
+      "Count": 6,
       "X": 480.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 8,
-      "MonsterId": 24,
-      "Count": 8,
+      "MonsterId": 18,
+      "Count": 6,
       "X": 820.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 8,
-      "MonsterId": 19,
-      "Count": 8,
+      "MonsterId": 42,
+      "Count": 6,
       "X": 300.0,
       "Y": 300.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 8,
-      "MonsterId": 19,
-      "Count": 8,
-      "X": 650.0,
-      "Y": 180.0,
+      "MonsterId": 43,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 19,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 24,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 18,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 42,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 43,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 19,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 24,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 129.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 18,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 42,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 43,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 8,
+      "MonsterId": 19,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 8,
@@ -450,51 +1178,147 @@
     },
     {
       "ZoneId": 9,
-      "MonsterId": 19,
-      "Count": 8,
-      "X": 230.0,
-      "Y": 640.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 9,
-      "MonsterId": 19,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 9,
-      "MonsterId": 18,
-      "Count": 8,
-      "X": 820.0,
-      "Y": 780.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 9,
-      "MonsterId": 18,
-      "Count": 8,
-      "X": 300.0,
-      "Y": 300.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 9,
-      "MonsterId": 20,
-      "Count": 8,
+      "MonsterId": 44,
+      "Count": 6,
       "X": 650.0,
       "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 9,
-      "MonsterId": 20,
-      "Count": 8,
+      "MonsterId": 45,
+      "Count": 6,
       "X": 620.0,
       "Y": 430.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 20,
+      "Count": 6,
+      "X": 230.0,
+      "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 46,
+      "Count": 6,
+      "X": 480.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 23,
+      "Count": 6,
+      "X": 820.0,
+      "Y": 780.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 44,
+      "Count": 6,
+      "X": 300.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 45,
+      "Count": 6,
+      "X": 800.0,
+      "Y": 480.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 20,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 46,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 23,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 44,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 45,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 20,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 46,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 23,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 44,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 45,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 465.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 9,
+      "MonsterId": 20,
+      "Count": 4,
+      "X": 931.0,
+      "Y": 535.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 9,
@@ -506,24 +1330,40 @@
     },
     {
       "ZoneId": 10,
-      "MonsterId": 23,
-      "Count": 8,
-      "X": 480.0,
-      "Y": 780.0,
+      "MonsterId": 21,
+      "Count": 6,
+      "X": 650.0,
+      "Y": 180.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 10,
-      "MonsterId": 23,
-      "Count": 8,
+      "MonsterId": 47,
+      "Count": 6,
+      "X": 620.0,
+      "Y": 430.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 48,
+      "Count": 6,
+      "X": 230.0,
+      "Y": 640.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 22,
+      "Count": 6,
       "X": 820.0,
       "Y": 780.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 10,
-      "MonsterId": 21,
-      "Count": 8,
+      "MonsterId": 49,
+      "Count": 6,
       "X": 300.0,
       "Y": 300.0,
       "Radius": 35.0
@@ -531,26 +1371,90 @@
     {
       "ZoneId": 10,
       "MonsterId": 21,
-      "Count": 8,
-      "X": 650.0,
-      "Y": 180.0,
-      "Radius": 35.0
-    },
-    {
-      "ZoneId": 10,
-      "MonsterId": 22,
-      "Count": 8,
-      "X": 620.0,
+      "Count": 6,
+      "X": 180.0,
       "Y": 430.0,
       "Radius": 35.0
     },
     {
       "ZoneId": 10,
-      "MonsterId": 22,
-      "Count": 8,
-      "X": 230.0,
-      "Y": 640.0,
+      "MonsterId": 47,
+      "Count": 6,
+      "X": 400.0,
+      "Y": 520.0,
       "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 48,
+      "Count": 6,
+      "X": 850.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 22,
+      "Count": 6,
+      "X": 180.0,
+      "Y": 880.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 49,
+      "Count": 6,
+      "X": 520.0,
+      "Y": 300.0,
+      "Radius": 35.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 21,
+      "Count": 4,
+      "X": 114.0,
+      "Y": 164.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 47,
+      "Count": 4,
+      "X": 164.0,
+      "Y": 114.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 48,
+      "Count": 4,
+      "X": 465.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 22,
+      "Count": 4,
+      "X": 535.0,
+      "Y": 69.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 49,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 535.0,
+      "Radius": 20.0
+    },
+    {
+      "ZoneId": 10,
+      "MonsterId": 21,
+      "Count": 4,
+      "X": 69.0,
+      "Y": 465.0,
+      "Radius": 20.0
     },
     {
       "ZoneId": 10,

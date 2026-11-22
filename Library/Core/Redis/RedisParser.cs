@@ -105,6 +105,8 @@ public sealed class RedisParser
     /// 성공했을 때만 value로 내보내므로, 배열 파싱 도중 데이터가 끊겨도 일부만 채워진 값이 새어나가지 않는다.
     /// 실패해도(NeedMoreData 포함) 버퍼 상태는 보존되어 다음 Feed() 이후 이어서 재시도할 수 있다.
     /// </summary>
+    private const int DirectParseLimit = 16 * 1024;     // 이만큼 쌓였으면 값을 만들어 보기 전에 먼저 스캔한다
+
     public RedisParseResult TryParse(out RedisValue? value)
     {
         value = null;
@@ -122,20 +124,24 @@ public sealed class RedisParser
 
         if (!_scanning)
         {
-            // 대부분의 응답은 한 번에 완성되므로 곧바로 파싱한다(스캔을 거치지 않는다).
-            int offset = 0;
-            RedisParseResult result = ParseValue(span, ref offset, out RedisValue parsed, 0);
-            if (result == RedisParseResult.Success)
+            // 대부분의 응답은 작고 한 번에 완성되므로 곧바로 파싱한다(스캔을 거치지 않는다).
+            // 이미 큰 데이터가 쌓여 있다면 모자랄 가능성이 커서, 문자열/값 객체를 만들었다 버리는 첫 시도를 건너뛰고 바로 스캔한다.
+            if (pending < DirectParseLimit)
             {
-                Consume(offset);
-                value = parsed;
-                return RedisParseResult.Success;
+                int offset = 0;
+                RedisParseResult result = ParseValue(span, ref offset, out RedisValue parsed, 0);
+                if (result == RedisParseResult.Success)
+                {
+                    Consume(offset);
+                    value = parsed;
+                    return RedisParseResult.Success;
+                }
+
+                if (result != RedisParseResult.NeedMoreData)
+                    return result;
             }
 
-            if (result != RedisParseResult.NeedMoreData)
-                return result;
-
-            // 처음으로 모자라다고 판명됐다: 이후 조각은 이미 훑은 부분을 다시 읽지 않도록 증분 스캔으로 이어 간다.
+            // 모자라다고 판명됐거나 큰 데이터다: 이후 조각은 이미 훑은 부분을 다시 읽지 않도록 증분 스캔으로 이어 간다.
             _scanning = true;
             _scanOffset = 0;
             _scanDepth = 0;

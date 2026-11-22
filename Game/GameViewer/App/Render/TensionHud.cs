@@ -26,7 +26,10 @@ namespace GameViewer.App.Render
             if (v.Settings.ShowScreenFx)
             {
                 if (w.Self != null && !w.Self.Dead) DrawLowHp(g, w.Self, v, now);
+                DrawRescue(g, w, v, now);
                 DrawHitFlash(g, w, v, now);
+                DrawImpactFlash(g, w, v, now);
+                DrawBossSlash(g, w, v, now);
             }
             DrawThreats(g, s, v, now);
             DrawStreak(g, w, v, now);
@@ -61,6 +64,28 @@ namespace GameViewer.App.Render
                 if (fa > 3) g.FillRectangle(_res.Brush(fa, 200, 10, 10), 0, 0, v.Width, v.Height);
                 _res.OutlinedText(g, "체력 위험!", _res.Big, Color.FromArgb(Resources.Clamp(150 + (int)(100 * pulse)), 255, 90, 80), v.Width / 2f, v.Height * 0.74f, _center);
             }
+        }
+
+        // ------------------------------------------------------------------ 위기 탈출
+
+        /// <summary>물약 등으로 저체력 구역을 벗어난 직후: 붉은 가장자리가 서서히 걷히고 초록빛이 화면 가장자리에서 번졌다 사라진다.</summary>
+        private void DrawRescue(IGfx g, WorldModel w, ViewState v, long now)
+        {
+            float k = PotionFx.RescueFade(now - w.RescueMs);
+            if (k <= 0f) return;
+            int e = (int)(Math.Min(v.Width, v.Height) * (0.12f + 0.08f * w.RescueLevel));
+            int ra = (int)((20f + 95f * w.RescueLevel) * k * k), ga = (int)(110f * k * (1f - 0.35f * k));
+            Color red = Color.FromArgb(Resources.Clamp(ra), 190, 8, 12), grn = Color.FromArgb(Resources.Clamp(ga), 170, 255, 200), clear = Color.FromArgb(0, 190, 8, 12), clearG = Color.FromArgb(0, 170, 255, 200);
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                Color edge = pass == 0 ? red : grn, none = pass == 0 ? clear : clearG;
+                int ee = pass == 0 ? e : (int)(e * (1.3f - 0.5f * k));
+                using (LinearGradientBrush t = GfxBrush.Linear(new Rectangle(0, 0, v.Width, ee + 1), edge, none, LinearGradientMode.Vertical)) g.FillRectangle(t, 0, 0, v.Width, ee);
+                using (LinearGradientBrush b = GfxBrush.Linear(new Rectangle(0, v.Height - ee - 1, v.Width, ee + 1), none, edge, LinearGradientMode.Vertical)) g.FillRectangle(b, 0, v.Height - ee, v.Width, ee);
+                using (LinearGradientBrush l = GfxBrush.Linear(new Rectangle(0, 0, ee + 1, v.Height), edge, none, LinearGradientMode.Horizontal)) g.FillRectangle(l, 0, 0, ee, v.Height);
+                using (LinearGradientBrush r = GfxBrush.Linear(new Rectangle(v.Width - ee - 1, 0, ee + 1, v.Height), none, edge, LinearGradientMode.Horizontal)) g.FillRectangle(r, v.Width - ee, 0, ee, v.Height);
+            }
+            if (k > 0.5f) g.FillRectangle(_res.Brush((int)(26 * (k - 0.5f) * 2f), 220, 255, 230), 0, 0, v.Width, v.Height);   // 숨을 돌리는 순간의 옅은 하얀 번쩍
         }
 
         // ------------------------------------------------------------------ 피격 번쩍임
@@ -103,6 +128,49 @@ namespace GameViewer.App.Render
             if (w.SelfHitRatio >= 0.12f && fb > 0f) g.FillRectangle(_res.Brush((int)(26f * k * fb), 230, 20, 20), 0, 0, v.Width, v.Height);     // 큰 타격: 화면 전체가 살짝 붉게
         }
 
+        // ------------------------------------------------------------------ 보스 착탄 / 할퀸 자국
+
+        /// <summary>보스 범위 스킬이 터진 순간 화면이 따뜻하게 번쩍인다(범위 안이면 더 진하고 가장자리까지 번진다).</summary>
+        private void DrawImpactFlash(IGfx g, WorldModel w, ViewState v, long now)
+        {
+            long age = now - w.ImpactMs;
+            const int Life = 260;
+            if (age < 0 || age >= Life) return;
+            float k = 1f - age / (float)Life, fb = v.Settings.FeedbackScale;
+            int a = (int)(150f * w.ImpactPower * k * k * fb);
+            if (a < 3) return;
+            g.FillRectangle(_res.Brush(a, 255, 238, 204), 0, 0, v.Width, v.Height);
+            if (w.ImpactPower > 0.9f)
+            {
+                int e = (int)(Math.Min(v.Width, v.Height) * 0.2f), ea = (int)(120f * k * fb);
+                Color edge = Color.FromArgb(ea, 255, 120, 40), clear = Color.FromArgb(0, 255, 120, 40);
+                using (LinearGradientBrush l = GfxBrush.Linear(new Rectangle(0, 0, e + 1, v.Height), edge, clear, LinearGradientMode.Horizontal)) g.FillRectangle(l, 0, 0, e, v.Height);
+                using (LinearGradientBrush r = GfxBrush.Linear(new Rectangle(v.Width - e - 1, 0, e + 1, v.Height), clear, edge, LinearGradientMode.Horizontal)) g.FillRectangle(r, v.Width - e, 0, e, v.Height);
+            }
+        }
+
+        /// <summary>보스에게 맞은 순간 화면에 사선으로 할퀸 빛 자국 셋이 그어졌다 사라진다. 맞은 방향이 알려지면 그 방향에 수직으로 긋는다.</summary>
+        private void DrawBossSlash(IGfx g, WorldModel w, ViewState v, long now)
+        {
+            long age = now - w.BossHitMs;
+            const int Life = 420;
+            if (age < 0 || age >= Life || w.Self == null) return;
+            float fb = v.Settings.FeedbackScale;
+            if (fb <= 0f) return;
+            float grow = Math.Min(1f, age / 110f), fade = age < 160 ? 1f : 1f - (age - 160) / (float)(Life - 160);
+            float ang = (w.Self.HitDirX != 0f || w.Self.HitDirY != 0f) ? (float)Math.Atan2(w.Self.HitDirY, w.Self.HitDirX) + 1.5708f : -0.6f;
+            float ux = (float)Math.Cos(ang), uy = (float)Math.Sin(ang), nx = -uy, ny = ux;
+            float cx = v.Width / 2f, cy = v.Height / 2f, len = Math.Min(v.Width, v.Height) * (0.55f + 0.5f * Math.Min(1f, w.BossHitRatio * 4f));
+            for (int i = -1; i <= 1; ++i)
+            {
+                float ox = nx * i * 46f, oy = ny * i * 46f, half = len * (i == 0 ? 1f : 0.78f);
+                float x0 = cx + ox - ux * half, y0 = cy + oy - uy * half, x1 = x0 + ux * half * 2f * grow, y1 = y0 + uy * half * 2f * grow;
+                int a = (int)(200f * fade * fb);
+                g.DrawLine(_res.Pen(a / 2, 230, 24, 24, 12f * fade + 3f), x0, y0, x1, y1);
+                g.DrawLine(_res.Pen(a, 255, 236, 220, 3.5f * fade + 1f), x0, y0, x1, y1);
+            }
+        }
+
         // ------------------------------------------------------------------ 화면 밖 위협
 
         /// <summary>화면 밖에서 나를 향해 달려오는 적의 방향을 가장자리 화살표로 알린다. 가까울수록 크고 진하다.</summary>
@@ -119,7 +187,8 @@ namespace GameViewer.App.Render
             {
                 Entity e = _threats[i];
                 float x, y; e.PosAt(now, out x, out y);
-                float dx = v.ToScreenX(x) - cx, dy = v.ToScreenY(y) - cy;
+                float tsx, tsy; v.ToScreen(x, y, out tsx, out tsy);
+                float dx = tsx - cx, dy = tsy - cy;
                 float k = Math.Min((cx - 40f) / Math.Max(1f, Math.Abs(dx)), (cy - 60f) / Math.Max(1f, Math.Abs(dy)));
                 float ix = cx + dx * k, iy = cy + dy * k;
                 float ang = (float)Math.Atan2(dy, dx);

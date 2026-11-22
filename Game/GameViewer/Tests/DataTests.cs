@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using GameViewer.Core;
 using GameViewer.Core.Data;
+using Core.Util;
 
 namespace GameViewer.Tests
 {
@@ -49,7 +50,7 @@ namespace GameViewer.Tests
             foreach (string b in bad)
             {
                 bool threw = false;
-                try { MiniJson.Parse(b); } catch (JsonException) { threw = true; }
+                try { MiniJson.Parse(b); } catch (MiniJsonException) { threw = true; }
                 T.Check(threw, "rejects: " + b);
             }
         }

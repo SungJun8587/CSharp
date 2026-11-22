@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using GameViewer.Core.Model3D;
+using Core.Gfx;
 
 namespace GameViewer.Tests
 {

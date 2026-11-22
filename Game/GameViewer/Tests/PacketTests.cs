@@ -38,6 +38,158 @@ namespace GameViewer.Tests
             }
         }
 
+        /// <summary>서버 생성 파일(GameCommon/Generated)을 찾는다. 소스 트리 밖에서 돌리면 null.</summary>
+        private static string FindServerGenerated(string file)
+        {
+            for (DirectoryInfo d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            {
+                string c = Path.Combine(d.FullName, "GameCommon", "Generated", file);
+                if (File.Exists(c)) return c;
+                c = Path.Combine(d.FullName, "Game", "GameCommon", "Generated", file);
+                if (File.Exists(c)) return c;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 서버와 클라이언트가 각자 생성한 패킷 정의가 어긋나지 않았는지 본다: 패킷 종류 번호(enum 값)와 와이어 크기.
+        /// 같은 Excel에서 나왔더라도 한쪽만 다시 생성하면 클라이언트가 조용히 잘못 읽으므로 여기서 잡는다.
+        /// </summary>
+        public static void MatchesServerGenerated()
+        {
+            string packets = FindServerGenerated("Packets.gen.cs");
+            string types = FindServerGenerated("ProtocolTypes.gen.cs");
+            if (packets == null || types == null) { Console.WriteLine("  (skip: server generated files not found)"); return; }
+
+            // 1) 패킷 종류 enum: 서버 텍스트의 이름=값이 클라이언트 enum과 같아야 한다(클라이언트에 있는 이름만 비교).
+            System.Text.RegularExpressions.Regex enumRe = new System.Text.RegularExpressions.Regex(@"public enum (\w+) : ushort\s*\{(.*?)\}", System.Text.RegularExpressions.RegexOptions.Singleline);
+            System.Text.RegularExpressions.Regex memRe = new System.Text.RegularExpressions.Regex(@"^\s*(\w+)\s*=\s*(\d+)\s*,", System.Text.RegularExpressions.RegexOptions.Multiline);
+            Dictionary<string, int> serverType = new Dictionary<string, int>();   // "GatewayPacketType.GwLoginReq" -> 1
+            foreach (System.Text.RegularExpressions.Match e in enumRe.Matches(File.ReadAllText(types)))
+                foreach (System.Text.RegularExpressions.Match m in memRe.Matches(e.Groups[2].Value))
+                    serverType[e.Groups[1].Value + "." + m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
+
+            Assembly asm = typeof(Frame).Assembly;
+            foreach (Type et in new[] { typeof(GatewayPacketType), typeof(ZonePacketType) })
+                foreach (object v in Enum.GetValues(et))
+                {
+                    string key = et.Name + "." + v;
+                    if (!serverType.TryGetValue(key, out int sv)) { T.Check(false, "server enum has " + key); continue; }
+                    T.Eq(sv, (int)(ushort)v, "packet type id " + key);
+                }
+
+            // 2) 와이어 크기: 서버 구조체의 Size와 클라이언트 클래스/Build 상수의 Size.
+            System.Text.RegularExpressions.Regex pkRe = new System.Text.RegularExpressions.Regex(@"public struct (\w+) : IPacket\s*\{\s*public const int Size = (\d+);");
+            int compared = 0;
+            foreach (System.Text.RegularExpressions.Match m in pkRe.Matches(File.ReadAllText(packets)))
+            {
+                string name = m.Groups[1].Value;
+                int expect = int.Parse(m.Groups[2].Value);
+                int actual = -1;
+                Type t = asm.GetType("GameViewer.Core.Protocol." + name);
+                FieldInfo f = t != null ? t.GetField("Size") : typeof(Build).GetField(name + "Size");
+                if (f != null) actual = (int)f.GetRawConstantValue();
+                if (actual < 0) continue;       // 서버 전용 패킷
+                T.Eq(expect, actual, "wire size " + name);
+                ++compared;
+            }
+            T.Check(compared > 0, "compared at least one packet with the server definition");
+        }
+
+        private static string FieldSig(int offset, string type, string name)
+            => offset + ":" + type + ":" + (name.Length > 0 ? char.ToLowerInvariant(name[0]) + name.Substring(1) : name);
+
+        /// <summary>
+        /// 서버 생성 파일과 클라이언트 생성 파일의 필드 배치(오프셋, 형식, 이름 순서)를 비교한다.
+        /// 서버 Write()가 쓰는 위치와 클라이언트 Parse()/Build가 읽고 쓰는 위치가 같아야 한다. 이름의 첫 글자 대소문자는 무시한다.
+        /// </summary>
+        public static void FieldLayoutMatchesServer()
+        {
+            string packets = FindServerGenerated("Packets.gen.cs");
+            if (packets == null) { Console.WriteLine("  (skip: server generated files not found)"); return; }
+            string clientPath = FindClientGenerated();
+            if (clientPath == null) { Console.WriteLine("  (skip: client generated file not found)"); return; }
+
+            // 서버: 구조체별 Write() 본문에서 (오프셋, 형식, 필드)를 읽는다.
+            Dictionary<string, List<string>> server = new Dictionary<string, List<string>>();
+            System.Text.RegularExpressions.Regex structRe = new System.Text.RegularExpressions.Regex(@"public struct (\w+) : IPacket.*?public readonly int Write\(Span<byte> p\)\s*\{(.*?)return Size;", System.Text.RegularExpressions.RegexOptions.Singleline);
+            System.Text.RegularExpressions.Regex prim = new System.Text.RegularExpressions.Regex(@"Write(UInt64|UInt32|Int32|UInt16|Single)LittleEndian\(s\.Slice\((\d+)\), (\w+)\)");
+            System.Text.RegularExpressions.Regex u8 = new System.Text.RegularExpressions.Regex(@"s\[(\d+)\] = (\w+);");
+            System.Text.RegularExpressions.Regex str = new System.Text.RegularExpressions.Regex(@"WriteString\(s\.Slice\((\d+), ([\w.]+)\), (\w+)\)");
+            Dictionary<string, string> primName = new Dictionary<string, string> { { "UInt64", "U64" }, { "UInt32", "U32" }, { "Int32", "I32" }, { "UInt16", "U16" }, { "Single", "F32" } };
+            foreach (System.Text.RegularExpressions.Match m in structRe.Matches(File.ReadAllText(packets)))
+            {
+                List<string> f = new List<string>();
+                foreach (string line in m.Groups[2].Value.Split('\n'))
+                {
+                    System.Text.RegularExpressions.Match a = prim.Match(line);
+                    if (a.Success) { f.Add(FieldSig(int.Parse(a.Groups[2].Value), primName[a.Groups[1].Value], a.Groups[3].Value)); continue; }
+                    a = u8.Match(line);
+                    if (a.Success) { f.Add(FieldSig(int.Parse(a.Groups[1].Value), "U8", a.Groups[2].Value)); continue; }
+                    a = str.Match(line);
+                    if (a.Success) f.Add(FieldSig(int.Parse(a.Groups[1].Value), "Str(" + a.Groups[2].Value + ")", a.Groups[3].Value));
+                }
+                server[m.Groups[1].Value] = f;
+            }
+
+            string client = File.ReadAllText(clientPath);
+            Dictionary<string, int> width = new Dictionary<string, int> { { "U64", 8 }, { "U32", 4 }, { "I32", 4 }, { "F32", 4 }, { "U16", 2 }, { "U8", 1 } };
+            int compared = 0;
+
+            // 클라이언트가 받는 패킷: Parse()의 읽기 순서. 오프셋은 헤더 뒤부터 형식 너비를 더해 간다.
+            System.Text.RegularExpressions.Regex clsRe = new System.Text.RegularExpressions.Regex(@"public sealed class (\w+)\s*\{(.*?)public static \w+ Parse\(byte\[\] d\)(.*?)return p;", System.Text.RegularExpressions.RegexOptions.Singleline);
+            System.Text.RegularExpressions.Regex rd = new System.Text.RegularExpressions.Regex(@"p\.(\w+) = (?:\(\w+\))?r\.(U64|U32|I32|F32|U8|U16|Str)\(([\w.]*)\)");
+            foreach (System.Text.RegularExpressions.Match m in clsRe.Matches(client))
+            {
+                if (!server.TryGetValue(m.Groups[1].Value, out List<string> want)) continue;
+                int off = ProtocolConst.HeaderSize;
+                List<string> got = new List<string>();
+                foreach (System.Text.RegularExpressions.Match r in rd.Matches(m.Groups[3].Value))
+                {
+                    string type = r.Groups[2].Value;
+                    if (type == "Str") { got.Add(FieldSig(off, "Str(" + r.Groups[3].Value + ")", r.Groups[1].Value)); off += ProtocolConst.ChatTextBytes; continue; }
+                    got.Add(FieldSig(off, type, r.Groups[1].Value));
+                    off += width[type];
+                }
+                T.Eq(string.Join(" ", want), string.Join(" ", got), "field layout " + m.Groups[1].Value);
+                ++compared;
+            }
+
+            // 클라이언트가 보내는 패킷: Build.X(...)의 쓰기 순서.
+            System.Text.RegularExpressions.Regex bRe = new System.Text.RegularExpressions.Regex(@"public static byte\[\] (\w+)\(.*?\)\s*\{(.*?)return w\.Finish", System.Text.RegularExpressions.RegexOptions.Singleline);
+            System.Text.RegularExpressions.Regex wr = new System.Text.RegularExpressions.Regex(@"w\.(U64|U32|I32|F32|U8|U16|Str)\((?:\(\w+\))?(\w+)");
+            foreach (System.Text.RegularExpressions.Match m in bRe.Matches(client))
+            {
+                if (!server.TryGetValue(m.Groups[1].Value, out List<string> want)) continue;
+                int off = ProtocolConst.HeaderSize;
+                List<string> got = new List<string>();
+                foreach (System.Text.RegularExpressions.Match r in wr.Matches(m.Groups[2].Value))
+                {
+                    string type = r.Groups[1].Value;
+                    if (type == "Str") continue;        // 문자열 쓰기는 길이 상수가 호출식에 없어 형식 검사에서 제외한다(크기는 위에서 비교한다)
+                    got.Add(FieldSig(off, type, r.Groups[2].Value));
+                    off += width[type];
+                }
+                List<string> wantNoStr = want.FindAll(x => !x.Contains(":Str("));
+                T.Eq(string.Join(" ", wantNoStr), string.Join(" ", got), "field layout " + m.Groups[1].Value);
+                ++compared;
+            }
+            T.Check(compared > 0, "compared field layouts with the server definition");
+            Console.WriteLine("  compared " + compared + " packet layouts");
+        }
+
+        private static string FindClientGenerated()
+        {
+            for (DirectoryInfo d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            {
+                string c = Path.Combine(d.FullName, "Core", "Protocol", "Generated", "Packets.gen.cs");
+                if (File.Exists(c)) return c;
+                c = Path.Combine(d.FullName, "GameViewer", "Core", "Protocol", "Generated", "Packets.gen.cs");
+                if (File.Exists(c)) return c;
+            }
+            return null;
+        }
+
         public static void Framer()
         {
             PacketFramer fr = new PacketFramer(4096);

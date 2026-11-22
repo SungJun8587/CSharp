@@ -9,6 +9,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Data;
 using Core.Net;
 using Game.GatewayServer;
 using Game.Generated;
@@ -419,6 +420,8 @@ public static class Program
     {
         public readonly Game.Persistence.InMemoryPlayerStore Inner = new Game.Persistence.InMemoryPlayerStore();
         public volatile bool FailAll;
+        public volatile bool CircuitOpen;     // 서킷 브레이커가 열려 접속하지 않고 거절하는 상태
+        public int OpenRejects;
         public int FailNext;                 // 앞으로 이 횟수만큼의 저장 호출을 실패시킨다
         public ulong PoisonId;
         public int SaveCalls;
@@ -426,12 +429,14 @@ public static class Program
         public Task SaveAsync(PlayerState s, CancellationToken ct)
         {
             Interlocked.Increment(ref SaveCalls);
+            if (CircuitOpen) { Interlocked.Increment(ref OpenRejects); return Task.FromException(new Core.Util.CircuitOpenException()); }
             if (FailAll || s.CharId == PoisonId || Interlocked.Decrement(ref FailNext) >= 0) return Task.FromException(new InvalidOperationException("db error"));
             return Inner.SaveAsync(s, ct);
         }
         public Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct)
         {
             Interlocked.Increment(ref SaveCalls);
+            if (CircuitOpen) { Interlocked.Increment(ref OpenRejects); return Task.FromException(new Core.Util.CircuitOpenException()); }
             if (FailAll || states.Any(x => x.CharId == PoisonId) || Interlocked.Decrement(ref FailNext) >= 0) return Task.FromException(new InvalidOperationException("db error"));
             return Inner.SaveBatchAsync(states, ct);
         }
@@ -551,6 +556,111 @@ public static class Program
             c.Tx(new GwLeaveZoneReq());
             Check(WaitFor(() => { PlayerState? p = store.Peek(Id); return p != null && p.Wallet.Count == 1 && p.Wallet[0].Value == gold; }), "gold is saved on leave");
             Check(WaitFor(() => { PlayerState? p = store.Peek(Id); return p != null && p.Level == 4 && p.Exp == slimeExp - 1; }), "level and exp are saved on leave");
+        }
+    }
+
+    // 소모품(물약): 정의 없는/없는 아이템/재사용 대기/효과 없음은 거부되고 수량을 건드리지 않는다. 성공하면 수량이 줄고 체력/MP가 회복되며, 상급 물약은 방어 버프를 건다. 수량은 저장된다.
+    static void TestPotions()
+    {
+        Span<byte> pb = stackalloc byte[ZcItemUseResNotify.Size];
+        new ZcItemUseResNotify { Result = (byte)ItemUseResult.Cooldown, ItemId = 1003, Remaining = 4, CooldownGroup = 1, CooldownMs = 750 }.Write(pb);
+        Check(ZcItemUseResNotify.TryRead(pb, out ZcItemUseResNotify pn) && pn.Result == (byte)ItemUseResult.Cooldown && pn.ItemId == 1003 && pn.Remaining == 4 && pn.CooldownGroup == 1 && pn.CooldownMs == 750, "ZcItemUseResNotify round trip");
+        Span<byte> ib = stackalloc byte[ZcInventoryNotify.Size];
+        new ZcInventoryNotify { Count = 2, ItemIds = new uint[] { 1001, 1002 }, Counts = new uint[] { 3, 9 } }.Write(ib);
+        Check(ZcInventoryNotify.TryRead(ib, out ZcInventoryNotify inv) && inv.Count == 2 && inv.ItemIds[1] == 1002 && inv.Counts[0] == 3, "ZcInventoryNotify round trip");
+
+        string data = FindData();
+        ConsumableData cdBad = new ConsumableData();
+        cdBad.Add(new ConsumableTemplate { ItemId = 5, Name = "none" });
+        Check(!cdBad.Validate(null, out _), "a consumable without any effect is invalid");
+        ConsumableData cdGrp = new ConsumableData();
+        cdGrp.Add(new ConsumableTemplate { ItemId = 1, HpHeal = 1, CooldownMs = 1000, CooldownGroup = 1 });
+        cdGrp.Add(new ConsumableTemplate { ItemId = 2, HpHeal = 1, CooldownMs = 2000, CooldownGroup = 1 });
+        Check(!cdGrp.Validate(null, out _), "one cooldown group cannot have two different cooldowns");
+        Check(!new ConsumableData().Add(new ConsumableTemplate { ItemId = 0, HpHeal = 1 }), "item id 0 is refused");
+        ConsumableData cdHot = new ConsumableData();
+        cdHot.Add(new ConsumableTemplate { ItemId = 3, Name = "hot only", HotStatusId = 9 });
+        Check(cdHot.Validate(null, out _), "a consumable with only a heal-over-time status is valid");
+        Inventory bag = new Inventory();
+        bag.TryAdd(7, 2, out _);
+        Check(!bag.TryRemove(7, 3, out _) && bag.GetCount(7) == 2 && bag.TryRemove(7, 2, out uint left) && left == 0 && bag.SlotCount == 0, "removing frees the slot only at zero and refuses to go below zero");
+
+        Game.Persistence.InMemoryPlayerStore store = new Game.Persistence.InMemoryPlayerStore();
+        const ulong Id = 880401;
+        PlayerState seed = PS(Id, 50);
+        seed.Items.Clear();
+        seed.Items.Add(new KeyValuePair<uint, uint>(1001, 3)); seed.Items.Add(new KeyValuePair<uint, uint>(1002, 1)); seed.Items.Add(new KeyValuePair<uint, uint>(1003, 1)); seed.Items.Add(new KeyValuePair<uint, uint>(1004, 2));
+        seed.Hp = 4500; seed.Mp = 50;       // 체력은 가득, MP는 많이 쓴 상태로 입장한다
+        store.SaveAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
+
+        using (GatewayServerMain gw = new GatewayServerMain())
+        using (ZoneServerMain z1 = new ZoneServerMain())
+        {
+            Check(gw.Start(new GatewayOptions { ClientBindIp = "127.0.0.1", ClientPort = 0, ZoneBindIp = "127.0.0.1", ZonePort = 0, PlayerStore = store, SaveFlushIntervalMs = 50 }), "potions: gateway start");
+            Check(z1.Start(new ZoneServerOptions { ZoneId = 1, Capacity = 50, TickIntervalMs = 50, GatewayIp = "127.0.0.1", GatewayPort = (ushort)gw.ZoneEndPoint!.Port, GameDataDir = data }), "potions: zone start");
+            for (int i = 0; i < 200 && !z1.IsRegistered; ++i) Thread.Sleep(25);
+            using ClientService svc = new ClientService(gw.ClientEndPoint!, () => new Client(), new NetServiceOptions { MaxSessionCount = 4 });
+            Client c = Connect(svc);
+            Check(Login(c, Id), "potions: login");
+            GwEnterZoneRes? r = Enter(c, 1, 1);
+            Check(r != null && r.Value.Success == 1, "potions: enter");
+
+            byte[]? invRaw = c.Take(ItemPacketType.Inventory);
+            Check(invRaw != null && ZcInventoryNotify.TryRead(invRaw, out ZcInventoryNotify invn) && invn.Count == 4, "the bag is sent on enter");
+
+            ZcItemUseResNotify Use(uint itemId)
+            {
+                c.Tx(new ZcItemUseReq { ItemId = itemId });
+                byte[]? raw = c.Take(ItemPacketType.UseRes);
+                Check(raw != null && ZcItemUseResNotify.TryRead(raw, out _), "a use request is always answered");
+                ZcItemUseResNotify.TryRead(raw!, out ZcItemUseResNotify res);
+                return res;
+            }
+            int Hp() => OnZone(z1, zz => zz.FindEntityBase(Id)!.Hp);
+            int Mp() => OnZone(z1, zz => ((ZonePlayer)zz.FindEntityBase(Id)!).Mp);
+            int Def() => OnZone(z1, zz => zz.FindEntityBase(Id)!.Defense);
+            uint Count(uint id) => OnZone(z1, zz => ((ZonePlayer)zz.FindEntityBase(Id)!).Inventory.GetCount(id));
+
+            Check(Use(1001).Result == (byte)ItemUseResult.NoEffect && Count(1001) == 3, "a potion at full hp is refused and not spent");
+            Check(Use(1004).Result == (byte)ItemUseResult.NotUsable && Count(1004) == 2, "an item without a consumable definition is refused");
+            Check(Use(9999).Result == (byte)ItemUseResult.NotUsable, "an unknown item id is refused");
+
+            // MP 물약은 체력 물약과 다른 대기 그룹이다.
+            int mp0 = Mp();
+            Check(mp0 < 250, "the player entered with spent mp");
+            ZcItemUseResNotify mpRes = Use(1002);
+            Check(mpRes.Result == (byte)ItemUseResult.Ok && mpRes.CooldownGroup == 2 && Mp() >= Math.Min(300, mp0 + 200) && Count(1002) == 0, "a mana potion restores mp");
+
+            int max = OnZone(z1, zz => zz.FindEntityBase(Id)!.CombatStats.MaxHp);
+            OnZone(z1, zz => { zz.DealDamage(zz.FindEntityBase(Id)!, null, 2500); return 0; });
+            int before = Hp();
+            Check(before < max - 1000, "the player is hurt");
+            ZcItemUseResNotify ok = Use(1001);
+            Check(ok.Result == (byte)ItemUseResult.Ok && ok.Remaining == 2 && ok.CooldownMs == 1000 && ok.CooldownGroup == 1, "a hp potion is used: count drops and the cooldown is reported");
+            Check(Hp() >= before + 300 && Count(1001) == 2, "hp is restored by the potion's amount");
+
+            ZcItemUseResNotify cd = Use(1001);
+            Check(cd.Result == (byte)ItemUseResult.Cooldown && cd.CooldownMs > 0 && cd.CooldownMs <= 1000 && Count(1001) == 2, "using it again during the cooldown is refused and not spent");
+            Check(Use(1003).Result == (byte)ItemUseResult.Cooldown && Count(1003) == 1, "hp potions share one cooldown");
+
+            int def0 = Def();
+            Thread.Sleep(1100);
+            int before2 = Hp();
+            ZcItemUseResNotify adv = Use(1003);
+            Check(adv.Result == (byte)ItemUseResult.Ok && adv.Remaining == 0, "the advanced potion is used after the cooldown");
+            Check(Hp() >= Math.Min(max, before2 + 1200) && Def() > def0, "it restores hp and raises defense");
+            Check(Count(1003) == 0 && OnZone(z1, zz => ((ZonePlayer)zz.FindEntityBase(Id)!).Inventory.SlotCount) == 2, "a used-up item frees its slot");
+            Check(Use(1003).Result == (byte)ItemUseResult.NotOwned, "an item that ran out cannot be used");
+
+            c.Tx(new GwLeaveZoneReq());
+            Check(WaitFor(() =>
+            {
+                PlayerState? p = store.Peek(Id);
+                if (p == null) return false;
+                Dictionary<uint, uint> d = new Dictionary<uint, uint>();
+                foreach (var kv in p.Items) d[kv.Key] = kv.Value;
+                return d.Count == 2 && d[1001] == 2 && d[1004] == 2;
+            }), "the remaining items are saved on leave");
         }
     }
 
@@ -726,6 +836,239 @@ public static class Program
     }
 
     // Gateway + 저장소: 떠날 때 상태가 저장되고, 새 Gateway(메모리 상태 없음)가 저장소에서 읽어 복원하며, 읽기 실패는 입장을 거부한다.
+    // 저장소 장애(서킷 열림) 동안에는 저장을 버리지 않고 대기열에 둔다. 돌아오면 저장한다. 건별로 나눠 두드리지도 않는다.
+    static void TestWriteBehindOutage()
+    {
+        FlakyStore fs = new FlakyStore { CircuitOpen = true };
+        using (Game.Persistence.WriteBehindPlayerStore wb = new Game.Persistence.WriteBehindPlayerStore(fs, flushIntervalMs: 50, batchSize: 10, maxAttempts: 2, retryBackoffMs: 20))
+        {
+            wb.Enqueue(PS(1, 11)); wb.Enqueue(PS(2, 22)); wb.Enqueue(PS(3, 33));
+            Check(WaitFor(() => fs.OpenRejects >= 6), "outage: the worker keeps trying while the circuit is open");
+            Check(wb.Dropped == 0 && wb.Pending == 3, "outage: nothing dropped even after more failures than maxAttempts");
+            Check(fs.SaveCalls == fs.OpenRejects && fs.Inner.Count == 0, "outage: rejected calls reached nothing");
+            Check(wb.LoadAsync(2, CancellationToken.None).GetAwaiter().GetResult()?.Hp == 22, "outage: load still sees the pending state");
+            fs.CircuitOpen = false;
+            Check(WaitFor(() => fs.Inner.Peek(1)?.Hp == 11 && fs.Inner.Peek(2)?.Hp == 22 && fs.Inner.Peek(3)?.Hp == 33), "outage: queued states are saved once the db is back");
+            Check(wb.Dropped == 0, "outage: still nothing dropped after recovery");
+        }
+
+        Core.Util.CircuitBreaker br = new Core.Util.CircuitBreaker(2, 10_000);
+        Check(DbErrors.IsOutageCode(DbErrors.ServerGone) && DbErrors.IsOutageCode(DbErrors.CantConnectHost) && DbErrors.IsOutageCode(DbErrors.TooManyConnections), "connection errors count toward the circuit");
+        Check(DbErrors.IsOutageCode(1042) && DbErrors.IsTransientCode(1042), "unable-to-connect (1042) is an outage");
+        Check(!DbErrors.IsOutageCode(DbErrors.LockDeadlock) && !DbErrors.IsOutageCode(DbErrors.LockWaitTimeout) && !DbErrors.IsOutageCode(1062), "deadlock / lock wait / duplicate key do not count toward the circuit");
+        Check(br.TryAllow(), "circuit starts closed");
+    }
+
+    static void TestSqlBatchAndFingerprint()
+    {
+        string[] cols = { "char_id", "slot", "item_id" };
+        List<object?[]> rows = new List<object?[]> { new object?[] { 1UL, 0, 10 }, new object?[] { 1UL, 1, null } };
+        SqlBatch b = new SqlBatch()
+            .AddReplaceRows("player_items", "char_id", new List<object> { 1UL, 2UL }, cols, rows)
+            .AddUpsertRows("players", new[] { "char_id", "hp" }, new[] { "char_id" }, new List<object?[]> { new object?[] { 1UL, 5 } });
+        List<SqlBatch.Command> cmds = b.BuildCommands();
+        Check(cmds.Count == 1 && cmds[0].StatementCount == 3, "SqlBatch packs delete + insert + upsert into one command");
+        string sql = cmds[0].Sql;
+        Check(sql.Contains("DELETE FROM `player_items` WHERE `char_id` IN (@s0_k0,@s0_k1);\nINSERT INTO `player_items`") && sql.Contains("(@s1_r0c0,@s1_r0c1,@s1_r0c2),(@s1_r1c0,@s1_r1c1,@s1_r1c2)") && sql.Contains("INSERT INTO `players` (`char_id`, `hp`) VALUES (@s2_r0c0,@s2_r0c1) ON DUPLICATE KEY UPDATE `hp` = VALUES(`hp`)"), "SqlBatch statement text and unique parameter prefixes");
+        Check(cmds[0].ParameterCount == 2 + 6 + 2 && cmds[0].Statements.SelectMany(st => st.Names).Distinct().Count() == cmds[0].ParameterCount, "SqlBatch parameters are all uniquely named");
+        Check(cmds[0].Statements.Any(st => { int i = Array.IndexOf(st.Names, "@s1_r1c2"); return i >= 0 && st.Values[i] == null; }), "SqlBatch keeps null values");
+
+        Check(new SqlBatch().AddReplaceRows("t", "k", new List<object>(), cols, new List<object?[]>()).IsEmpty, "SqlBatch replace with no keys and no rows adds nothing");
+        Check(new SqlBatch().AddReplaceRows("t", "k", new List<object> { 1UL }, cols, new List<object?[]>()).StatementCount == 1, "SqlBatch replace with no rows only deletes");
+        bool bad = false;
+        try { new SqlBatch().AddInsertRows("t", cols, new List<object?[]> { new object?[] { 1 } }); } catch (ArgumentException) { bad = true; }
+        Check(bad, "SqlBatch rejects a row with the wrong width");
+
+        // 문장이 많으면 명령을 나눈다(파라미터 한도 안에서), 순서는 유지된다.
+        SqlBatch big = new SqlBatch();
+        List<object?[]> many = new List<object?[]>();
+        for (int i = 0; i < 4000; ++i) many.Add(new object?[] { (ulong)i, i, i, i });
+        string[] c4 = { "a", "b", "c", "d" };
+        for (int i = 0; i < 6; ++i) big.AddInsertRows("t", c4, many);        // 6 x 4000 x 4 = 96000 파라미터, 문장당 500행
+        List<SqlBatch.Command> split = big.BuildCommands();
+        Check(split.Count >= 4 && split.All(c => c.ParameterCount <= SqlBatch.MaxParametersPerCommand) && split.Sum(c => c.StatementCount) == big.StatementCount && split.Sum(c => c.ParameterCount) == 96000, "SqlBatch splits commands at the parameter limit");
+        Check(split.All(c => c.Sql.Length <= SqlBatch.MaxCharsPerCommand + 4096), "SqlBatch splits commands at the size limit");
+
+        Core.Util.Hash64 h1 = Core.Util.Hash64.Create(); h1.Add(1); h1.Add(2UL);
+        Core.Util.Hash64 h2 = Core.Util.Hash64.Create(); h2.Add(1); h2.Add(2UL);
+        Core.Util.Hash64 h3 = Core.Util.Hash64.Create(); h3.Add(2UL); h3.Add(1);
+        Check(h1.Value == h2.Value && h1.Value != h3.Value, "Hash64 depends on values and order");
+
+        Core.Util.FingerprintCache<ulong> fc = new Core.Util.FingerprintCache<ulong>(4, 3);
+        ulong[] fp = { 1, 2, 3, 4 };
+        Check(fc.Changed(7, fp) == 0xF, "FingerprintCache: unknown key = every section changed");
+        fc.Commit(7, fp);
+        Check(fc.Changed(7, fp) == 0 && fc.Changed(7, new ulong[] { 1, 9, 3, 8 }) == 0b1010, "FingerprintCache: only differing sections are flagged");
+        fp[0] = 99;                                              // 건넨 배열을 나중에 바꿔도 기록은 영향받지 않는다
+        Check(fc.Changed(7, new ulong[] { 1, 2, 3, 4 }) == 0, "FingerprintCache stores a copy");
+        fc.Commit(8, fp); fc.Commit(9, fp); fc.Commit(10, fp);
+        Check(fc.Count <= 3, "FingerprintCache is bounded");
+        fc.Clear();
+        Check(fc.Count == 0, "FingerprintCache clear");
+
+        PlayerState a = PS(1, 50); a.Wallet.Add(new KeyValuePair<uint, uint>(1, 100)); a.Skills.Add(new KeyValuePair<uint, byte>(5, 1));
+        ulong[] fa = Game.Persistence.PlayerStateFingerprint.Compute(a);
+        PlayerState a2 = PS(1, 50); a2.Wallet.Add(new KeyValuePair<uint, uint>(1, 100)); a2.Skills.Add(new KeyValuePair<uint, byte>(5, 1));
+        Check(fa.SequenceEqual(Game.Persistence.PlayerStateFingerprint.Compute(a2)), "PlayerState fingerprint is stable for equal states");
+        a2.Hp = 51;
+        ulong[] fb = Game.Persistence.PlayerStateFingerprint.Compute(a2);
+        Check(fb[Game.Persistence.PlayerStateFingerprint.Player] != fa[Game.Persistence.PlayerStateFingerprint.Player] && fb[1] == fa[1] && fb[2] == fa[2] && fb[3] == fa[3], "hp change flags only the player row");
+        a2.Hp = 50; a2.Wallet[0] = new KeyValuePair<uint, uint>(1, 101);
+        ulong[] fw = Game.Persistence.PlayerStateFingerprint.Compute(a2);
+        Check(fw[1] != fa[1] && fw[0] == fa[0] && fw[3] == fa[3], "wallet change flags only the wallet");
+        a2.Wallet[0] = new KeyValuePair<uint, uint>(1, 100); a2.Items.Clear();
+        Check(Game.Persistence.PlayerStateFingerprint.Compute(a2)[3] != fa[3], "removing items flags the item table");
+        PlayerState e1 = new PlayerState { CharId = 1 }, e2 = new PlayerState { CharId = 1 }; e2.Wallet.Add(new KeyValuePair<uint, uint>(0, 0));
+        Check(Game.Persistence.PlayerStateFingerprint.Compute(e1)[1] != Game.Persistence.PlayerStateFingerprint.Compute(e2)[1], "empty wallet differs from a zero entry");
+    }
+
+    static void TestDbReview2()
+    {
+        // 지문 캐시: 시간이 지난 항목 삭제, 접속 중(바뀐 것 없이 조회)인 항목은 유지, 상한 초과 시 오래된 것부터 90%까지
+        long now = 0;
+        Core.Util.FingerprintCache<ulong> fc = new Core.Util.FingerprintCache<ulong>(2, maxEntries: 10, ttlMs: 1000, clock: () => now);
+        ulong[] h = { 1, 2 };
+        fc.Commit(1, h); fc.Commit(2, h);
+        now = 900;
+        Check(fc.Changed(1, h) == 0, "cache: unchanged lookup keeps the entry alive");
+        now = 1300;
+        fc.Commit(3, h);                                         // 청소가 돈다(마지막 청소 후 ttl/4 경과)
+        Check(fc.Changed(1, h) == 0 && fc.Changed(2, h) == 0b11 && fc.Count == 2, "cache: idle entry expired, touched entry kept (count " + fc.Count + ")");
+        Core.Util.FingerprintCache<ulong> cap = new Core.Util.FingerprintCache<ulong>(1, maxEntries: 10, ttlMs: 0, clock: () => now);
+        for (ulong k = 1; k <= 11; ++k) { now = (long)k; cap.Commit(k, new ulong[] { k }); }
+        Check(cap.Count <= 9 && cap.Count >= 8 && cap.Changed(11, new ulong[] { 11 }) == 0 && cap.Changed(1, new ulong[] { 1 }) == 1, "cache: over the limit drops the oldest down to 90% (count " + cap.Count + ")");
+        cap.Remove(11);
+        Check(cap.Changed(11, new ulong[] { 11 }) == 1, "cache: remove");
+
+        // SqlBatch: 키 없이 행만 주면 예외, 큰 문자열은 글자 수 한도에서 명령을 나눈다
+        bool threw = false;
+        try { new SqlBatch().AddReplaceRows("t", "k", new List<object>(), new[] { "a" }, new List<object?[]> { new object?[] { 1 } }); } catch (ArgumentException) { threw = true; }
+        Check(threw, "SqlBatch replace: rows without keys is an error");
+        SqlBatch big = new SqlBatch();
+        string blob = new string('x', 300_000);
+        for (int i = 0; i < 4; ++i) big.AddInsertRows("t", new[] { "a" }, new List<object?[]> { new object?[] { blob } });
+        List<SqlBatch.Command> bc = big.BuildCommands();
+        Check(bc.Count == 4 && bc.All(c => c.StatementCount == 1), "SqlBatch: long string values split commands by size (" + bc.Count + " commands)");
+        SqlBatch bytes = new SqlBatch().AddInsertRows("t", new[] { "a" }, new List<object?[]> { new object?[] { new byte[200_000] }, new object?[] { new byte[200_000] } });
+        Check(bytes.BuildCommands().Count == 1, "SqlBatch: a single statement is never split");
+
+        // 지표: 작업별 히스토그램과 풀 고갈 계수
+        Core.Util.MetricRegistry reg = new Core.Util.MetricRegistry();
+        DbMetrics m = new DbMetrics(reg, 0, null, "t_x");
+        m.Record("player.save", 5, false); m.Record("player.save", 7, false); m.Record("player.load", 3, false); m.PoolTimeout();
+        Check(reg.Histogram("t_x_op_ms_player_save").Count == 2 && reg.Histogram("t_x_op_ms_player_load").Count == 1 && reg.Histogram("t_x_op_ms").Count == 3 && m.PoolExhausted == 1, "per-operation histograms and pool timeout counter");
+        for (int i = 0; i < 200; ++i) m.Record("op" + i, 1, false);
+        Check(reg.Histogram("t_x_op_ms").Count == 203, "operations beyond the histogram cap still count in the total");
+
+        Check(DbErrors.IsCommandTimeoutMessage("The Command Timeout expired before the operation completed.") && !DbErrors.IsCommandTimeoutMessage("Connect Timeout expired.") && !DbErrors.IsCommandTimeoutMessage(null), "command timeout message detection");
+        Check(DbErrors.IsPoolExhaustedMessage("Connect Timeout expired. All pooled connections are in use.") && !DbErrors.IsPoolExhaustedMessage("Unable to connect to any of the specified MySQL hosts.") && !DbErrors.IsPoolExhaustedMessage(null), "pool exhaustion message detection");
+
+        // 마이그레이션 스크립트 목록(순수)
+        List<MigrationScript> built = MigrationScripts.Build(new[]
+        {
+            new KeyValuePair<string, string>("002_b.sql", "B"), new KeyValuePair<string, string>("001_a.sql", "A"), new KeyValuePair<string, string>("notes.txt", "x"), new KeyValuePair<string, string>("bad.sql", "x"),
+        });
+        Check(built.Count == 2 && built[0].Version == 1 && built[1].Name == "b" && built[0].Checksum == SqlScript.Checksum("A"), "MigrationScripts.Build sorts and skips bad names");
+        threw = false;
+        try { MigrationScripts.Build(new[] { new KeyValuePair<string, string>("001_a.sql", "A"), new KeyValuePair<string, string>("1_b.sql", "B") }); } catch (InvalidOperationException) { threw = true; }
+        Check(threw, "MigrationScripts.Build rejects duplicate versions");
+        List<MigrationScript> emb = MigrationScripts.FromAssembly(typeof(Game.Persistence.IPlayerStore).Assembly, "Game.Persistence.Schema.");
+        Check(emb.Count >= 4 && emb[0].Version == 1 && emb[0].Name == "players" && emb[1].Version == 2 && SqlScript.Split(emb[1].Text).Count >= 3, "schema scripts are embedded in the Persistence assembly (" + emb.Count + ")");
+        string? schemaDir = null;
+        for (string? d = AppContext.BaseDirectory; d != null && schemaDir == null; d = Path.GetDirectoryName(d))
+            if (Directory.Exists(Path.Combine(d, "Persistence", "Schema")))
+                schemaDir = Path.Combine(d, "Persistence", "Schema");
+        if (schemaDir != null)
+        {
+            List<MigrationScript> fromDir = MigrationScripts.FromDirectory(schemaDir);
+            Check(fromDir.Count == emb.Count && fromDir.Zip(emb, (a, b) => a.Checksum == b.Checksum).All(x => x), "embedded scripts are identical to the files on disk");
+        }
+    }
+
+    static void TestSqlBuilder()
+    {
+        string[] cols = { "char_id", "slot", "item_id" };
+        Check(SqlBuilder.InsertRows("player_items", cols, 2) ==
+            "INSERT INTO `player_items` (`char_id`, `slot`, `item_id`) VALUES (@r0c0,@r0c1,@r0c2),(@r1c0,@r1c1,@r1c2)", "SqlBuilder insert text");
+        string up = SqlBuilder.UpsertRows("players", new[] { "char_id", "hp", "mp" }, new[] { "char_id" }, 1);
+        Check(up == "INSERT INTO `players` (`char_id`, `hp`, `mp`) VALUES (@r0c0,@r0c1,@r0c2) ON DUPLICATE KEY UPDATE `hp` = VALUES(`hp`), `mp` = VALUES(`mp`)", "SqlBuilder upsert text");
+        string noUpd = SqlBuilder.UpsertRows("t", new[] { "a", "b" }, new[] { "a", "b" }, 1);
+        Check(noUpd.EndsWith("ON DUPLICATE KEY UPDATE `a` = `a`"), "SqlBuilder upsert with only key columns");
+        Check(SqlBuilder.InsertRows("acct.ledger", new[] { "a" }, 1).StartsWith("INSERT INTO `acct`.`ledger` (`a`)"), "SqlBuilder schema-qualified table");
+        Check(SqlBuilder.DeleteByKeys("acct.t", "k", 1) == "DELETE FROM `acct`.`t` WHERE `k` IN (@k0)", "SqlBuilder schema-qualified delete");
+        bool threeThrew = false, dottedColThrew = false;
+        try { SqlBuilder.Table("a.b.c"); } catch (ArgumentException) { threeThrew = true; }
+        try { SqlBuilder.Ident("a.b"); } catch (ArgumentException) { dottedColThrew = true; }
+        Check(threeThrew && dottedColThrew, "SqlBuilder rejects 3-part names and dotted column names");
+        Check(SqlBuilder.DeleteByKeys("t", "k", 3) == "DELETE FROM `t` WHERE `k` IN (@k0,@k1,@k2)", "SqlBuilder delete text");
+
+        bool threw = false;
+        try { SqlBuilder.Ident("a`; DROP TABLE x; --"); } catch (ArgumentException) { threw = true; }
+        Check(threw, "SqlBuilder rejects bad identifier");
+        threw = false;
+        try { SqlBuilder.Ident("1abc"); } catch (ArgumentException) { threw = true; }
+        Check(threw, "SqlBuilder rejects leading digit");
+        threw = false;
+        try { SqlBuilder.UpsertRows("t", new[] { "a" }, new[] { "z" }, 1); } catch (ArgumentException) { threw = true; }
+        Check(threw, "SqlBuilder rejects key not in columns");
+
+        Check(SqlBuilder.RowsPerStatement(3) == SqlBuilder.DefaultMaxRows, "rows per statement default");
+        Check(SqlBuilder.RowsPerStatement(10, 5000) * 10 <= SqlBuilder.MaxParameters, "rows per statement parameter cap");
+        Check(SqlBuilder.RowsPerStatement(SqlBuilder.MaxParameters + 5) == 1, "rows per statement minimum 1");
+
+        Check(DbErrors.IsTransientCode(DbErrors.LockDeadlock) && DbErrors.IsTransientCode(DbErrors.LockWaitTimeout), "deadlock / lock wait are transient");
+        Check(!DbErrors.IsTransientCode(1062) && !DbErrors.IsTransientCode(1064), "duplicate key / syntax error are not transient");
+    }
+
+    static void TestSqlScriptAndMetrics()
+    {
+        Check(SqlScript.TryParseFileName("003_player_currency.sql", out int v, out string n) && v == 3 && n == "player_currency", "migration file name parse");
+        Check(!SqlScript.TryParseFileName("readme.txt", out _, out _) && !SqlScript.TryParseFileName("x_abc.sql", out _, out _) && !SqlScript.TryParseFileName("000_zero.sql", out _, out _) && !SqlScript.TryParseFileName("004_.sql", out _, out _), "migration file name rejects");
+
+        List<string> st = SqlScript.Split("-- c1\nCREATE TABLE a (x INT); /* c; */\n# c2; x\nINSERT INTO a VALUES ('a;b', \"c;d\", 'it''s');\nSET @s = 'x\\';y'; ;\n  ;DO 0");
+        Check(st.Count == 4 && st[0] == "CREATE TABLE a (x INT)" && st[1] == "INSERT INTO a VALUES ('a;b', \"c;d\", 'it''s')" && st[2] == "SET @s = 'x\\';y'" && st[3] == "DO 0", "SqlScript.Split quotes/comments/empty");
+        Check(SqlScript.Split("SELECT `a;b` FROM t").Count == 1, "SqlScript.Split backtick");
+        List<string> ex = SqlScript.Split("/*!40101 SET NAMES utf8mb4 */;\nSELECT /*+ NO_ICP(t) */ 1; /* drop me */ DO 0");
+        Check(ex.Count == 3 && ex[0] == "/*!40101 SET NAMES utf8mb4 */" && ex[1] == "SELECT /*+ NO_ICP(t) */ 1" && ex[2] == "DO 0", "SqlScript.Split keeps /*! and /*+ comments");
+        Check(SqlScript.Split("  \n-- only comment\n").Count == 0, "SqlScript.Split empty");
+
+        Check(SqlScript.Checksum("a\r\nb") == SqlScript.Checksum("\uFEFFa\nb") && SqlScript.Checksum("a") != SqlScript.Checksum("b") && SqlScript.Checksum("a").Length == 64, "checksum ignores BOM/CRLF");
+
+        string? schemaDir = null;
+        for (string? d = AppContext.BaseDirectory; d != null && schemaDir == null; d = Path.GetDirectoryName(d))
+            if (Directory.Exists(Path.Combine(d, "Persistence", "Schema")))
+                schemaDir = Path.Combine(d, "Persistence", "Schema");
+        Check(schemaDir != null, "schema dir found");
+        if (schemaDir != null)
+        {
+            int sum = 0;
+            foreach (string f in Directory.GetFiles(schemaDir, "*.sql"))
+            {
+                bool ok = SqlScript.TryParseFileName(Path.GetFileName(f), out _, out _) && SqlScript.Split(File.ReadAllText(f)).Count > 0;
+                if (!ok) Console.WriteLine("  bad schema file: " + f);
+                sum += ok ? 1 : 0;
+            }
+            Check(sum == Directory.GetFiles(schemaDir, "*.sql").Length && sum >= 4, "real schema files parse");
+        }
+
+        Core.Util.MetricRegistry reg = new Core.Util.MetricRegistry();
+        List<string> slow = new List<string>();
+        DbMetrics m = new DbMetrics(reg, 100, slow.Add);
+        m.Record("a", 5, false);
+        m.Record("b", 150, false);
+        m.Record("c", 100, true);
+        m.Retry();
+        Check(m.Ops == 3 && m.Errors == 1 && m.Slow == 2 && m.Retries == 1, "DbMetrics counters");
+        Check(slow.Count == 2 && slow[0].Contains("op=b") && slow[1].Contains("op=c") && slow[1].Contains("failed"), "DbMetrics slow log");
+        Core.Util.MetricRegistry reg2 = new Core.Util.MetricRegistry();
+        DbMetrics a1 = new DbMetrics(reg2, 100, slow.Add, "db_a"), b1 = new DbMetrics(reg2, 100, slow.Add, "db_b");
+        a1.Record("x", 1, false);
+        Check(a1.Ops == 1 && b1.Ops == 0, "DbMetrics prefix keeps databases apart");
+        DbMetrics off = new DbMetrics(new Core.Util.MetricRegistry(), 0, slow.Add);
+        off.Record("z", 99999, false);
+        Check(off.Slow == 0 && slow.Count == 2, "DbMetrics slow disabled");
+    }
+
     static void TestPersistence()
     {
         string data = FindData();
@@ -810,8 +1153,14 @@ public static class Program
         TestTerrainCheat();
         TestMonsterWindup();
         TestSkillBook();
+        TestPotions();
         TestWriteBehind();
+        TestWriteBehindOutage();
         TestPersistence();
+        TestSqlBuilder();
+        TestSqlBatchAndFingerprint();
+        TestDbReview2();
+        TestSqlScriptAndMetrics();
         TestLevel();
         if (args.Length > 0 && args[0] == "chaos") return Chaos(args.Length > 1 ? int.Parse(args[1]) : 60, args.Length > 2 ? int.Parse(args[2]) : 20);
         if (args.Length > 0 && args[0] == "load") return Load(args.Length > 1 ? int.Parse(args[1]) : 100, args.Length > 2 ? int.Parse(args[2]) : 10);

@@ -1,4 +1,5 @@
-using System; using System.IO; using GameViewer.Core.Model3D;
+﻿using System; using System.IO; using GameViewer.Core.Model3D;
+using Core.Gfx;
 // 사용: glb <gltf> <출력폴더> <역할:Idle|Walk|Attack|Hit|Death> <초> <yawDeg>   -> vb.bin ib.bin tex.png pal.bin mvp.bin rot.bin meta.txt
 class P { static void Main(string[] a) {
   GltfModel m = GltfModel.Load(a[0]); Directory.CreateDirectory(a[1]);

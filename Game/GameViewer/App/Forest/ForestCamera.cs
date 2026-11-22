@@ -4,6 +4,7 @@
 //***************************************************************************
 using System;
 using System.Collections.Generic;
+using Core.Gfx;
 
 namespace GameViewer.App.Forest
 {

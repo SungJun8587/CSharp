@@ -26,6 +26,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private readonly DropSystem _drops;
     private readonly LevelData _levels;
     private readonly CurrencyData _currencies;
+    private readonly ConsumableData _consumables;
     private readonly Random _rewardRng;
     private readonly Dictionary<ulong, ZonePlayer> _sessionToPlayer = new Dictionary<ulong, ZonePlayer>();
     private readonly List<ulong> _recipients = new List<ulong>(256);     // 브로드캐스트 수신자 세션 ID 모음 (재사용으로 힙 할당 방지)
@@ -52,10 +53,11 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     }
 
     public BattleZone(FieldZoneConfig config, IZoneLink link, Vec2 spawnPos, HeroData? heroData, MonsterData? monsterData,
-        MonsterSystemConfig monsterConfig, BossData? bossData = null, DropData? dropData = null, LevelData? levelData = null, CurrencyData? currencyData = null)
+        MonsterSystemConfig monsterConfig, BossData? bossData = null, DropData? dropData = null, LevelData? levelData = null, CurrencyData? currencyData = null, ConsumableData? consumableData = null)
         : base(config)
     {
         _currencies = currencyData ?? new CurrencyData();
+        _consumables = consumableData ?? new ConsumableData();
         _rewardRng = new Random();
         _levels = levelData ?? new LevelData();
         _link = link;
@@ -169,6 +171,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return false;
         }
 
+        if (!ValidateSkillShop(out error))
+            return false;
+
         float monsterSpeed = _monsters.GetMaxSpawnSpeed();
         // 이동속도 버프를 받은 영웅이 낼 수 있는 최고 속도로 검사한다(위치 허용 오차가 속도에 비례해 늘어난다).
         float buffMul = 1.0f + _heroes.GetMaxSpeedBuffPercent() * 0.01f;
@@ -201,6 +206,43 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return false;
 
         error = string.Empty;
+        return true;
+    }
+
+    /// <summary>
+    /// 영웅 스킬의 개방 조건이 재화/레벨 데이터와 맞는지 구동 전에 검사한다. 어긋나면 해당 스킬이 구매/지급되지 않은 채 런타임에 조용히 거부되기 때문이다.
+    /// 유료 스킬은 존 서버가 차감할 수 있는 재화(표에 있고 유료가 아님)와 상한 이하의 가격이어야 하고, 개방 레벨은 최대 레벨 이하여야 한다(레벨 표가 있을 때).
+    /// </summary>
+    private bool ValidateSkillShop(out string error)
+    {
+        error = string.Empty;
+        uint maxLevel = _levels.MaxLevel;
+        foreach (KeyValuePair<uint, HeroTemplate> pair in _heroes.Heroes)
+        {
+            HeroTemplate hero = pair.Value;
+            foreach (KeyValuePair<uint, SkillUnlock> u in hero.Unlocks)
+            {
+                SkillUnlock unlock = u.Value;
+                if (maxLevel != 0 && unlock.UnlockLevel > maxLevel)
+                {
+                    error = $"hero {hero.Id} skill {u.Key}: unlockLevel {unlock.UnlockLevel} exceeds the max level {maxLevel}";
+                    return false;
+                }
+                if (unlock.IsFree)
+                    continue;
+                uint max = _currencies.MaxOf(unlock.PriceCurrencyId);
+                if (max == 0 || _currencies.IsPaid(unlock.PriceCurrencyId))
+                {
+                    error = $"hero {hero.Id} skill {u.Key}: price currency {unlock.PriceCurrencyId} must be a non-paid currency in the Currency table";
+                    return false;
+                }
+                if (unlock.Price > max)
+                {
+                    error = $"hero {hero.Id} skill {u.Key}: price {unlock.Price} exceeds the currency's max amount {max}";
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
@@ -309,6 +351,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendStat(player);
         SendExp(player, 0, false);
         SendSkillBook(player);
+        SendInventory(player);
         foreach (uint cid in _currencies.CurrencyIds)
             SendCurrency(player, cid, 0);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
@@ -340,6 +383,29 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             Interlocked.Decrement(ref _playerCount);
 
         SendPacketToGateway(new ZoneStateSave { State = state });
+    }
+
+    /// <summary>주기 저장 간격(ms). 존 서버가 비정상 종료되어도 잃는 진행은 이 시간 안쪽이다.</summary>
+    private const ulong AutoSaveIntervalMs = 30_000;
+
+    private ulong _nextAutoSaveMs;
+
+    /// <summary>
+    /// 마지막 저장 뒤 진행(경험치/재화/아이템/스킬)이 바뀐 플레이어의 상태를 Gateway에 보낸다. 퇴장 때만 저장하면 존 서버가 죽을 때 그 사이 진행이 사라진다.
+    /// 간격이 지났을 때만 플레이어를 훑고, 바뀐 플레이어만 보낸다.
+    /// </summary>
+    private void AutoSave()
+    {
+        ulong now = NowMs;
+        if (now < _nextAutoSaveMs)
+            return;
+        _nextAutoSaveMs = now + AutoSaveIntervalMs;
+
+        foreach (ZonePlayer p in _sessionToPlayer.Values)
+        {
+            if (p.SaveDirty && !p.IsLeaving)
+                SaveNow(p);
+        }
     }
 
     /// <summary>플레이어의 체력/MP/가방과, 관문 안쪽에서 떠나는 경우의 도착 지점을 담는다. 죽어 있으면 체력은 가져가지 않는다(부활/입장 때 가득 채움).</summary>
@@ -394,6 +460,10 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             charIds.Add(p.Id);
         }
         _sessionToPlayer.Clear();
+
+        // 진행 중인 결투도 정리한다. 남겨 두면 같은 캐릭터가 다시 들어와도 결투 중으로 거부된다.
+        _duelOf.Clear();
+        _duels.Clear();
 
         uint removed = 0;
         foreach (ulong id in charIds)
@@ -467,6 +537,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case ZonePacketType.ZcChatReq:
                     HandleChat(player, packet);
                     break;
+                case (ZonePacketType)ItemPacketType.UseReq:
+                    HandleItemUse(player, packet);
+                    break;
                 case (ZonePacketType)SkillBookPacketType.BuyReq:
                     HandleSkillBuy(player, packet);
                     break;
@@ -511,6 +584,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         ZonePacketType.ZcPickupReq => RequestKind.Pickup,
         ZonePacketType.ZcPingReq => RequestKind.Ping,
         ZonePacketType.ZcChatReq => RequestKind.Chat,
+        (ZonePacketType)ItemPacketType.UseReq => RequestKind.Item,
         (ZonePacketType)DuelPacketType.Req => RequestKind.Duel,
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.SkillBook,
         _ => RequestKind.Other,
@@ -680,6 +754,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
         _drops.Consume(item);
         Metrics.CountPicked();
+        player.SaveDirty = true;
 
         ZcItemGainNotify gain = new ZcItemGainNotify { ItemId = item.ItemId, Count = item.Count, Total = total };
         SendPacket(player, gain);
@@ -723,6 +798,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             if (after == have)
                 continue;
             player.Wallet[r.CurrencyId] = after;
+            player.SaveDirty = true;
             SendCurrency(player, r.CurrencyId, after - have);
         }
     }
@@ -764,6 +840,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         bool up = level != player.Level;
         player.Level = level;
         player.Exp = level >= _levels.MaxLevel ? 0 : (uint)exp;
+        player.SaveDirty = true;
 
         if (up)
         {
@@ -1052,6 +1129,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         base.OnUpdate(dtMs);
         _monsters.Update();
         DuelUpdate();
+        AutoSave();
     }
 
     protected override uint GetRespawnDelayMs(ZoneEntity victim)

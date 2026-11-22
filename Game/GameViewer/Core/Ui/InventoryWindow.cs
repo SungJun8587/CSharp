@@ -1,9 +1,10 @@
-//***************************************************************************
-// InventoryWindow.cs : 아이템 가방 창. 종류 탭(어둡게 걸러 보임), 칸 끌어서 이동/교환, 더블클릭/우클릭 사용, 선택 정보, 정렬, 재화 줄.
+﻿//***************************************************************************
+// InventoryWindow.cs : 아이템 가방 창. 종류 탭(그 종류만 보이고 나머지는 감춘다), 칸 끌어서 이동/교환, 더블클릭/우클릭 사용, 선택 정보, 정렬, 재화 줄.
 // 창 밖(월드)에 끌어 놓으면 버리기 확인을 띄운다. 모든 변경은 IInventoryBackend 로 요청한다.
 //***************************************************************************
 using System;
 using System.Globalization;
+using Core.Ui;
 
 namespace GameViewer.Core.Ui
 {
@@ -15,6 +16,7 @@ namespace GameViewer.Core.Ui
         private readonly UiWallet _wallet;
         private readonly IInventoryBackend _backend;
         private readonly UiSlotGrid _grid;
+        private readonly UiBagView _view;
         private readonly UiIconView _icon;
         private readonly UiLabel _name, _kind, _price, _empty;
         private readonly UiButton _use, _discard;
@@ -23,11 +25,12 @@ namespace GameViewer.Core.Ui
         {
             _bag = bag; _wallet = wallet; _backend = backend;
             UiTabBar tabs = Add(new UiTabBar(TabNames, new UiRect(16, 38, 308, 28), OnTab));
-            _grid = Add(new UiSlotGrid(16, 74, 6, bag) { Cell = 48, Gap = 4 });
+            _view = new UiBagView(bag);
+            _grid = Add(new UiSlotGrid(16, 74, 6, _view) { Cell = 48, Gap = 4 });
             _grid.Fit();
             _grid.SelectChanged = delegate { Refresh(); };
             _grid.Activate = UseSlot;
-            _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source == _grid) _backend.Move(p.Index, to); };
+            _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source != _grid) return; int a = _view.Real(p.Index), b = _view.Real(to); if (a >= 0 && b >= 0 && a != b) _backend.Move(a, b); };
             _grid.DroppedOutside = OnDroppedOutside;
 
             UiPanel info = Add(new UiPanel(new UiRect(16, 338, 308, 84)));
@@ -51,11 +54,11 @@ namespace GameViewer.Core.Ui
         public override void OnOpen() { Refresh(); }
         public override void OnClose() { _bag.Changed -= Refresh; _bag.Filter = null; }
 
-        private void OnTab(int i) { _bag.Filter = i == 0 ? (ItemKind?)null : (ItemKind)(i - 1); }
+        private void OnTab(int i) { _bag.Filter = i == 0 ? (ItemKind?)null : (ItemKind)(i - 1); _grid.SelectSlot(-1); Refresh(); }
 
         private void Refresh()
         {
-            int s = _grid.Selected;
+            int s = _view.Real(_grid.Selected);
             bool has = s >= 0 && s < _bag.SlotCount && _bag.Id[s] != 0;       // 빈 칸을 골라 둔 채로도 키보드로 이동할 수 있다(정보는 비움)
             _empty.Visible = !has;
             _icon.Visible = _name.Visible = _kind.Visible = _price.Visible = _use.Visible = _discard.Visible = has;
@@ -76,17 +79,19 @@ namespace GameViewer.Core.Ui
             if (m != null && r != null && r.Message.Length > 0) m.Toast(r.Message, r.Ok ? UiTheme.Text : UiTheme.Bad);
         }
 
-        private void UseSlot(int slot)
+        private void UseSlot(int viewIndex)
         {
+            int slot = _view.Real(viewIndex);
             if (slot < 0 || _bag.Id[slot] == 0) return;
             ItemInfo info = _bag.Catalog.Get(_bag.Id[slot]);
             if (info == null || !info.Usable) { Report(UiResult.Fail("사용할 수 없는 아이템입니다")); return; }
             _backend.Use(slot, Report);
         }
 
-        private void ConfirmDiscard(int slot)
+        private void ConfirmDiscard(int viewIndex)
         {
             UiManager m = Manager;
+            int slot = _view.Real(viewIndex);
             if (m == null || slot < 0 || _bag.Id[slot] == 0) return;
             ItemInfo info = _bag.Catalog.Get(_bag.Id[slot]);
             uint cnt = _bag.Cnt[slot], id = _bag.Id[slot];
@@ -118,6 +123,53 @@ namespace GameViewer.Core.Ui
                 case 46: ConfirmDiscard(s); return true;
             }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 가방 칸 격자가 보는 목록. 탭 필터가 없으면 가방 칸 그대로이고, 있으면 그 종류의 아이템만 앞에서부터 차례로 보여 주고
+    /// 나머지는 빈 칸(열린 칸 수까지)과 잠긴 칸으로 채운다. 화면 칸 번호(view)를 실제 가방 칸 번호로 바꾸는 것이 Real 이다.
+    /// </summary>
+    public sealed class UiBagView : IUiSlotSource
+    {
+        private readonly UiBag _bag;
+        private readonly System.Collections.Generic.List<int> _map = new System.Collections.Generic.List<int>(64);
+        public UiBagView(UiBag bag) { _bag = bag; }
+
+        public int SlotCount { get { return _bag.SlotCount; } }
+
+        private void Build()
+        {
+            _map.Clear();
+            for (int i = 0; i < _bag.Unlocked; ++i)
+            {
+                if (_bag.Id[i] == 0) continue;
+                ItemInfo info = _bag.Catalog.Get(_bag.Id[i]);
+                if (info != null && info.Kind == _bag.Filter.Value) _map.Add(i);
+            }
+        }
+
+        /// <summary>화면 칸 번호 -> 실제 가방 칸 번호. 필터 중 아이템이 없는 칸이나 범위 밖이면 -1.</summary>
+        public int Real(int view)
+        {
+            if (view < 0 || view >= _bag.SlotCount) return -1;
+            if (!_bag.Filter.HasValue) return view;
+            Build();
+            return view < _map.Count ? _map[view] : -1;
+        }
+
+        public UiSlotView GetSlot(int view)
+        {
+            if (!_bag.Filter.HasValue) return _bag.GetSlot(view);
+            int r = Real(view);
+            if (r >= 0) return _bag.GetSlot(r);
+            return new UiSlotView { Locked = view >= _bag.Unlocked, Icon = UiIconKind.Item };
+        }
+
+        public UiTooltip GetSlotTooltip(int view)
+        {
+            int r = Real(view);
+            return r >= 0 ? _bag.GetSlotTooltip(r) : null;
         }
     }
 }

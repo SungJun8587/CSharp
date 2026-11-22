@@ -22,15 +22,15 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
     {
         public readonly RWSpinLock Lock = new RWSpinLock();
         public readonly Dictionary<TKey, TValue> Map;
+        public int Count;       // Map.Count 사본: 쓰기 락 안에서만 갱신하고 Volatile 로 읽는다(전역 카운터 하나에 Interlocked 가 몰리는 것을 피한다)
 
         public Cluster(IEqualityComparer<TKey>? comparer) => Map = new Dictionary<TKey, TValue>(comparer);
     }
 
     private readonly Cluster[] _clusters;
     private readonly IEqualityComparer<TKey> _comparer;
-    // 삽입/삭제는 해당 클러스터의 쓰기 락 안에서 갱신한다. 락 밖에서 갱신하면 같은 키의 삽입→삭제가 겹칠 때 감소가 증가보다 먼저 반영돼
-    // Count가 순간 음수가 될 수 있다. 읽는 쪽은 락을 잡지 않는다.
-    private int _count;
+    // 개수는 클러스터마다 쓰기 락 안에서 갱신한다(Cluster.Count). Count 는 락 없이 클러스터 값을 합산하므로 동시에 변하는 중에는
+    // 근사값이지만 음수가 되지는 않는다.
 
     /// <param name="clusterCount">클러스터 수. 동시에 접근하는 스레드 수의 몇 배 정도가 적당하다.</param>
     /// <param name="comparer">키 비교/해시. null이면 기본값. 클러스터 선택에도 같은 해시를 쓴다.</param>
@@ -50,7 +50,16 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
     private Cluster ClusterOf(TKey key) => _clusters[(_comparer.GetHashCode(key) & 0x7FFFFFFF) % _clusters.Length];
 
     /// <summary>전체 개수. 락을 잡지 않고 읽는다. 음수가 되거나 맵과 어긋나지 않지만, 여러 클러스터에 걸친 변경이 진행 중이면 그 순간의 근삿값이다.</summary>
-    public int Count => Volatile.Read(ref _count);
+    public int Count
+    {
+        get
+        {
+            int n = 0;
+            foreach (Cluster c in _clusters)
+                n += Volatile.Read(ref c.Count);
+            return n;
+        }
+    }
 
     /// <summary>없을 때만 넣는다. 이미 있으면 false(값은 바뀌지 않는다).</summary>
     public bool Insert(TKey key, TValue value)
@@ -61,7 +70,7 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
             if (!c.Map.TryAdd(key, value))
                 return false;
 
-            Interlocked.Increment(ref _count);
+            Volatile.Write(ref c.Count, c.Map.Count);
             return true;
         }
     }
@@ -76,7 +85,7 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
             ref TValue? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(c.Map, key, out bool exists);
             slot = value;
             if (!exists)
-                Interlocked.Increment(ref _count);
+                Volatile.Write(ref c.Count, c.Map.Count);
         }
     }
 
@@ -115,7 +124,7 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
 
             TValue created = factory(key);
             c.Map.Add(key, created);
-            Interlocked.Increment(ref _count);      // 쓰기 락 안
+            Volatile.Write(ref c.Count, c.Map.Count);      // 쓰기 락 안
             return created;
         }
     }
@@ -131,7 +140,7 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
             if (!c.Map.Remove(key, out value!))
                 return false;
 
-            Interlocked.Decrement(ref _count);
+            Volatile.Write(ref c.Count, c.Map.Count);
             return true;
         }
     }
@@ -142,10 +151,8 @@ public sealed class ClusterSpinMap<TKey, TValue> where TKey : notnull
         {
             using (c.Lock.Write())
             {
-                int removed = c.Map.Count;
                 c.Map.Clear();
-                if (removed != 0)
-                    Interlocked.Add(ref _count, -removed);
+                Volatile.Write(ref c.Count, 0);
             }
         }
     }

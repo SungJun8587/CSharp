@@ -20,7 +20,10 @@ namespace GameViewer.App.Render
         private readonly SkillEffects _skill;
         private readonly AttackEffects _attack;
         private readonly MaterialFx _mat;
+        private readonly BossAttackFx _boss;
+        private readonly PotionEffects _potion;
         internal AttackEffects Attack { get { return _attack; } }
+        internal BossAttackFx Boss { get { return _boss; } }
         private readonly SpriteCache _glows = new SpriteCache(200);
         private readonly SpriteCache.PaintFn _glowPaint;
         private Color _gc; private int _ga; private int _gs;
@@ -32,6 +35,8 @@ namespace GameViewer.App.Render
             _skill = new SkillEffects(res, this);
             _attack = new AttackEffects(res, this);
             _mat = new MaterialFx(res, this);
+            _boss = new BossAttackFx(res, this);
+            _potion = new PotionEffects(res, this);
             _glowPaint = delegate (IGfx g) { P.Glow(g, 0, 0, _gs / 2f - 1, _gc, _ga); };
         }
 
@@ -59,6 +64,8 @@ namespace GameViewer.App.Render
             for (int i = 0; i < w.Effects.Count; ++i)
             {
                 ViewEffect fx = w.Effects[i];
+                bool loc = v.BeginLocal(fx.X, fx.Y);
+                try {
                 float sx = v.ToScreenX(fx.X), sy = v.ToScreenY(fx.Y);
                 switch (fx.Kind)
                 {
@@ -66,8 +73,9 @@ namespace GameViewer.App.Render
                     case EffectKind.Ring:
                     {
                         SkillFxInfo info = fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingGround(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) break;
+                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingGround(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) { if (IsBossRing(w, fx)) _boss.ImpactGround(g, fx, v, now, sx, sy); break; }
                         DrawBurstGround(g, fx, v, now, sx, sy);
+                        if (IsBossRing(w, fx)) _boss.ImpactGround(g, fx, v, now, sx, sy);
                         break;
                     }
                     case EffectKind.Slash:
@@ -78,6 +86,7 @@ namespace GameViewer.App.Render
                         break;
                     }
                     case EffectKind.LevelUp: DrawLevelUpGround(g, w, fx, v, now); break;
+                    case EffectKind.Potion: _potion.Ground(g, w, fx, v, now); break;
                     case EffectKind.RespawnRing:
                     {
                         float p = fx.Progress(now);
@@ -87,13 +96,14 @@ namespace GameViewer.App.Render
                         break;
                     }
                 }
+                } finally { if (loc) v.EndLocal(); }
             }
         }
 
         // ------------------------------------------------------------------ 레벨 업
 
         /// <summary>레벨 업을 한 영웅의 현재 화면 위치(영웅이 움직이면 연출도 따라간다). 영웅이 없으면 효과가 만들어진 자리.</summary>
-        private static void LevelUpAnchor(WorldModel w, ViewEffect fx, ViewState v, long now, out float sx, out float sy)
+        internal static void LevelUpAnchor(WorldModel w, ViewEffect fx, ViewState v, long now, out float sx, out float sy)
         {
             float x = fx.X, y = fx.Y;
             Entity c = w.Find(fx.EntityId);
@@ -102,7 +112,7 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>반짝임 한 점: 십자 빛살과 중심 광점.</summary>
-        private void Spark(IGfx g, float x, float y, float r, int a, int cr, int cg, int cb)
+        internal void Spark(IGfx g, float x, float y, float r, int a, int cr, int cg, int cb)
         {
             if (a <= 0 || r < 0.5f) return;
             g.DrawLine(_res.Pen(a, cr, cg, cb, Math.Max(1f, r * 0.22f)), x - r * 1.6f, y, x + r * 1.6f, y);
@@ -193,6 +203,9 @@ namespace GameViewer.App.Render
             }
         }
 
+        /// <summary>이 범위 폭발이 보스가 터뜨린 것인가(보스 전용 착탄 연출을 얹는다).</summary>
+        private static bool IsBossRing(WorldModel w, ViewEffect fx) { Entity c = fx.EntityId != 0 ? w.Find(fx.EntityId) : null; return c != null && c.Boss != null; }
+
         private void DrawTelegraph(IGfx g, WorldModel w, ViewEffect fx, ViewState v, long now, float sx, float sy)
         {
             float r = v.Px(fx.Radius);
@@ -220,6 +233,17 @@ namespace GameViewer.App.Render
             {
                 float left = Math.Max(0f, (c.CastTimeMs - (now - c.CastStartMs)) / 1000f);
                 _res.OutlinedText(g, left.ToString("0.0"), _res.Big, Color.FromArgb(255, 235, 200), sx, sy, _res.Center);
+            }
+            if (c != null && c.Boss != null)                                  // 보스의 범위 예고는 행진 화살촉/범위 안 경고/끝 번쩍임을 더한다
+            {
+                float hx = 0f, hy = 0f; bool selfIn = false;
+                if (w.Self != null && !w.Self.Dead)
+                {
+                    float mx, my; w.Self.PosAt(now, out mx, out my);
+                    selfIn = BossFx.InZone(mx, my, fx.X, fx.Y, fx.Radius);
+                    hx = v.ToScreenX(mx); hy = v.ToScreenY(my);
+                }
+                _boss.DrawTelegraphExtras(g, v, now, sx, sy, r, p, selfIn, hx, hy);
             }
         }
 
@@ -263,6 +287,7 @@ namespace GameViewer.App.Render
             {
                 ViewEffect fx = w.Effects[i];
                 double t0 = Ms();
+                bool loc = v.BeginLocal(fx.X, fx.Y);
                 try {
                 float p = fx.Progress(now);
                 float sx = v.ToScreenX(fx.X), sy = v.ToScreenY(fx.Y);
@@ -298,17 +323,19 @@ namespace GameViewer.App.Render
                     case EffectKind.Ring:
                     {
                         SkillFxInfo info = fx.SkillId != 0 ? SkillFxTable.For(w.Data, fx.SkillId) : null;
-                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingAir(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) break;
+                        if (info != null && info.Style != SkillFxStyle.Default && _skill.RingAir(g, info, fx, v, now, fx.X, fx.Y, fx.Radius)) { if (IsBossRing(w, fx)) _boss.ImpactAir(g, fx, v, p, sx, sy); break; }
                         DrawBurstDust(g, fx, v, p, sx, sy);
+                        if (IsBossRing(w, fx)) _boss.ImpactAir(g, fx, v, p, sx, sy);
                         break;
                     }
                     case EffectKind.DeathPuff: DrawDeath(g, w, fx, v, p, sx, sy); break;
                     case EffectKind.BossDeath: DrawBossDeath(g, w, fx, v, p, sx, sy); break;
                     case EffectKind.Heal: DrawHealSparkles(g, fx, v, w, now, p); break;
                     case EffectKind.LevelUp: DrawLevelUpAir(g, w, fx, v, now, p); break;
+                    case EffectKind.Potion: _potion.Air(g, w, fx, v, now); break;
                     case EffectKind.Banner: break;      // HUD 에서 그린다
                 }
-                } finally { KindMs[(int)fx.Kind] += Ms() - t0; }
+                } finally { if (loc) v.EndLocal(); KindMs[(int)fx.Kind] += Ms() - t0; }
             }
             // 글자는 모든 연출 위에 (겹쳐도 읽히게 마지막에)
             double tt = Ms();
@@ -316,7 +343,10 @@ namespace GameViewer.App.Render
             {
                 ViewEffect fx = w.Effects[i];
                 if (fx.Kind != EffectKind.Damage && fx.Kind != EffectKind.Heal && fx.Kind != EffectKind.Text) continue;
-                DrawFloatingText(g, w, fx, v, fx.Progress(now), v.ToScreenX(fx.X), v.ToScreenY(fx.Y), now);
+                bool tl = v.BeginLocal(fx.X, fx.Y);
+                float tsx = v.ToScreenX(fx.X), tsy = v.ToScreenY(fx.Y);
+                if (tl) v.EndLocal();
+                DrawFloatingText(g, w, fx, v, fx.Progress(now), tsx, tsy, now);       // 글자는 거리와 상관없이 같은 크기로(위치만 원근을 따른다)
             }
             KindMs[23] += Ms() - tt;
         }
@@ -523,7 +553,13 @@ namespace GameViewer.App.Render
                 if (heavy) font = _res.Huge; else if (fx.Value >= 100) font = _res.Big;
                 if (heavy) text = fx.Value + "!";
             }
-            else if (fx.Kind == EffectKind.Heal) { text = "+" + fx.Value; color = Color.FromArgb(110, 255, 140); if (tgt != null && tgt.MaxHp > 0 && fx.Value * 100 >= tgt.MaxHp * 15) font = _res.Big; }
+            else if (fx.Kind == EffectKind.Heal)
+            {
+                text = "+" + fx.Value; color = Color.FromArgb(110, 255, 140);
+                bool big = tgt != null && tgt.MaxHp > 0 && fx.Value * 100 >= tgt.MaxHp * 15;
+                if (fx.Variant == 2) { color = Color.FromArgb(255, 226, 110); font = _res.Huge; text = "+" + fx.Value; }        // 지속 회복 합계: 금빛으로 크게 한 번
+                else if (big) { font = _res.Big; if (tgt != null && fx.Value * 100 >= tgt.MaxHp * 30) color = Color.FromArgb(255, 226, 110); }   // 큰 회복은 금빛
+            }
             else { text = fx.Text ?? ""; color = Color.FromArgb(170, 220, 255); font = _res.Small; }
 
             float rise = v.Px(fx.Kind == EffectKind.Text ? 1.0f : 1.8f) * (1f - (1f - p) * (1f - p));
@@ -537,7 +573,7 @@ namespace GameViewer.App.Render
             float px = sx + jitter, py = sy - v.Px(topY * 0.75f) - rise;
             if (fx.Kind == EffectKind.Heal)
             {
-                float hs = DamageStyle.HealScale(fx.Value, tgt != null ? tgt.MaxHp : 0) * (1f + 0.3f * Math.Max(0f, 1f - p * 6f));
+                float hs = DamageStyle.HealScale(fx.Value, tgt != null ? tgt.MaxHp : 0) * (fx.Variant == 2 ? 1.25f : 1f) * (1f + 0.3f * Math.Max(0f, 1f - p * 6f));
                 GfxState gh = g.Save();
                 g.TranslateTransform(px, py - v.Px(0.3f) * (float)Math.Sin(p * Math.PI));
                 g.ScaleTransform(hs, hs);

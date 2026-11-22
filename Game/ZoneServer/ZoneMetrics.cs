@@ -21,9 +21,9 @@ public readonly struct MetricsSnapshot
     public ulong Malformed { get; init; }               // 읽을 수 없거나 비정상 값이어서 버린 요청
     public ulong Kicks { get; init; }                   // 위반 누적으로 추방한 수
     public ulong ItemsPicked { get; init; }             // 줍기 성공
-    public ulong PickupRejects { get; init; }
+    public ulong PickupRejects { get; init; }           // 줍기 거부
     public ulong Chats { get; init; }                   // 전달한 채팅 요청
-    public ulong ChatRejects { get; init; }             // 거부한 채팅 요청           // 줍기 거부
+    public ulong ChatRejects { get; init; }             // 거부한 채팅 요청
 
     /// <summary>멀티캐스트 한 번당 평균 수신자 수.</summary>
     public double AvgRecipients => Broadcasts == 0 ? 0.0 : (double)BroadcastRecipients / Broadcasts;

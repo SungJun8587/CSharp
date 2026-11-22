@@ -1,7 +1,8 @@
-//***************************************************************************
+﻿//***************************************************************************
 // UiDemoData.cs : 서버 연동 전에 화면을 보기 위한 데모 데이터(가방/지갑/상점/우편). 실제 연동 때는 서버가 주는 값으로 같은 모델을 채운다.
 //***************************************************************************
 using System.Collections.Generic;
+using Core.Ui;
 
 namespace GameViewer.Core.Ui
 {
@@ -12,20 +13,20 @@ namespace GameViewer.Core.Ui
         public readonly UiWallet Wallet = new UiWallet();
         public readonly UiMailbox Mailbox = new UiMailbox();
         public readonly List<UiShopEntry> Goods = new List<UiShopEntry>();
-        public readonly IInventoryBackend InventoryBackend;
+        public IInventoryBackend InventoryBackend;
         public readonly IShopBackend ShopBackend;
         public readonly IMailBackend MailBackend;
 
         public UiDemoData()
         {
             Bag = new UiBag(Catalog, 30, 24);
-            Bag.Add(1001, 12); Bag.Add(1002, 5); Bag.Add(1003, 3); Bag.Add(1004, 2);
+            Bag.Add(1001, 12); Bag.Add(1002, 5); Bag.Add(1003, 3); Bag.Add(1005, 2); Bag.Add(1004, 2);
             Bag.Add(2001, 1); Bag.Add(2002, 1); Bag.Add(2003, 1);
             Bag.Add(3001, 130); Bag.Add(3002, 40); Bag.Add(3003, 4);
             Wallet.Set(1, 123456); Wallet.Set(2, 320);
             Goods.AddRange(new UiShopEntry[]
             {
-                new UiShopEntry { ItemId = 1001, Price = 50 }, new UiShopEntry { ItemId = 1002, Price = 60 }, new UiShopEntry { ItemId = 1003, Price = 260 },
+                new UiShopEntry { ItemId = 1001, Price = 50 }, new UiShopEntry { ItemId = 1002, Price = 60 }, new UiShopEntry { ItemId = 1003, Price = 260 }, new UiShopEntry { ItemId = 1005, Price = 280 },
                 new UiShopEntry { ItemId = 1004, Price = 300 }, new UiShopEntry { ItemId = 2001, Price = 800 }, new UiShopEntry { ItemId = 2002, Price = 6400 },
                 new UiShopEntry { ItemId = 2003, Price = 24000 }, new UiShopEntry { ItemId = 3002, Price = 30 },
                 new UiShopEntry { ItemId = 1003, Price = 30, CurrencyId = 2 },
@@ -39,6 +40,14 @@ namespace GameViewer.Core.Ui
             InventoryBackend = new LocalInventoryBackend(Bag);
             ShopBackend = new LocalShopBackend(Bag, Wallet, Goods);
             MailBackend = new LocalMailBackend(Mailbox, Bag, Wallet);
+        }
+
+        /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결된다. (상점/우편은 아직 데모다)</summary>
+        public void UseServerData(System.Func<ViewerSession> session)
+        {
+            InventoryBackend = new ServerInventoryBackend(Bag, session);
+            Bag.Clear();
+            Wallet.Clear();
         }
 
         /// <summary>창 공장을 관리자에 등록한다(열 때마다 새 창을 만들고 모델은 공유한다).</summary>

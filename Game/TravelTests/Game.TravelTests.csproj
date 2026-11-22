@@ -20,6 +20,7 @@
     <ProjectReference Include="../Persistence/Game.Persistence.csproj" />
     <ProjectReference Include="../../Library/Core/Net/Core.Net.csproj" />
     <ProjectReference Include="../../Library/Core/Util/Core.Util.csproj" />
+    <ProjectReference Include="../../Library/Core/Data/Core.Data.csproj" />
   </ItemGroup>
 
 </Project>

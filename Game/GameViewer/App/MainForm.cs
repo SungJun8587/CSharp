@@ -3,6 +3,7 @@
 //***************************************************************************
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using GameViewer.Core;
 
@@ -51,10 +52,33 @@ namespace GameViewer.App
                 long t = _paceSw.ElapsedMilliseconds;
                 if (t - _lastTickMs < 14) return;
                 _lastTickMs = t;
-                _canvas.Tick(); if ((_ticks++ & 31) == 0) Text = BuildTitle();
+                _canvas.Tick(); if ((_ticks++ & 31) == 0) { Text = BuildTitle(); }
             };
             _timer.Start();
+            // 폼 타이머는 그리기보다 우선순위가 낮고 15.6ms 단위로 깨어나서, 프레임 간격이 (그리기 시간 + 0~15ms)로 들쭉날쭉했다.
+            // 메시지 큐가 비는 즉시 다음 틱과 그리기를 돌리는 루프를 함께 건다(타이머는 큐가 바쁠 때의 보조).
+            try { timeBeginPeriod(1); } catch (Exception) { }
+            Application.Idle += OnIdleLoop;
             Shown += delegate { _canvas.Focus(); };
+        }
+
+        [StructLayout(LayoutKind.Sequential)] private struct NativeMsg { public IntPtr Hwnd; public uint Message; public IntPtr WParam, LParam; public uint Time; public int X, Y; }
+        [DllImport("user32.dll")] private static extern bool PeekMessage(out NativeMsg msg, IntPtr hWnd, uint min, uint max, uint remove);
+        [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
+
+        private void OnIdleLoop(object sender, EventArgs e)
+        {
+            NativeMsg m;
+            while (!PeekMessage(out m, IntPtr.Zero, 0, 0, 0))
+            {
+                long t = _paceSw.ElapsedMilliseconds;
+                if (t - _lastTickMs < 14) { System.Threading.Thread.Sleep(1); continue; }
+                _lastTickMs = t;
+                _canvas.Tick();
+                _canvas.Update();                       // 무효화된 영역을 바로(동기) 그린다
+                if ((_ticks++ & 31) == 0) { Text = BuildTitle(); }
+            }
         }
 
         private int _ticks;
@@ -69,7 +93,7 @@ namespace GameViewer.App
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { _timer.Stop(); _timer.Dispose(); }
+            if (disposing) { Application.Idle -= OnIdleLoop; _timer.Stop(); _timer.Dispose(); try { timeEndPeriod(1); } catch (Exception) { } }
             base.Dispose(disposing);
         }
     }

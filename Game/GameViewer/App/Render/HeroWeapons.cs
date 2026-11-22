@@ -11,6 +11,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using GameViewer.Core.Logic;
 using GameViewer.Core.World;
+using Core.Gfx;
 
 namespace GameViewer.App.Render
 {

@@ -1,4 +1,5 @@
 ﻿using System;
+using Core.Gfx;
 
 namespace GameViewer.Core.Logic
 {
@@ -67,7 +68,7 @@ namespace GameViewer.Core.Logic
             return Allows(k, w) ? w : WeatherKind.Clear;
         }
 
-        private static float Smooth(float t) { t = t < 0f ? 0f : (t > 1f ? 1f : t); return t * t * (3f - 2f * t); }
+        private static float Smooth(float t) { return Mx.Smooth(0f, 1f, t); }
 
         private static void Add(ref WeatherState s, WeatherKind w, float amt)
         {

@@ -50,11 +50,11 @@ public static class ZoneRuleTable
     {
         rule = null;
         string path = Path.Combine(dir, "ZoneRule.json");
-        if (!File.Exists(path))
+        GameDataLoader.ReadResult read = GameDataLoader.ReadOptional(dir, "ZoneRule.json", out RuleFile? file, (_, _) => { });
+        if (read == GameDataLoader.ReadResult.Missing)
             return true;
-
-        if (!JsonTableLoader.TryLoadFile(path, out RuleFile? file, out string error))
-            return Fail(path, error);
+        if (read == GameDataLoader.ReadResult.Failed)
+            return false;
 
         foreach (RuleRow r in file!.ZoneRule)
         {

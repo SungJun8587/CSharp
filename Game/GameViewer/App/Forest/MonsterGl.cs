@@ -18,6 +18,7 @@ using System.Threading;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Model3D;
 using GameViewer.Core.World;
+using Core.Gfx;
 
 namespace GameViewer.App.Forest
 {
@@ -49,6 +50,14 @@ namespace GameViewer.App.Forest
         /// <summary>false 로 두면 몬스터 3D 를 쓰지 않는다(--no-3d, 환경변수 GAMEVIEWER_NO3D / GAMEVIEWER_NO3DMONSTER).</summary>
         public static bool Enabled = Environment.GetEnvironmentVariable("GAMEVIEWER_NO3DMONSTER") == null && Environment.GetEnvironmentVariable("GAMEVIEWER_NO3D") == null;
 
+        /// <summary>로딩 화면에서 부른다: 첫 그리기 때 일어나는 GL 초기화(컨텍스트, 셰이더, 프레임버퍼)를 미리 해 둔다.</summary>
+        public static void Warm()
+        {
+            if (!Enabled || _stage != Stage.Idle) return;
+            try { Init(); }
+            catch (Exception ex) { Fail("GL 초기화 실패", ex); }
+        }
+
         public static string Status { get; private set; }
         public static bool IsReady { get { return _stage == Stage.Ready; } }
         /// <summary>마지막으로 그린 개체 수(진단용).</summary>
@@ -67,6 +76,10 @@ namespace GameViewer.App.Forest
         private static readonly float[] _mvp = new float[16], _rot = new float[16];
         private static long _frameNow = long.MinValue, _sweepAt; private static int _budget, _drawn;
         private static bool _errLogged;
+        // 프레임당 GL 시간 예산: 개체마다 33ms 마다 다시 그리면 몬스터가 많을 때 프레임이 그것만으로 20~30ms 가 된다(칸마다 glReadPixels 로 GPU 를 기다림).
+        // 지난 프레임에 쓴 시간에 따라 다시 그리는 간격을 늘렸다 줄이고, 한 프레임에 쓸 수 있는 시간에도 상한을 둔다. 아직 그림이 없는 개체는 예산과 무관하게 그린다.
+        private const double BudgetMs = 8.0, MaxIntervalMs = 140.0;
+        private static double _intervalMs = FrameMs, _frameGlMs;
 
         // ------------------------------------------------------------------ 공개
 
@@ -80,7 +93,7 @@ namespace GameViewer.App.Forest
             try
             {
                 if (_stage == Stage.Idle) Init();
-                if (now != _frameNow) { _frameNow = now; _budget = MaxPerFrame; DrawnLastFrame = _drawn; _drawn = 0; if (now - _sweepAt > 1000 || now < _sweepAt) { _sweepAt = now; Sweep(now); } }
+                if (now != _frameNow) { _frameNow = now; _budget = MaxPerFrame; DrawnLastFrame = _drawn; _drawn = 0; AdaptInterval(); _frameGlMs = 0; if (now - _sweepAt > 1000 || now < _sweepAt) { _sweepAt = now; Sweep(now); } }
 
                 GpuModel gm = ModelFor(spec.Path);
                 if (gm.State == MState.Parsed) Upload(gm);
@@ -116,9 +129,9 @@ namespace GameViewer.App.Forest
                 it.LastCall = now;
 
                 bool settled = e.Dead && e.DeadAtMs > 0 && now - e.DeadAtMs > 1500 && it.Stamp > e.DeadAtMs + 1200;     // 쓰러지는 동작이 끝난 시체는 같은 그림
-                bool fresh = it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < FrameMs) && hurt == it.Hurt;
+                bool fresh = it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < (e.IsMonster ? _intervalMs : FrameMs)) && hurt == it.Hurt;
                 if (fresh) return it.Bmp;
-                if (_budget <= 0 && it.Bmp != null && it.Bmp.Width == cell) return it.Bmp;      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
+                if (((e.IsMonster && _frameGlMs > BudgetMs) || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell) return it.Bmp;      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
                 --_budget; ++_drawn;
 
                 AnimInput ai = new AnimInput();
@@ -129,11 +142,19 @@ namespace GameViewer.App.Forest
                 it.Anim.Update(ref ai, gm.Palette);
 
                 if (it.Bmp == null || it.Bmp.Width != cell) { if (it.Bmp != null) Release(it.Bmp); it.Bmp = Take(cell); }
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, cell, it.Bmp);
+                if (e.IsMonster) _frameGlMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 it.Stamp = now; it.Hurt = hurt;
                 return it.Bmp;
             }
             catch (Exception ex) { Fail("그리기 실패", ex); return null; }
+        }
+
+        private static void AdaptInterval()
+        {
+            if (_frameGlMs > BudgetMs * 0.8) _intervalMs = Math.Min(MaxIntervalMs, _intervalMs + 10.0);
+            else if (_frameGlMs < BudgetMs * 0.4) _intervalMs = Math.Max(FrameMs, _intervalMs - 5.0);
         }
 
         /// <summary>3D 를 쓸 수 있는 상태인지(켜져 있고 GL 초기화가 실패하지 않음). 모델을 읽는 중이어도 true.</summary>
@@ -255,7 +276,7 @@ namespace GameViewer.App.Forest
             Gl.FramebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT0, Gl.TEXTURE_2D, _resTex, 0);
 
             int maxS; Gl.GetIntegerv(Gl.MAX_SAMPLES, out maxS);
-            int want = Math.Min(4, maxS);
+            int want = Math.Min(2, maxS);
             _samples = 0;
             if (want >= 2)
             {

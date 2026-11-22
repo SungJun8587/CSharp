@@ -104,9 +104,7 @@ public abstract class TlsSession : INetSession
     private int _pendingIo;
     private int _closeReason;
 
-    private long _lastActivityTick;
-    private long _lastProgressTick;
-    private volatile bool _hasPartial;
+    private SessionIdle _idle;      // 가변 struct: readonly 로 만들지 말 것
     private bool _idleIncludesSend;
     private bool _zeroByteRecv;
     private long _bytesReceived;
@@ -120,8 +118,7 @@ public abstract class TlsSession : INetSession
     private volatile bool _gracefulClosing;
     private int _gracefulTimeoutMs;
 
-    private JobQueue? _jobs;
-    private bool _jobsOwned;
+    private SessionJobs _jobs;      // 가변 struct: readonly 로 만들지 말 것
 
     protected TlsSession(int recvBufferSize = NetConstants.BufferSizeDefault)
     {
@@ -149,34 +146,13 @@ public abstract class TlsSession : INetSession
     /// <summary>세션 전용 직렬 잡 큐. Session.Jobs 와 같다.</summary>
     public JobQueue Jobs
     {
-        get
-        {
-            JobQueue? queue = Volatile.Read(ref _jobs);
-            if (queue != null)
-                return queue;
-
-            var created = new JobQueue();
-            queue = Interlocked.CompareExchange(ref _jobs, created, null);
-            if (queue != null)
-                return queue;
-
-            _jobsOwned = true;
-
-            if (Volatile.Read(ref _finalized) != 0)
-                created.Close();
-
-            return created;
-        }
+        get { return _jobs.Get(ref _finalized); }
     }
 
     /// <summary>외부(공유) 잡 큐를 지정한다. 세션이 끝나도 닫지 않는다.</summary>
     public void AttachJobQueue(JobQueue queue)
     {
-        if (queue == null)
-            throw new ArgumentNullException(nameof(queue));
-
-        if (Interlocked.CompareExchange(ref _jobs, queue, null) != null)
-            throw new InvalidOperationException("이미 잡 큐가 지정되었거나 Jobs 가 사용되었습니다.");
+        _jobs.Attach(queue);
     }
 
     //****************************************************************
@@ -307,10 +283,7 @@ public abstract class TlsSession : INetSession
         if (!IsConnected)
             return;
 
-        bool idle = nowTick - Volatile.Read(ref _lastActivityTick) > timeoutMs;
-        bool stalled = _hasPartial && nowTick - Volatile.Read(ref _lastProgressTick) > timeoutMs;
-
-        if (idle || stalled)
+        if (_idle.IsExpired(nowTick, timeoutMs))
             Disconnect(CloseReason.IdleTimeout);
     }
 
@@ -355,8 +328,7 @@ public abstract class TlsSession : INetSession
         }
 
         long now = NetClock.NowMs;
-        Volatile.Write(ref _lastActivityTick, now);
-        Volatile.Write(ref _lastProgressTick, now);
+        _idle.Start(now);
 
         Interlocked.Increment(ref _pendingIo);   // 수신 루프 몫
         Interlocked.Exchange(ref _connected, 1);
@@ -411,7 +383,7 @@ public abstract class TlsSession : INetSession
                 }
 
                 long now = NetClock.NowMs;
-                Volatile.Write(ref _lastActivityTick, now);
+                _idle.Touch(now);
                 Interlocked.Add(ref _bytesReceived, numOfBytes);
 
                 bool hadData = _recvBuffer.DataSize > 0;
@@ -445,17 +417,7 @@ public abstract class TlsSession : INetSession
 
                 _recvBuffer.Clean();
 
-                if (_recvBuffer.DataSize == 0)
-                {
-                    _hasPartial = false;
-                }
-                else
-                {
-                    if (processed > 0 || !hadData)
-                        Volatile.Write(ref _lastProgressTick, now);
-
-                    _hasPartial = true;
-                }
+                _idle.OnRecvProcessed(now, _recvBuffer.DataSize != 0, processed > 0 || !hadData);
 
                 if (_zeroByteRecv)
                     _recvBuffer.ReleaseIfEmpty();
@@ -551,7 +513,7 @@ public abstract class TlsSession : INetSession
                 Interlocked.Add(ref _bytesSent, total);
 
                 if (_idleIncludesSend)
-                    Volatile.Write(ref _lastActivityTick, NetClock.NowMs);
+                    _idle.Touch(NetClock.NowMs);
 
                 try { OnSend(total); }
                 catch (Exception e) { SafeOnException(e); }
@@ -643,8 +605,7 @@ public abstract class TlsSession : INetSession
         try { OnDisconnected(reason); }
         catch (Exception e) { SafeOnException(e); }
 
-        if (_jobsOwned)
-            Volatile.Read(ref _jobs)?.Close();
+        _jobs.CloseIfOwned();
 
         try { _ssl?.Dispose(); } catch (Exception) { }
         _recvBuffer.Release();
@@ -1000,6 +961,8 @@ public sealed class TlsClientService : TlsService
 
         if (!TryReserveSlot())
             throw new InvalidOperationException($"MaxSessionCount({Options.MaxSessionCount}) 에 도달했습니다.");
+
+        StartIdleMonitor();     // TCP ClientService.BeginConnect 와 같다: IdleTimeoutMs 가 클라이언트 세션에도 적용된다
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closeCts.Token);
 

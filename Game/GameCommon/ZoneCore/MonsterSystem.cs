@@ -966,23 +966,7 @@ public sealed class MonsterSystem
     }
 
     /// <summary>원 안에서 균등하게 분포한 무작위 지점을 고른다. (반경 sqrt 보정)</summary>
-    private Vec2 RandomPointInDisc(Vec2 center, float radius)
-    {
-        if (!(radius > 0.0f))
-            return center;
-
-        const double TwoPi = 6.283185307179586;
-        double u1 = _rng.NextDouble();
-        double u2 = _rng.NextDouble();
-        double r = (double)radius * Math.Sqrt(u1);
-        double theta = TwoPi * u2;
-
-        return new Vec2
-        {
-            X = center.X + (float)(r * Math.Cos(theta)),
-            Y = center.Y + (float)(r * Math.Sin(theta)),
-        };
-    }
+    private Vec2 RandomPointInDisc(Vec2 center, float radius) => ZoneRandom.PointInDisc(_rng, center, radius);
 
     /// <summary>스폰 중심 반경 안에서 장애물 밖인 무작위 지점을 고른다. 영역 안으로 보정하며, 여러 번 시도해도 못 찾으면 중심을 쓴다.</summary>
     internal Vec2 PickFreePoint(Vec2 center, float radius)

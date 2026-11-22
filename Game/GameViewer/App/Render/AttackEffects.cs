@@ -9,6 +9,7 @@ using System;
 using System.Drawing;
 using GameViewer.Core;
 using GameViewer.Core.World;
+using Core.Gfx;
 
 namespace GameViewer.App.Render
 {
@@ -29,9 +30,9 @@ namespace GameViewer.App.Render
         private static int QA(int a) { return Math.Max(0, Math.Min(255, (a + 8) & ~15)); }      // 알파를 16 단계로 묶어 펜/붓 캐시가 불어나지 않게 한다
         private Pen Pn(int rgb, int a, float width) { return _res.Pen(Cc(rgb, QA(a)), (float)Math.Round(Math.Max(0.5f, width) * 2f) / 2f); }
         private SolidBrush Br(int rgb, int a) { return _res.Brush(Cc(rgb, QA(a))); }
-        private static float Ease(float p) { return GameViewer.Core.Logic.Mx.Ease(p); }
-        private static float Clamp01(float v) { return GameViewer.Core.Logic.Mx.Clamp01(v); }
-        private static int Mix(int a, int b, float t) { return GameViewer.Core.Logic.Mx.MixRgb(a, b, t); }
+        private static float Ease(float p) { return Mx.Ease(p); }
+        private static float Clamp01(float v) { return Mx.Clamp01(v); }
+        private static int Mix(int a, int b, float t) { return Mx.MixRgb(a, b, t); }
         private static float Rn(ViewEffect fx, int i) { return Noise.Hash01(i * 7 + (int)(fx.StartMs & 0x7FFF), (int)(fx.EntityId & 0xFF) + i * 3, 0x3Bu); }
         private void Glow(IGfx g, int rgb, float cx, float cy, float r, float k) { _fx.Glow(g, Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255), cx, cy, r, r, k); }
 

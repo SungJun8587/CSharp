@@ -197,6 +197,60 @@
       "AttackPercent": 0,
       "DefensePercent": 0,
       "SpeedPercent": 0
+    },
+    {
+      "Id": 16,
+      "Name": "물약 방어",
+      "Kind": "Buff",
+      "Target": "Self",
+      "DurationMs": 3000,
+      "TickMs": 0,
+      "DamagePercent": 0,
+      "FlatDamage": 0,
+      "AttackPercent": 0,
+      "DefensePercent": 30,
+      "SpeedPercent": 0
+    },
+    {
+      "Id": 17,
+      "Name": "마력 집중",
+      "Kind": "Buff",
+      "Target": "Self",
+      "DurationMs": 5000,
+      "TickMs": 0,
+      "DamagePercent": 0,
+      "FlatDamage": 0,
+      "AttackPercent": 20,
+      "DefensePercent": 0,
+      "SpeedPercent": 0
+    },
+    {
+      "Id": 18,
+      "Name": "물약 회복",
+      "Kind": "Hot",
+      "Target": "Self",
+      "DurationMs": 5000,
+      "TickMs": 1000,
+      "DamagePercent": 0,
+      "FlatDamage": 0,
+      "AttackPercent": 0,
+      "DefensePercent": 0,
+      "SpeedPercent": 0,
+      "FlatHeal": 40
+    },
+    {
+      "Id": 19,
+      "Name": "고급 물약 회복",
+      "Kind": "Hot",
+      "Target": "Self",
+      "DurationMs": 8000,
+      "TickMs": 1000,
+      "DamagePercent": 0,
+      "FlatDamage": 0,
+      "AttackPercent": 0,
+      "DefensePercent": 0,
+      "SpeedPercent": 0,
+      "FlatHeal": 100
     }
   ]
 }
