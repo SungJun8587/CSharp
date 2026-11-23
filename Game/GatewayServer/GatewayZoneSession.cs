@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using Core.Net;
 using Game.Generated;
+using Game.ZoneCommon;
 
 namespace Game.GatewayServer;
 
@@ -15,6 +16,8 @@ public sealed class GatewayZoneSession : PacketSession
     private readonly GatewayServerMain _server;
     private int _zoneId;
     private ZoneNode? _node;
+    private byte[]? _challenge;                        // 인증 챌린지(인증을 켠 Gateway만 연결 직후 정한다)
+    private int _authenticated;
 
     public GatewayZoneSession(GatewayServerMain server) : base(RecvUnitBytes)
     {
@@ -33,6 +36,18 @@ public sealed class GatewayZoneSession : PacketSession
         Volatile.Write(ref _node, node);
         Volatile.Write(ref _zoneId, (int)zoneId);
     }
+
+    /// <summary>보낸 챌린지. 인증을 쓰지 않으면 null.</summary>
+    internal byte[]? Challenge => Volatile.Read(ref _challenge);
+
+    internal void SetChallenge(byte[] challenge) => Volatile.Write(ref _challenge, challenge);
+
+    /// <summary>챌린지 응답이 검증됐는가. 인증을 쓰지 않는 Gateway에서는 쓰이지 않는다.</summary>
+    internal bool IsAuthenticated => Volatile.Read(ref _authenticated) != 0;
+
+    internal void MarkAuthenticated() => Volatile.Write(ref _authenticated, 1);
+
+    protected override void OnConnected() => _server.OnZoneConnected(this);
 
     protected override void OnDisconnected(CloseReason reason)
     {

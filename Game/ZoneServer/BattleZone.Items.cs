@@ -13,8 +13,9 @@ public sealed partial class BattleZone
     /// <summary>본인에게 가방 전체 현황을 보낸다(입장 때).</summary>
     private void SendInventory(ZonePlayer player)
     {
-        List<KeyValuePair<uint, uint>> items = player.Inventory.ToList();
-        int n = Math.Min(items.Count, ZcInventoryNotify.MaxEntries);
+        List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>();
+        player.Inventory.CopyTo(items, ZcInventoryNotify.MaxEntries);
+        int n = items.Count;
         uint[] ids = new uint[n];
         uint[] counts = new uint[n];
         for (int i = 0; i < n; ++i)

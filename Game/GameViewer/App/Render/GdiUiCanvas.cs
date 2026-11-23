@@ -229,6 +229,7 @@ namespace GameViewer.App.Render
                 case UiIconKind.Shop: DrawShop(rf); break;
                 case UiIconKind.Gear: DrawGear(rf); break;
                 case UiIconKind.Book: DrawBook(rf); break;
+                case UiIconKind.Hero: DrawHero(rf, id); break;
             }
         }
 
@@ -471,6 +472,8 @@ namespace GameViewer.App.Render
 
         private void DrawSkill(RectangleF r, uint id)
         {
+            Bitmap art = SkillIcons.Get(id);                    // 스킬 그림 파일이 있으면 그것을, 없으면 아래의 생성 그림
+            if (art != null) { _g.DrawImage(art, r); return; }
             Color baseC = HueColor(id + 3, 0.65f, 0.9f);
             RectangleF b = r; b.Inflate(-1, -1);
             using (GraphicsPath p = new GraphicsPath())
@@ -608,6 +611,33 @@ namespace GameViewer.App.Render
             }
             using (SolidBrush br = new SolidBrush(Cl(70, 40, 6))) _g.FillEllipse(br, bk.X + bk.Width * 0.38f, bk.Y + bk.Height * 0.30f, bk.Width * 0.24f, bk.Height * 0.26f);
             using (SolidBrush br = new SolidBrush(Cl(70, 40, 6))) _g.FillRectangle(br, bk.X + bk.Width * 0.46f, bk.Y + bk.Height * 0.5f, bk.Width * 0.08f, bk.Height * 0.28f);
+        }
+
+        /// <summary>영웅 아이콘: 방패 문장 위에 영웅 ID 색으로 물들인 상반신 실루엣.</summary>
+        private void DrawHero(RectangleF r, uint id)
+        {
+            RectangleF s = Sq(r);
+            Color tint = HueColor(id, 0.55f, 0.80f);
+            Color dark = Color.FromArgb(255, tint.R / 3, tint.G / 3, tint.B / 3);
+            SoftShadow(s, 0.12f, 0.92f, 0.76f, 0.08f);
+            PointF[] shield = { P(s, .10f, .08f), P(s, .90f, .08f), P(s, .90f, .55f), P(s, .50f, .96f), P(s, .10f, .55f) };
+            FillPoly(shield, Cl(246, 214, 110), Cl(150, 104, 36), LinearGradientMode.Vertical);
+            EdgePoly(shield, Cl(70, 44, 12), 1.5f);
+            PointF[] inner = { P(s, .18f, .15f), P(s, .82f, .15f), P(s, .82f, .52f), P(s, .50f, .86f), P(s, .18f, .52f) };
+            FillPoly(inner, tint, dark, LinearGradientMode.Vertical);
+            // 어깨와 머리
+            using (GraphicsPath sh = Round(Rc(s, .27f, .56f, .46f, .26f), s.Width * 0.12f))
+            {
+                FillGrad(sh, s, Cl(250, 246, 232), Cl(190, 184, 168), LinearGradientMode.Vertical);
+                Edge(sh, Cl(50, 40, 30), 1.1f);
+            }
+            RectangleF head = Rc(s, .39f, .24f, .22f, .22f);
+            using (GraphicsPath hd = new GraphicsPath())
+            {
+                hd.AddEllipse(head);
+                FillGrad(hd, head, Cl(255, 250, 238), Cl(200, 192, 176), LinearGradientMode.Vertical);
+                Edge(hd, Cl(50, 40, 30), 1.1f);
+            }
         }
 
         private void DrawBook(RectangleF r)

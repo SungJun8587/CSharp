@@ -21,6 +21,9 @@ namespace GameViewer.Core
         public ulong CharId = 900001;       // 봇(100000+)과 겹치지 않는 값. 몬스터 전용 대역(최상위 비트)은 쓰지 말 것
         public bool MultiInstance = true;   // 같은 PC에서 여러 개를 띄울 수 있게, 실행할 때마다 CharId 에 빈 슬롯 번호를 더한다(첫 창은 CharId 그대로)
         [JsonIgnore] public int Slot = 0;                // 이 실행이 차지한 슬롯 번호(0부터). 실행 중에 정해지며 설정 파일에는 저장하지 않는다
+        public bool UseAccount = false;     // true 면 계정 로그인 -> 캐릭터 선택 흐름으로 접속한다(서버의 RequireAccountAuth 와 짝). 꺼 두면 CharId 로 바로 로그인한다
+        [JsonIgnore] public string AccountName = "";        // 명령행(--user/--password)으로 준 계정. 있으면 로그인 화면을 건너뛴다. 비밀번호는 설정 파일에 저장하지 않는다
+        [JsonIgnore] public string AccountPassword = "";
         public uint ZoneId = 1;
         public uint HeroId = 1;             // 0 = 서버 기본 영웅
         public string DataDir = "GameData"; // XlsxConverter 출력(Hero/Monster/Skill/Status/HeroSkill/Block/Spawn .json) 폴더
@@ -59,6 +62,9 @@ namespace GameViewer.Core
   --data <dir>          GameData JSON 폴더 (기본 GameData)
   --auto                입장하자마자 자동 전투(기본값)
   --no-auto             자동 전투 없이 시작
+  --account             계정 로그인 화면을 거쳐 접속(캐릭터 목록/만들기). 서버가 RequireAccountAuth 면 필요
+  --user <name>         계정 이름(--account 포함). 로그인 화면에 미리 채운다
+  --password <pw>       계정 비밀번호. --user 와 함께 주면 로그인 화면 없이 바로 로그인한다
   --skip-select         시작 화면의 영웅 선택을 건너뛰고 --hero 영웅으로 바로 시작
   --scale <n>           화면 배율 px/unit (기본 24)
   --renderer <gdi|skia> 그리기 구현 (기본 gdi, skia 는 UseSkia 빌드에서만)
@@ -98,6 +104,7 @@ namespace GameViewer.Core
                 if (cl.GetBool("no-auto")) c.Auto = false;
                 if (cl.GetBool("skip-select")) c.SkipHeroSelect = true;
                 if (cl.GetBool("single")) c.MultiInstance = false;
+                if (cl.GetBool("account")) c.UseAccount = true;
             }
             catch (FormatException e) { error = e.Message; return null; }
 
@@ -108,6 +115,8 @@ namespace GameViewer.Core
             if (cl.Has("zone")) { if (!Num(cl, "zone", 1, int.MaxValue, out n, ref error)) return null; c.ZoneId = (uint)n; }
             if (cl.Has("hero")) { if (!Num(cl, "hero", 0, int.MaxValue, out n, ref error)) return null; c.HeroId = (uint)n; }
             if (cl.Has("char-id")) { if (!Num(cl, "char-id", 1, long.MaxValue, out n, ref error)) return null; c.CharId = (ulong)n; c.MultiInstance = false; }
+            if (cl.Has("user")) { if (!Text(cl, "user", out v, ref error)) return null; c.AccountName = v; c.UseAccount = true; }
+            if (cl.Has("password")) { if (!Text(cl, "password", out v, ref error)) return null; c.AccountPassword = v; }
             if (cl.Has("width")) { if (!Num(cl, "width", 320, 8192, out n, ref error)) return null; c.WindowWidth = (int)n; }
             if (cl.Has("height")) { if (!Num(cl, "height", 240, 8192, out n, ref error)) return null; c.WindowHeight = (int)n; }
             if (cl.Has("scale"))
@@ -162,7 +171,7 @@ namespace GameViewer.Core
                 if (f.EntityScale < 0.5 || f.EntityScale > 3) return path + ": EntityScale must be 0.5..3";
                 if (f.WindowWidth < 320 || f.WindowHeight < 240) return path + ": window too small";
 
-                Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance;
+                Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance; UseAccount = f.UseAccount;
                 ZoneId = f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; SkipHeroSelect = f.SkipHeroSelect;
                 Renderer = string.Equals(f.Renderer, "skia", StringComparison.OrdinalIgnoreCase) ? "skia" : "gdi";
                 PixelsPerUnit = f.PixelsPerUnit; EntityScale = f.EntityScale; WindowWidth = f.WindowWidth; WindowHeight = f.WindowHeight;

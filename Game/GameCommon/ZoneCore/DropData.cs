@@ -13,8 +13,8 @@ public static class ItemIds
 }
 
 /// <summary>
-/// 몬스터 한 종류의 드롭 항목 하나. 몬스터가 죽을 때 항목마다 독립적으로 ChancePermille(1000분율)로 굴려 성공하면
-/// MinCount..MaxCount 사이 수량이 떨어진다.
+/// 몬스터 한 종류의 드롭 항목 하나. 몬스터가 죽을 때 항목마다 독립적으로 ChancePermille(1000분율)로 Rolls번 굴리고,
+/// 성공할 때마다 MinCount..MaxCount 사이 수량이 별도 지면 아이템으로 떨어진다(한 줄로 여러 개가 동시에 떨어질 수 있다).
 /// </summary>
 public sealed class DropEntry
 {
@@ -22,11 +22,15 @@ public sealed class DropEntry
     public uint ChancePermille;     // 드롭 확률 (1..1000)
     public uint MinCount = 1;       // 최소 수량
     public uint MaxCount = 1;       // 최대 수량 (MinCount 이상, MaxItemStack 이하)
+    public uint Rolls = 1;          // 독립 시행 횟수 (1..MaxDropRolls). 성공마다 지면 아이템이 하나씩 생긴다
 }
 
 /// <summary>몬스터 종류별 드롭 테이블. 기획 데이터(엑셀)의 Drop 시트에 대응하며, 로드 후에는 읽기 전용으로 공유한다.</summary>
 public sealed class DropData
 {
+    /// <summary>한 항목의 최대 시행 횟수. 한 번의 사망으로 지면 아이템이 폭증하지 않게 막는다.</summary>
+    public const uint MaxDropRolls = 16;
+
     private readonly Dictionary<uint, List<DropEntry>> _byMonster = new Dictionary<uint, List<DropEntry>>();
 
     /// <summary>항목 총 수.</summary>
@@ -75,6 +79,11 @@ public sealed class DropData
                     error = $"drop monster {pair.Key} item {e.ItemId}: counts must satisfy 1 <= minCount <= maxCount <= {GameConsts.MaxItemStack}";
                     return false;
                 }
+                if (e.Rolls < 1 || e.Rolls > MaxDropRolls)
+                {
+                    error = $"drop monster {pair.Key} item {e.ItemId}: rolls must be 1..{MaxDropRolls}";
+                    return false;
+                }
             }
         }
 
@@ -91,6 +100,7 @@ public sealed class DropData
 public sealed class GroundItem : ZoneEntity
 {
     internal ulong _expireTimerId;      // 소멸 타이머 ID (0이면 없음)
+    internal int _trackIndex = -1;      // DropSystem.Tracked 목록 안의 위치 (-1이면 추적 대상이 아님)
 
     public GroundItem(ulong id, uint itemId, uint count, ulong ownerId, ulong ownerUntilMs)
         : base(id, EntityType.Item)
@@ -134,6 +144,7 @@ public sealed class DropSystem
     private readonly FieldZoneBase _zone;
     private readonly DropData? _data;
     private readonly Random _rng;
+    private readonly List<GroundItem> _tracked = new List<GroundItem>();
     private ulong _serial;
     private int _groundCount;
 
@@ -149,6 +160,15 @@ public sealed class DropSystem
 
     /// <summary>지면 아이템이 사라지기까지의 시간(ms). 기본은 DropLifetimeMs. 구동 전에 조정한다.</summary>
     public uint LifetimeMs = GameConsts.DropLifetimeMs;
+
+    /// <summary>
+    /// 추적할 아이템 종류를 고르는 판정. 지면 아이템이 생길 때 한 번 부르며, true 이면 Tracked 목록에 올렸다가 사라질 때(줍기/소멸/존 제거) 내린다.
+    /// 자동으로 먹거나 줍는 기능(판다 먹이 등)이 지면 전체를 훑지 않고 이 목록만 보게 하려는 것이다. 구동 전에 정한다.
+    /// </summary>
+    public Func<uint, bool>? TrackPredicate;
+
+    /// <summary>추적 중인 지면 아이템(순서 없음). 읽기만 하고, 순회 중에 지면 아이템을 제거하려면 먼저 복사하거나 한 번에 하나씩 처리한다.</summary>
+    public IReadOnlyList<GroundItem> Tracked => _tracked;
 
     /// <summary>지금 바닥에 있는 아이템 수.</summary>
     public int GroundCount => _groundCount;
@@ -176,11 +196,14 @@ public sealed class DropSystem
         for (int i = 0; i < entries.Count; ++i)
         {
             DropEntry e = entries[i];
-            if (_rng.Next(1000) >= (int)e.ChancePermille)
-                continue;
+            for (uint roll = 0; roll < e.Rolls; ++roll)
+            {
+                if (_rng.Next(1000) >= (int)e.ChancePermille)
+                    continue;
 
-            uint count = e.MinCount == e.MaxCount ? e.MinCount : e.MinCount + (uint)_rng.Next((int)(e.MaxCount - e.MinCount + 1));
-            SpawnItem(e.ItemId, count, monster.Pos, ownerId);
+                uint count = e.MinCount == e.MaxCount ? e.MinCount : e.MinCount + (uint)_rng.Next((int)(e.MaxCount - e.MinCount + 1));
+                SpawnItem(e.ItemId, count, monster.Pos, ownerId);
+            }
         }
     }
 
@@ -218,6 +241,11 @@ public sealed class DropSystem
 
         ++_groundCount;
         ++Dropped;
+        if (TrackPredicate != null && TrackPredicate(itemId))
+        {
+            item._trackIndex = _tracked.Count;
+            _tracked.Add(item);
+        }
 
         ulong id = item.Id;
         item._expireTimerId = _zone.ScheduleTimer(LifetimeMs, zone =>
@@ -281,5 +309,17 @@ public sealed class DropSystem
         }
         if (_groundCount > 0)
             --_groundCount;
+
+        int index = g._trackIndex;
+        if (index >= 0)
+        {
+            // 마지막 항목을 빈 자리로 옮겨 O(1)로 내린다.
+            int last = _tracked.Count - 1;
+            GroundItem moved = _tracked[last];
+            _tracked[index] = moved;
+            moved._trackIndex = index;
+            _tracked.RemoveAt(last);
+            g._trackIndex = -1;
+        }
     }
 }

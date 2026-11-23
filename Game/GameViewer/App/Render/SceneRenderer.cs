@@ -46,6 +46,9 @@ namespace GameViewer.App.Render
             _rush = new RushHud(Res);
         }
 
+        /// <summary>월드 없이 접속 진행 안내만 그린다(계정 로그인 화면 뒤).</summary>
+        public void DrawConnectionOverlay(IGfx g, ViewerSession s, ViewState v, long now) { _hud.DrawConnectionOverlay(g, s, v, now); }
+
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;

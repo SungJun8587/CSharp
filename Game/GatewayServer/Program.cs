@@ -26,6 +26,7 @@ public static class Program
         ok &= args.ReadUInt("heartbeat-ms", ref o.HeartbeatIntervalMs, 1, uint.MaxValue);
         ok &= args.ReadUInt("heartbeat-timeout-ms", ref o.HeartbeatTimeoutMs, 1, uint.MaxValue);
         ok &= args.ReadUInt("client-send-queue-bytes", ref o.ClientMaxSendQueueBytes, 0, uint.MaxValue);
+        ok &= args.ReadInt("client-idle-timeout-ms", ref o.ClientIdleTimeoutMs, 0, int.MaxValue);
         return ok;
     }
 

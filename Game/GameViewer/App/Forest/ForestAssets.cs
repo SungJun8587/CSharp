@@ -5,6 +5,7 @@
 //***************************************************************************
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace GameViewer.App.Forest
 {
@@ -20,6 +21,9 @@ namespace GameViewer.App.Forest
         public TexImage LeafTex, GrassTex, GroundTex, DetailTex;
         public float[][] TreeInst = new float[ForestLayout.TreeVariants][], RockInst = new float[ForestLayout.RockVariants][];
         public float[] GrassInst;
+        public List<ForestMeshes.TreePerch>[] Perches = new List<ForestMeshes.TreePerch>[ForestLayout.TreeVariants];       // 나무 종류마다 가지 갈림 자리(판다가 나무에 앉는 데 쓴다)
+        public PandaAssets Pandas;               // 로딩/로그인 배경의 판다 모델. 파일이 없거나 GAMEVIEWER_NOPANDA 가 있으면 null(판다 없이 그린다)
+        public string PandaError;                // 판다를 못 읽은 까닭(없으면 null)
 
         public static ForestAssets Build(int seed)
         {
@@ -30,7 +34,7 @@ namespace GameViewer.App.Forest
             a.Camera.FitHeroStage(a.Layout);
             for (int v = 0; v < ForestLayout.TreeVariants; ++v)
             {
-                MeshData t, l; ForestMeshes.BuildTree(v, out t, out l);
+                MeshData t, l; a.Perches[v] = new List<ForestMeshes.TreePerch>(); ForestMeshes.BuildTree(v, out t, out l, a.Perches[v]);
                 a.Trunks[v] = t; a.Leaves[v] = l; a.TreeInst[v] = Flatten(a.Layout.Trees[v]);
             }
             for (int v = 0; v < ForestLayout.RockVariants; ++v) { a.Rocks[v] = ForestMeshes.BuildRock(v); a.RockInst[v] = Flatten(a.Layout.Rocks[v]); }
@@ -41,6 +45,8 @@ namespace GameViewer.App.Forest
             a.GrassTex = ForestTextures.GrassTuft(128, 256);
             a.GroundTex = ForestTextures.GroundMap(a.World, 1024);
             a.DetailTex = ForestTextures.GroundDetail(256);
+            if (Environment.GetEnvironmentVariable("GAMEVIEWER_NOPANDA") == null)
+                a.Pandas = PandaAssets.Load(Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets"), "pandas"), out a.PandaError);
             return a;
         }
 

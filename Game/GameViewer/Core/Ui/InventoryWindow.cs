@@ -21,30 +21,30 @@ namespace GameViewer.Core.Ui
         private readonly UiLabel _name, _kind, _price, _empty;
         private readonly UiButton _use, _discard;
 
-        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend) : base(WindowId, "가방", 340, 466)
+        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend) : base(WindowId, "가방", UiWindowSize.TallW, UiWindowSize.TallH)
         {
             _bag = bag; _wallet = wallet; _backend = backend;
-            UiTabBar tabs = Add(new UiTabBar(TabNames, new UiRect(16, 38, 308, 28), OnTab));
+            UiTabBar tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 28), OnTab));
             _view = new UiBagView(bag);
-            _grid = Add(new UiSlotGrid(16, 74, 6, _view) { Cell = 48, Gap = 4 });
+            _grid = Add(new UiSlotGrid(20, 74, 6, _view) { Cell = 50, Gap = 4 });
             _grid.Fit();
             _grid.SelectChanged = delegate { Refresh(); };
             _grid.Activate = UseSlot;
             _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source != _grid) return; int a = _view.Real(p.Index), b = _view.Real(to); if (a >= 0 && b >= 0 && a != b) _backend.Move(a, b); };
             _grid.DroppedOutside = OnDroppedOutside;
 
-            UiPanel info = Add(new UiPanel(new UiRect(16, 338, 308, 84)));
+            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 350, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 84)));
             _icon = info.Add(new UiIconView(new UiRect(10, 10, 56, 56)));
-            _name = info.Add(new UiLabel("", new UiRect(76, 6, 224, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
-            _kind = info.Add(new UiLabel("", new UiRect(76, 26, 224, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _price = info.Add(new UiLabel("", new UiRect(76, 42, 224, 16), new UiTextStyle(11, UiTheme.Gold)));
-            _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(14, 10, 280, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
-            _use = info.Add(new UiButton("사용", new UiRect(142, 52, 76, 26), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
-            _discard = info.Add(new UiButton("버리기", new UiRect(224, 52, 76, 26), delegate { ConfirmDiscard(_grid.Selected); }));
+            _name = info.Add(new UiLabel("", new UiRect(76, 6, 244, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
+            _kind = info.Add(new UiLabel("", new UiRect(76, 26, 244, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _price = info.Add(new UiLabel("", new UiRect(76, 42, 244, 16), new UiTextStyle(11, UiTheme.Gold)));
+            _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(14, 10, 300, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            _use = info.Add(new UiButton("사용", new UiRect(162, 52, 76, 26), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
+            _discard = info.Add(new UiButton("버리기", new UiRect(244, 52, 76, 26), delegate { ConfirmDiscard(_grid.Selected); }));
 
-            Add(new UiButton("정렬", new UiRect(16, 432, 64, 26), delegate { _backend.Sort(); }));
-            Add(new UiLabel("", new UiRect(86, 432, 80, 26), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left)) { TextFn = delegate { return _bag.Used.ToString(CultureInfo.InvariantCulture) + " / " + _bag.Unlocked.ToString(CultureInfo.InvariantCulture); } });
-            Add(new UiCurrencyBar(new UiRect(160, 432, 164, 26), delegate { return _wallet.List; }));
+            Add(new UiButton("정렬", new UiRect(UiWindowSize.Pad, 450, 64, 26), delegate { _backend.Sort(); }));
+            Add(new UiLabel("", new UiRect(86, 450, 80, 26), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left)) { TextFn = delegate { return _bag.Used.ToString(CultureInfo.InvariantCulture) + " / " + _bag.Unlocked.ToString(CultureInfo.InvariantCulture); } });
+            Add(new UiCurrencyBar(new UiRect(164, 450, 180, 26), delegate { return _wallet.List; }));
             _bag.Changed += Refresh;
             Refresh();
         }

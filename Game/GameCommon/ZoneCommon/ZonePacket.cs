@@ -171,7 +171,4 @@ public static class ZonePacket
     /// 조립한 패킷은 송신 함수가 복사해 가므로 반환 후에는 다시 써도 된다.
     /// </summary>
     public static byte[] ThreadBuffer => t_sendBuffer ??= new byte[ProtocolConst.MaxServerPacketBytes];
-
-    /// <summary>단조 증가 시각(ms). 하트비트 타임아웃 판정용.</summary>
-    public static long SteadyNowMs() => Environment.TickCount64;
 }

@@ -12,7 +12,7 @@ namespace GameViewer.Tests
         const ulong Self = 100;
         const ulong M1 = 0x8000000000000001UL;
 
-        static WorldModel NewWorld()
+        internal static WorldModel NewWorld()
         {
             GameData d = GameData.Load(Program.Dir("GameData"), 1);
             WorldModel w = new WorldModel(d, Self);
@@ -131,6 +131,23 @@ namespace GameViewer.Tests
             T.Eq(1L, w.UnknownPacketCount, "unknown counted");
             w.Apply(new Frame((ushort)ZonePacketType.ZcSpawnNotify, new byte[6]), 0);
             T.Eq(1L, w.MalformedPacketCount, "malformed counted");
+        }
+
+        /// <summary>전투력 통지: 받은 값이 내 전투력이 되고, 값이 바뀌면 갱신되며, 깨진 패킷은 불량으로 센다.</summary>
+        public static void CombatPower()
+        {
+            WorldModel w = NewWorld();
+            T.Eq(0u, w.MyCombatPower, "combat power unknown at start");
+            Apply(w, new ZcCombatPowerNotify { CombatPower = 505 }.ToBytes(), 0);
+            T.Eq(505u, w.MyCombatPower, "combat power applied");
+            Apply(w, new ZcCombatPowerNotify { CombatPower = 777 }.ToBytes(), 10);
+            T.Eq(777u, w.MyCombatPower, "combat power updated");
+            T.Eq(0L, w.MalformedPacketCount, "valid combat power is not malformed");
+            w.Apply(new Frame(ZcCombatPowerNotify.Type, new byte[6]), 20);
+            T.Eq(1L, w.MalformedPacketCount, "short combat power counted as malformed");
+            T.Eq(777u, w.MyCombatPower, "malformed packet keeps the last value");
+            w.Clear();
+            T.Eq(0u, w.MyCombatPower, "cleared on leave");
         }
 
         public static void DamageDeathRespawn()

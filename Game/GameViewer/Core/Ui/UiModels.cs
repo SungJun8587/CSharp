@@ -53,6 +53,8 @@ namespace GameViewer.Core.Ui
             c.Add(new ItemInfo { Id = 3001, Name = "고블린의 이빨", Kind = ItemKind.Material, Grade = 0, MaxStack = 999, BuyPrice = 0, SellPrice = 4, Desc = "고블린에게서 얻는 재료." });
             c.Add(new ItemInfo { Id = 3002, Name = "철 광석", Kind = ItemKind.Material, Grade = 0, MaxStack = 999, BuyPrice = 30, SellPrice = 8, Desc = "무기 제작에 쓰는 광석." });
             c.Add(new ItemInfo { Id = 3003, Name = "푸른 정령석", Kind = ItemKind.Material, Grade = 2, MaxStack = 99, BuyPrice = 0, SellPrice = 400, Desc = "정령의 힘이 깃든 돌. 장비 강화에 쓴다." });
+            c.Add(new ItemInfo { Id = 5001, Name = "대나무", Kind = ItemKind.Etc, Grade = 0, MaxStack = 999, BuyPrice = 0, SellPrice = 1, Desc = "싱싱한 대나무. 판다 펫의 먹이로 경험치 1을 준다." });
+            c.Add(new ItemInfo { Id = 5002, Name = "황금 대나무", Kind = ItemKind.Etc, Grade = 3, MaxStack = 999, BuyPrice = 0, SellPrice = 20, Desc = "금빛으로 빛나는 대나무. 판다 펫의 먹이로 경험치 5를 준다." });
             c.Add(new ItemInfo { Id = 4001, Name = "오래된 열쇠", Kind = ItemKind.Etc, Grade = 1, MaxStack = 1, BuyPrice = 0, SellPrice = 0, Desc = "어딘가의 문을 여는 열쇠." });
             return c;
         }

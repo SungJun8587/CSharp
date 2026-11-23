@@ -123,8 +123,23 @@ namespace GameViewer.App.Forest
 
         // ------------------------------------------------------------------ 배치
 
+        /// <summary>판다 무리가 노는 빈터(나무와 바위를 심지 않고 풀을 성기게 한다). Generate 가 채운다.</summary>
+        public List<PandaTroop.Clearing> Clearings = new List<PandaTroop.Clearing>();
+
+        /// <summary>(x, z) 가 빈터 안이면 true. margin 만큼 더 넓게 본다.</summary>
+        public bool InClearing(float x, float z, float margin)
+        {
+            for (int i = 0; i < Clearings.Count; ++i)
+            {
+                float dx = x - Clearings[i].X, dz = z - Clearings[i].Z, r = Clearings[i].R + margin;
+                if (dx * dx + dz * dz < r * r) return true;
+            }
+            return false;
+        }
+
         public ForestLayout Generate()
         {
+            Clearings = PandaTroop.Clearings(this);
             ForestLayout L = new ForestLayout();
             Rng rng = new Rng((uint)(Seed * 7919 + 17));
 
@@ -135,6 +150,7 @@ namespace GameViewer.App.Forest
                 float r = TreeRadius * (float)Math.Sqrt(rng.Float()), a = rng.Float() * 6.2831853f;
                 float x = (float)Math.Cos(a) * r, z = (float)Math.Sin(a) * r;
                 if (PathDistance(x, z) < 2.0f) continue;
+                if (InClearing(x, z, 0.4f)) continue;
                 bool ok = true;
                 for (int i = 0; i < tx.Count && ok; ++i) { float dx = tx[i] - x, dz = tz[i] - z; if (dx * dx + dz * dz < 2.3f * 2.3f) ok = false; }
                 if (!ok) continue;
@@ -155,6 +171,7 @@ namespace GameViewer.App.Forest
                 if (dl < 1e-6f) continue;
                 float off = (rng.Float() < 0.5f ? -1f : 1f) * rng.Range(1.7f, 8f);
                 float x = ax + (-dz / dl) * off, z = az + (dx / dl) * off;
+                if (InClearing(x, z, 0.3f)) continue;
                 bool ok = true;
                 for (int i = 0; i < tx.Count && ok; ++i) { float ex = tx[i] - x, ez = tz[i] - z; if (ex * ex + ez * ez < 1.1f * 1.1f) ok = false; }
                 if (!ok) continue;
@@ -171,6 +188,7 @@ namespace GameViewer.App.Forest
                 float x = (float)Math.Cos(a) * r, z = (float)Math.Sin(a) * r;
                 float pd = PathDistance(x, z);
                 float dens = pd < 0.6f ? 0f : pd < 1.5f ? (pd - 0.6f) / 0.9f * 0.7f : pd < 32f ? 1f : 0.2f;
+                if (InClearing(x, z, 0f)) dens *= 0.12f;                       // 빈터는 풀을 아주 성기게(판다 다리를 가리지 않게)
                 if (rng.Float() >= dens) continue;
                 Inst g = new Inst();
                 g.X = x; g.Z = z; g.Y = Height(x, z) - 0.03f;

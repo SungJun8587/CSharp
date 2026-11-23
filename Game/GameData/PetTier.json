@@ -1,0 +1,57 @@
+{
+  "PetTier": [
+    {
+      "Tier": 1,
+      "Name": "아기 판다",
+      "UnlockLevel": 10,
+      "Attack": 25,
+      "AttackIntervalMs": 3000,
+      "HpBonusPermille": 40,
+      "DefenseBonusPermille": 40
+    },
+    {
+      "Tier": 2,
+      "Name": "갈색 판다",
+      "UnlockLevel": 20,
+      "PriceCurrencyId": 1,
+      "Price": 8000,
+      "Attack": 33,
+      "AttackIntervalMs": 2800,
+      "HpBonusPermille": 60,
+      "DefenseBonusPermille": 60
+    },
+    {
+      "Tier": 3,
+      "Name": "푸른 판다",
+      "UnlockLevel": 30,
+      "PriceCurrencyId": 1,
+      "Price": 30000,
+      "Attack": 43,
+      "AttackIntervalMs": 2600,
+      "HpBonusPermille": 90,
+      "DefenseBonusPermille": 90
+    },
+    {
+      "Tier": 4,
+      "Name": "분홍 판다",
+      "UnlockLevel": 40,
+      "PriceCurrencyId": 2,
+      "Price": 800,
+      "Attack": 55,
+      "AttackIntervalMs": 2300,
+      "HpBonusPermille": 130,
+      "DefenseBonusPermille": 130
+    },
+    {
+      "Tier": 5,
+      "Name": "황금 판다",
+      "UnlockLevel": 50,
+      "PriceCurrencyId": 2,
+      "Price": 2000,
+      "Attack": 75,
+      "AttackIntervalMs": 2000,
+      "HpBonusPermille": 180,
+      "DefenseBonusPermille": 180
+    }
+  ]
+}

@@ -4,9 +4,9 @@
       "Id": 1001,
       "Name": "체력 물약",
       "HpHeal": 100,
-      "HotStatusId": 18,
       "CooldownMs": 1000,
-      "CooldownGroup": 1
+      "CooldownGroup": 1,
+      "HotStatusId": 18
     },
     {
       "Id": 1002,
@@ -20,9 +20,9 @@
       "Name": "고급 체력 물약",
       "HpHeal": 400,
       "StatusId": 16,
-      "HotStatusId": 19,
       "CooldownMs": 1000,
-      "CooldownGroup": 1
+      "CooldownGroup": 1,
+      "HotStatusId": 19
     },
     {
       "Id": 1005,

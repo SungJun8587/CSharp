@@ -19,7 +19,7 @@ public sealed class ZoneNode
     public GatewayZoneSession Session = null!;  // 이 존 서버와의 연결 세션
 
     internal int ActiveUsers;                   // Gateway 집계 인원(입장 진행 중 포함) — 입장 제한 기준
-    internal long LastHeartbeatMs;              // 마지막 하트비트 수신 시각(Environment.TickCount64 기준)
+    internal long LastHeartbeatMs;              // 마지막 하트비트 수신 시각(TimeUtil.MonotonicNowMillis 기준)
     internal uint ReportedUsers;                // 존이 보고한 인원(모니터링용)
     internal uint LastTickUs;
     internal uint MaxTickUs;

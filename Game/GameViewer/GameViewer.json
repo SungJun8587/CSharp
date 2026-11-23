@@ -3,6 +3,7 @@
   "Port": 7000,
   "CharId": 900001,
   "MultiInstance": true,
+  "UseAccount": false,
   "ZoneId": 1,
   "HeroId": 1,
   "DataDir": "GameData",

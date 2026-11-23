@@ -46,7 +46,10 @@ public static class GameDataLoader
     {
         table = null;
         if (!File.Exists(Path.Combine(dir, fileName)))
+        {
+            LogManager.Info("[GameData] {0} not found. treated as empty. dir={1}", fileName, dir);
             return ReadResult.Missing;
+        }
         return ReadTable(dir, fileName, out table, validate) ? ReadResult.Ok : ReadResult.Failed;
     }
 
@@ -243,7 +246,7 @@ public static class GameDataLoader
             return null;
 
         foreach (DropRow r in drops!.Drop)
-            data.Add(r.MonsterId, new DropEntry { ItemId = r.ItemId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount });
+            data.Add(r.MonsterId, new DropEntry { ItemId = r.ItemId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount, Rolls = r.Rolls });
 
         if (!data.Validate(monsters, out string error))
         {
@@ -259,6 +262,22 @@ public static class GameDataLoader
     /// Level.json(레벨 표)과 MonsterExp.json(몬스터 경험치)을 읽는다. 둘 다 선택이며, 없으면 레벨 없는 데이터(MaxLevel 0)를 돌려준다.
     /// 몬스터 경험치의 몬스터 ID가 Monster 표에 없으면 실패한다. 형식이 틀리면 null.
     /// </summary>
+    /// <summary>전투력 가중치 파일 이름. 생성 코드 표가 아니라 손으로 쓴 JSON 객체 하나다.</summary>
+    public const string CombatPowerFileName = "CombatPower.json";
+
+    /// <summary>전투력 가중치를 읽는다. 파일이 없으면 기본 가중치, 있는데 형식이 틀리거나 값이 범위를 벗어나면 null(구동 중단).</summary>
+    public static CombatPowerData? LoadCombatPower(string dir)
+    {
+        ReadResult read = ReadOptional(dir, CombatPowerFileName, out CombatPowerData? data, (t, e) =>
+        {
+            if (!t.Validate(out string error))
+                e.Add(error);
+        });
+        if (read == ReadResult.Failed)
+            return null;
+        return data ?? new CombatPowerData();
+    }
+
     public static LevelData? LoadLevels(string dir, MonsterData monsters)
     {
         LevelData data = new LevelData();
@@ -303,6 +322,74 @@ public static class GameDataLoader
         }
 
         LogManager.Info("[GameData] loaded. levels={0}, monsterExp={1}", data.MaxLevel, data.MonsterExpCount);
+        return data;
+    }
+
+    /// <summary>
+    /// PetTier.json(단계), PetLevel.json(레벨), PetFood.json(먹이)을 읽는다. 셋 다 선택이며, 모두 없으면 펫 시스템이 꺼진 데이터를 돌려준다.
+    /// 구매 재화는 재화 표에 있어야 한다. 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static PetData? LoadPets(string dir, CurrencyData currencies)
+    {
+        PetData data = new PetData();
+
+        ReadResult tr = ReadOptional(dir, PetTierRow.FileName, out PetTierTable? tiers, (t, e) => { });
+        if (tr == ReadResult.Failed)
+            return null;
+        if (tr == ReadResult.Ok)
+        {
+            foreach (PetTierRow r in tiers!.PetTier)
+            {
+                PetTierTemplate t = new PetTierTemplate
+                {
+                    Tier = r.Tier, Name = r.Name, UnlockLevel = r.UnlockLevel, PriceCurrencyId = r.PriceCurrencyId, Price = r.Price,
+                    Attack = r.Attack, AttackIntervalMs = r.AttackIntervalMs, HpBonusPermille = r.HpBonusPermille, DefenseBonusPermille = r.DefenseBonusPermille,
+                };
+                if (!data.AddTier(t))
+                {
+                    LogManager.Error("[GameData] PetTier: tier out of range or duplicate. tier={0}", r.Tier);
+                    return null;
+                }
+            }
+        }
+
+        ReadResult lr = ReadOptional(dir, PetLevelRow.FileName, out PetLevelTable? levels, (t, e) => { });
+        if (lr == ReadResult.Failed)
+            return null;
+        if (lr == ReadResult.Ok)
+        {
+            foreach (PetLevelRow r in levels!.PetLevel)
+            {
+                if (!data.AddLevel(new PetData.LevelRow { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent, BonusPermille = r.BonusPermille }))
+                {
+                    LogManager.Error("[GameData] pet level rows must be consecutive from 1. level={0}", r.Level);
+                    return null;
+                }
+            }
+        }
+
+        ReadResult fr = ReadOptional(dir, PetFoodRow.FileName, out PetFoodTable? foods, (t, e) => { });
+        if (fr == ReadResult.Failed)
+            return null;
+        if (fr == ReadResult.Ok)
+        {
+            foreach (PetFoodRow r in foods!.PetFood)
+            {
+                if (!data.AddFood(r.ItemId, r.Exp))
+                {
+                    LogManager.Error("[GameData] PetFood: itemId is 0 or duplicate. itemId={0}", r.ItemId);
+                    return null;
+                }
+            }
+        }
+
+        if (!data.Validate(currencies, out string error))
+        {
+            LogManager.Error("[GameData] pet validation failed. {0}", error);
+            return null;
+        }
+
+        LogManager.Info("[GameData] loaded. petTiers={0}, petLevels={1}, petFood={2}", data.TierCount, data.MaxLevel, data.FoodCount);
         return data;
     }
 

@@ -38,7 +38,17 @@ namespace GameViewer.App.Forest
         // ------------------------------------------------------------------ 나무
 
         /// <summary>variant 0~2: 갈색 줄기 나무, 3: 흰 줄기 나무. 같은 번호면 항상 같은 모양.</summary>
-        public static void BuildTree(int variant, out MeshData trunk, out MeshData leaves)
+        /// <summary>가지가 줄기에서 갈라지는 자리에 앉을 수 있는 자리(나무 모델 좌표, 크기 1 기준). 판다가 나무 위에 앉는 데 쓴다.</summary>
+        public struct TreePerch
+        {
+            public float X, Y, Z;           // 앉은 판다의 바닥 가운데(줄기 바깥쪽, 가지 위)
+            public float Dx, Dz;            // 줄기에서 바깥쪽을 향하는 수평 단위 벡터(판다는 줄기에 등을 대고 이쪽을 본다)
+        }
+
+        public static void BuildTree(int variant, out MeshData trunk, out MeshData leaves) { BuildTree(variant, out trunk, out leaves, null); }
+
+        /// <summary>perches 가 null 이 아니면 가지마다 앉을 자리를 채운다(모양은 그대로, 난수도 건드리지 않는다).</summary>
+        public static void BuildTree(int variant, out MeshData trunk, out MeshData leaves, List<TreePerch> perches)
         {
             bool birch = variant == 3;
             Rng rng = new Rng((uint)(1000 + variant * 977));
@@ -67,6 +77,13 @@ namespace GameViewer.App.Forest
                 V3 start = V3.Lerp(c[i0], c[i0 + 1], ff); float rs = (r[i0] + (r[i0 + 1] - r[i0]) * ff) * 0.42f;
                 float phi = k * 2.399f + rng.Range(-0.4f, 0.4f), elev = rng.Range(0.5f, 1.1f);
                 V3 dir = new V3((float)(Math.Cos(phi) * Math.Cos(elev)), (float)Math.Sin(elev), (float)(Math.Sin(phi) * Math.Cos(elev)));
+                if (perches != null)
+                {
+                    float rt = r[i0] + (r[i0 + 1] - r[i0]) * ff, off = rt + 0.26f;                 // 줄기 반지름 + 판다 몸 절반만큼 바깥
+                    TreePerch pc; pc.Dx = (float)Math.Cos(phi); pc.Dz = (float)Math.Sin(phi);
+                    pc.X = start.X + pc.Dx * off; pc.Z = start.Z + pc.Dz * off; pc.Y = start.Y + (float)Math.Tan(elev) * off + rs * 0.8f;
+                    perches.Add(pc);
+                }
                 float len = rng.Range(2.2f, 3.8f) * (1.15f - t0 * 0.5f) * (birch ? 0.8f : 1f);
                 const int bn = 5;
                 V3[] bc = new V3[bn]; float[] br = new float[bn];

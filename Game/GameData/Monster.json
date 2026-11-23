@@ -1,4 +1,4 @@
-﻿{
+{
   "Monster": [
     {
       "Id": 1,
@@ -10,9 +10,10 @@
       "AttackIntervalMs": 1500,
       "Speed": 4.5,
       "AggroRange": 8.5,
-      "LeashRange": 30,
+      "LeashRange": 30.0,
       "RespawnMs": 10000,
-      "AssistRange": 6
+      "AssistRange": 6.0,
+      "SkillId": 0
     },
     {
       "Id": 2,
@@ -24,9 +25,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 5.5,
       "AggroRange": 8.5,
-      "LeashRange": 28,
+      "LeashRange": 28.0,
       "RespawnMs": 10000,
-      "AssistRange": 6,
+      "AssistRange": 6.0,
       "SkillId": 46
     },
     {
@@ -39,9 +40,9 @@
       "AttackIntervalMs": 800,
       "Speed": 9.0,
       "AggroRange": 18.5,
-      "LeashRange": 45,
+      "LeashRange": 45.0,
       "RespawnMs": 12000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 32
     },
     {
@@ -54,9 +55,10 @@
       "AttackIntervalMs": 1100,
       "Speed": 7.5,
       "AggroRange": 10.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 12000,
-      "AssistRange": 6
+      "AssistRange": 6.0,
+      "SkillId": 0
     },
     {
       "Id": 5,
@@ -68,9 +70,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 4.0,
       "AggroRange": 8.5,
-      "LeashRange": 28,
+      "LeashRange": 28.0,
       "RespawnMs": 12000,
-      "AssistRange": 6,
+      "AssistRange": 6.0,
       "SkillId": 36
     },
     {
@@ -83,9 +85,10 @@
       "AttackIntervalMs": 1600,
       "Speed": 4.5,
       "AggroRange": 8.5,
-      "LeashRange": 28,
+      "LeashRange": 28.0,
       "RespawnMs": 14000,
-      "AssistRange": 6
+      "AssistRange": 6.0,
+      "SkillId": 0
     },
     {
       "Id": 7,
@@ -97,9 +100,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 7.0,
       "AggroRange": 12.0,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 15000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 30
     },
     {
@@ -112,9 +115,9 @@
       "AttackIntervalMs": 1000,
       "Speed": 8.5,
       "AggroRange": 14.5,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 18000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 34
     },
     {
@@ -127,9 +130,9 @@
       "AttackIntervalMs": 1600,
       "Speed": 3.0,
       "AggroRange": 10.0,
-      "LeashRange": 30,
+      "LeashRange": 30.0,
       "RespawnMs": 16000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 44
     },
     {
@@ -142,9 +145,9 @@
       "AttackIntervalMs": 1100,
       "Speed": 7.5,
       "AggroRange": 13.5,
-      "LeashRange": 38,
+      "LeashRange": 38.0,
       "RespawnMs": 17000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 31
     },
     {
@@ -157,9 +160,9 @@
       "AttackIntervalMs": 1000,
       "Speed": 9.0,
       "AggroRange": 14.5,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 18000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 45
     },
     {
@@ -172,9 +175,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 4.5,
       "AggroRange": 10.0,
-      "LeashRange": 32,
+      "LeashRange": 32.0,
       "RespawnMs": 18000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 38
     },
     {
@@ -187,9 +190,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 5.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 20000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 33
     },
     {
@@ -202,9 +205,9 @@
       "AttackIntervalMs": 900,
       "Speed": 9.0,
       "AggroRange": 14.5,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 20000,
-      "AssistRange": 6,
+      "AssistRange": 6.0,
       "SkillId": 39
     },
     {
@@ -217,9 +220,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 7.0,
       "AggroRange": 15.5,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 20000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 40
     },
     {
@@ -232,9 +235,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 4.0,
       "AggroRange": 10.0,
-      "LeashRange": 30,
+      "LeashRange": 30.0,
       "RespawnMs": 20000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 48
     },
     {
@@ -247,9 +250,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 5.5,
       "AggroRange": 14.5,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 25000,
-      "AssistRange": 12,
+      "AssistRange": 12.0,
       "SkillId": 41
     },
     {
@@ -262,9 +265,9 @@
       "AttackIntervalMs": 1600,
       "Speed": 6.0,
       "AggroRange": 15.5,
-      "LeashRange": 45,
+      "LeashRange": 45.0,
       "RespawnMs": 30000,
-      "AssistRange": 12,
+      "AssistRange": 12.0,
       "SkillId": 35
     },
     {
@@ -277,9 +280,9 @@
       "AttackIntervalMs": 1100,
       "Speed": 9.0,
       "AggroRange": 16.0,
-      "LeashRange": 45,
+      "LeashRange": 45.0,
       "RespawnMs": 25000,
-      "AssistRange": 12,
+      "AssistRange": 12.0,
       "SkillId": 37
     },
     {
@@ -292,9 +295,9 @@
       "AttackIntervalMs": 1700,
       "Speed": 5.0,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 28000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 42
     },
     {
@@ -307,9 +310,9 @@
       "AttackIntervalMs": 1800,
       "Speed": 5.5,
       "AggroRange": 14.5,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 35000,
-      "AssistRange": 12,
+      "AssistRange": 12.0,
       "SkillId": 43
     },
     {
@@ -322,9 +325,9 @@
       "AttackIntervalMs": 2000,
       "Speed": 4.0,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 40000,
-      "AssistRange": 6,
+      "AssistRange": 6.0,
       "SkillId": 49
     },
     {
@@ -367,9 +370,9 @@
       "AttackIntervalMs": 1100,
       "Speed": 4.0,
       "AggroRange": 11.5,
-      "LeashRange": 34,
+      "LeashRange": 34.0,
       "RespawnMs": 11000,
-      "AssistRange": 7
+      "AssistRange": 7.0
     },
     {
       "Id": 26,
@@ -381,9 +384,9 @@
       "AttackIntervalMs": 1000,
       "Speed": 7.0,
       "AggroRange": 14.5,
-      "LeashRange": 34,
+      "LeashRange": 34.0,
       "RespawnMs": 12000,
-      "AssistRange": 7,
+      "AssistRange": 7.0,
       "SkillId": 31
     },
     {
@@ -396,9 +399,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.0,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 12000,
-      "AssistRange": 7
+      "AssistRange": 7.0
     },
     {
       "Id": 28,
@@ -410,9 +413,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 12000,
-      "AssistRange": 8
+      "AssistRange": 8.0
     },
     {
       "Id": 29,
@@ -424,9 +427,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 13000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 46
     },
     {
@@ -439,9 +442,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 14000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 48
     },
     {
@@ -454,9 +457,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 14000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 45
     },
     {
@@ -469,9 +472,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 4.5,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 15000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 37
     },
     {
@@ -484,9 +487,9 @@
       "AttackIntervalMs": 1300,
       "Speed": 4.0,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 15000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 42
     },
     {
@@ -499,9 +502,9 @@
       "AttackIntervalMs": 1100,
       "Speed": 7.5,
       "AggroRange": 15.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 16000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 48
     },
     {
@@ -514,9 +517,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 4.0,
       "AggroRange": 12.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 16000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 31
     },
     {
@@ -529,9 +532,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 4.0,
       "AggroRange": 12.0,
-      "LeashRange": 36,
+      "LeashRange": 36.0,
       "RespawnMs": 17000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 48
     },
     {
@@ -544,9 +547,9 @@
       "AttackIntervalMs": 1100,
       "Speed": 7.5,
       "AggroRange": 15.5,
-      "LeashRange": 36,
+      "LeashRange": 36.0,
       "RespawnMs": 19000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 42
     },
     {
@@ -559,9 +562,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 4.5,
       "AggroRange": 12.5,
-      "LeashRange": 36,
+      "LeashRange": 36.0,
       "RespawnMs": 20000,
-      "AssistRange": 8,
+      "AssistRange": 8.0,
       "SkillId": 44
     },
     {
@@ -574,9 +577,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 4.5,
       "AggroRange": 12.5,
-      "LeashRange": 36,
+      "LeashRange": 36.0,
       "RespawnMs": 21000,
-      "AssistRange": 9,
+      "AssistRange": 9.0,
       "SkillId": 37
     },
     {
@@ -589,9 +592,9 @@
       "AttackIntervalMs": 1200,
       "Speed": 7.5,
       "AggroRange": 15.5,
-      "LeashRange": 36,
+      "LeashRange": 36.0,
       "RespawnMs": 22000,
-      "AssistRange": 9,
+      "AssistRange": 9.0,
       "SkillId": 33
     },
     {
@@ -604,9 +607,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 4.5,
       "AggroRange": 12.5,
-      "LeashRange": 37,
+      "LeashRange": 37.0,
       "RespawnMs": 23000,
-      "AssistRange": 9,
+      "AssistRange": 9.0,
       "SkillId": 43
     },
     {
@@ -619,9 +622,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 5.0,
       "AggroRange": 13.0,
-      "LeashRange": 37,
+      "LeashRange": 37.0,
       "RespawnMs": 24000,
-      "AssistRange": 9,
+      "AssistRange": 9.0,
       "SkillId": 36
     },
     {
@@ -634,9 +637,9 @@
       "AttackIntervalMs": 1300,
       "Speed": 8.0,
       "AggroRange": 16.0,
-      "LeashRange": 37,
+      "LeashRange": 37.0,
       "RespawnMs": 26000,
-      "AssistRange": 9,
+      "AssistRange": 9.0,
       "SkillId": 40
     },
     {
@@ -649,9 +652,9 @@
       "AttackIntervalMs": 1300,
       "Speed": 8.0,
       "AggroRange": 16.0,
-      "LeashRange": 38,
+      "LeashRange": 38.0,
       "RespawnMs": 28000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 41
     },
     {
@@ -664,9 +667,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 8.0,
       "AggroRange": 16.5,
-      "LeashRange": 38,
+      "LeashRange": 38.0,
       "RespawnMs": 30000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 32
     },
     {
@@ -679,9 +682,9 @@
       "AttackIntervalMs": 1400,
       "Speed": 8.0,
       "AggroRange": 16.5,
-      "LeashRange": 38,
+      "LeashRange": 38.0,
       "RespawnMs": 32000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 48
     },
     {
@@ -694,9 +697,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 8.5,
       "AggroRange": 17.0,
-      "LeashRange": 39,
+      "LeashRange": 39.0,
       "RespawnMs": 35000,
-      "AssistRange": 10,
+      "AssistRange": 10.0,
       "SkillId": 48
     },
     {
@@ -709,9 +712,9 @@
       "AttackIntervalMs": 1500,
       "Speed": 8.5,
       "AggroRange": 17.0,
-      "LeashRange": 40,
+      "LeashRange": 40.0,
       "RespawnMs": 39000,
-      "AssistRange": 11,
+      "AssistRange": 11.0,
       "SkillId": 49
     },
     {
@@ -724,9 +727,9 @@
       "AttackIntervalMs": 1700,
       "Speed": 9.0,
       "AggroRange": 17.5,
-      "LeashRange": 41,
+      "LeashRange": 41.0,
       "RespawnMs": 45000,
-      "AssistRange": 12,
+      "AssistRange": 12.0,
       "SkillId": 51
     },
     {
@@ -739,7 +742,7 @@
       "AttackIntervalMs": 1800,
       "Speed": 4.0,
       "AggroRange": 10.0,
-      "LeashRange": 35,
+      "LeashRange": 35.0,
       "RespawnMs": 120000
     },
     {
@@ -752,7 +755,7 @@
       "AttackIntervalMs": 1400,
       "Speed": 9.0,
       "AggroRange": 20.5,
-      "LeashRange": 55,
+      "LeashRange": 55.0,
       "RespawnMs": 90000
     },
     {
@@ -765,7 +768,7 @@
       "AttackIntervalMs": 1800,
       "Speed": 6.0,
       "AggroRange": 20.5,
-      "LeashRange": 55,
+      "LeashRange": 55.0,
       "RespawnMs": 120000
     },
     {
@@ -778,7 +781,7 @@
       "AttackIntervalMs": 2000,
       "Speed": 5.5,
       "AggroRange": 25.5,
-      "LeashRange": 70,
+      "LeashRange": 70.0,
       "RespawnMs": 180000
     }
   ]

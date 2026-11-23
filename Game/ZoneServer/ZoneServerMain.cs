@@ -25,9 +25,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     private const int ReconnectMaxMs = 5000;    // 재접속 최대 대기(지수 백오프 상한)
     private const int ReconnectJitterMs = 250;  // 게이트웨이 재시작 뒤 여러 존 서버가 같은 순간에 몰리지 않게 대기에 더하는 무작위 폭
 
-    private const int RelayJobPoolMax = 4096;
-    private static readonly System.Collections.Concurrent.ConcurrentQueue<RelayJob> s_relayJobs = new System.Collections.Concurrent.ConcurrentQueue<RelayJob>();
-    private static int s_relayJobCount;     // 풀에 든 작업 수 (ConcurrentQueue.Count는 락을 잡아 비싸므로 따로 센다)
+    private const int RelayJobPoolMax = 512;       // Core.Util.ObjectPool 은 슬롯 배열을 훑으므로 작게 둔다. 한 틱에 이보다 많이 쌓이는 초과분만 새로 만든다
+    private static readonly ObjectPool<RelayJob> s_relayJobs = new ObjectPool<RelayJob>(static () => new RelayJob(), RelayJobPoolMax);
 
     private readonly object _linkLock = new object();
     private ZoneServerOptions _options = new ZoneServerOptions();
@@ -40,6 +39,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     private bool _stopRequested;                // (_linkLock으로 보호)
     private ulong _lastRejectedJobs;           // 링크 스레드 전용
     private ulong _lastFailedJobs;
+    private byte[]? _authKey;               // Gateway 연결 인증 키(null이면 인증 안 함). Start()에서 정한다
+    private int _challengeAnswered;         // 이 연결에서 챌린지에 응답했는가(연결마다 한 번만)
     private int _registered;
     private readonly PendingRequests<bool> _registerPending = new PendingRequests<bool>(maxPerOwner: 1);   // 등록 응답 대기(연결당 하나). 링크 스레드가 Advance()로 만료시킨다
     private long _registerRequestId;
@@ -65,6 +66,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     public bool Start(ZoneServerOptions options)
     {
         _options = options;
+        if (options.AuthSecret.Length != 0 && options.AuthSecret.Length < ZoneAuth.MinSecretLength)
+        {
+            LogManager.Error("[ZoneServerMain] AuthSecret must be at least {0} characters.", ZoneAuth.MinSecretLength);
+            return false;
+        }
+        _authKey = ZoneAuth.KeyFrom(options.AuthSecret);
         lock (_linkLock)
         {
             _stopRequested = false;
@@ -119,6 +126,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         LevelData? levelData = null;
         CurrencyData? currencyData = null;
         ConsumableData? consumableData = null;
+        CombatPowerData? combatPowerData = null;
+        PetData? petData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -135,7 +144,10 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 currencyData = GameDataLoader.LoadCurrencies(options.GameDataDir, monsterData);
             if (heroData != null)
                 consumableData = GameDataLoader.LoadConsumables(options.GameDataDir, heroData);
-            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null)
+            combatPowerData = GameDataLoader.LoadCombatPower(options.GameDataDir);
+            if (currencyData != null)
+                petData = GameDataLoader.LoadPets(options.GameDataDir, currencyData);
+            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
                 return false;
@@ -155,7 +167,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         BattleZone zone;
         try
         {
-            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData);
+            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData);
             zone.Capacity = options.Capacity;
             zone.GuardEnabled = options.RequestGuardEnabled;
             zone.SetRules(allowPvp, allowDuel);
@@ -282,6 +294,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             _needReconnect = false;     // 백오프는 여기서 되돌리지 않는다: 연결만 되고 바로 끊기는 게이트웨이에 0.5초 간격으로 계속 붙지 않게, 등록 성공 때 되돌린다
         }
         Volatile.Write(ref _registered, 0);
+        Volatile.Write(ref _challengeAnswered, 0);
 
         PostGatewayReset("connected");
 
@@ -298,12 +311,15 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 {
                     if (reason != PendingFailure.Timeout)
                         return;
-                    LogManager.Warning("[ZoneServerMain] gateway did not answer registration. zoneId={0}, timeoutMs={1}", _options.ZoneId, _options.RegisterTimeoutMs);
+                    LogManager.Warning("[ZoneServerMain] gateway did not answer registration. zoneId={0}, timeoutMs={1}{2}", _options.ZoneId, _options.RegisterTimeoutMs,
+                        _authKey != null ? " (AuthSecret is set: the gateway must send a challenge, i.e. have the same ZoneAuthSecret)" : "");
                     session.Disconnect(CloseReason.IdleTimeout);
                 }));
         }
 
-        SendRegisterReq();
+        // 인증을 쓰면 Gateway 의 챌린지에 응답한 뒤(HandleChallenge)에 등록 요청을 보낸다.
+        if (_authKey == null)
+            SendRegisterReq();
     }
 
     /// <summary>
@@ -357,6 +373,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     {
         switch ((ZoneServerPacketType)PacketIO.ReadType(packet))
         {
+            case (ZoneServerPacketType)ZoneAuthPacketType.Challenge: return HandleChallenge(packet);
             case ZoneServerPacketType.ZoneRegisterRes: return HandleRegisterRes(packet);
             case ZoneServerPacketType.ZoneEnterReq: return HandleEnterReq(packet);
             case ZoneServerPacketType.ZoneLeaveReq: return HandleLeaveReq(packet);
@@ -366,6 +383,23 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 LogThrottle.Error("zone.unknown-packet", 5000, "[ZoneServerMain] unknown packet type from gateway: {0}", PacketIO.ReadType(packet));
                 return false;
         }
+    }
+
+    /// <summary>Gateway의 인증 챌린지에 응답하고 등록 요청을 보낸다. 인증 비밀이 없거나 연결당 두 번째 챌린지면 프로토콜 위반으로 본다.</summary>
+    private bool HandleChallenge(ReadOnlySpan<byte> packet)
+    {
+        byte[]? key = _authKey;
+        if (key == null)
+        {
+            LogManager.Error("[ZoneServerMain] gateway requires authentication but AuthSecret is not set. zoneId={0}", _options.ZoneId);
+            return false;
+        }
+        if (!ZoneAuth.TryReadChallenge(packet, out ReadOnlySpan<byte> challenge) || Interlocked.Exchange(ref _challengeAnswered, 1) != 0)
+            return false;
+
+        _link?.Send(ZoneAuth.BuildAuth(ZoneAuth.ComputeMac(key, challenge)));
+        SendRegisterReq();
+        return true;
     }
 
     /// <summary>등록 응답. 성공하면 하트비트를 시작하고, 거부되면 프로세스 종료를 요청한다.</summary>
@@ -421,7 +455,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         ulong charId = req.CharId;
         uint heroId = req.HeroId;
         BattleZone? zone = _zone;
-        bool posted = zone != null && zone.Post(z => ((BattleZone)z).HandleEnter(sessionId, charId, heroId));
+        bool posted = zone != null && zone.PostControl(z => ((BattleZone)z).HandleEnter(sessionId, charId, heroId));
         if (!posted)
         {
             ZoneEnterRes res = new ZoneEnterRes { ClientSessionId = sessionId, CharId = charId, Success = 0, Reason = (byte)ZoneEnterResult.ZoneError };
@@ -438,12 +472,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
 
         PlayerState state = req.State;
         BattleZone? zone = _zone;
-        if (zone == null || !zone.Post(z => ((BattleZone)z).HandleRestore(state)))
-            LogThrottle.Warning("zoneserver.restore-dropped", 1000, "[ZoneServerMain] state restore dropped (zone inbox full or stopped). charId={0}", state.CharId);
+        if (zone == null || !zone.PostControl(z => ((BattleZone)z).HandleRestore(state)))
+            LogThrottle.Warning("zoneserver.restore-dropped", 1000, "[ZoneServerMain] state restore dropped (zone stopped). charId={0}", state.CharId);
         return true;
     }
 
-    /// <summary>퇴장 요청을 존 입력 큐로 넘긴다. 큐가 가득 차 넘기지 못하면 엔티티가 존에 남을 수 있으므로 경고를 남긴다.</summary>
+    /// <summary>퇴장 요청을 존 입력 큐로 넘긴다. 제어 작업은 큐 상한을 받지 않으므로 존이 멈춘 경우에만 실패한다(그 경우 경고).</summary>
     private bool HandleLeaveReq(ReadOnlySpan<byte> packet)
     {
         if (!ZoneLeaveReq.TryRead(packet, out ZoneLeaveReq req))
@@ -452,9 +486,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         ulong sessionId = req.ClientSessionId;
         ulong charId = req.CharId;
         BattleZone? zone = _zone;
-        bool posted = zone != null && zone.Post(z => ((BattleZone)z).HandleLeave(sessionId, charId));
+        bool posted = zone != null && zone.PostControl(z => ((BattleZone)z).HandleLeave(sessionId, charId));
         if (!posted)
-            LogThrottle.Warning("zoneserver.leave-dropped", 1000, "[ZoneServerMain] leave request dropped (zone inbox full or stopped). charId={0}", charId);
+            LogThrottle.Warning("zoneserver.leave-dropped", 1000, "[ZoneServerMain] leave request dropped (zone stopped). charId={0}", charId);
         return true;
     }
 
@@ -476,11 +510,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         if (zone == null)
             return true;
 
-        RelayJob? job;
-        if (s_relayJobs.TryDequeue(out job))
-            Interlocked.Decrement(ref s_relayJobCount);
-        else
-            job = new RelayJob();
+        RelayJob job = s_relayJobs.Rent();
         job.Set(sessionId, payload);
         if (!zone.Post(job.RunFn))
             job.Release();          // 큐가 가득 찼거나 정지 중
@@ -524,11 +554,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(_buf);
             _buf = Array.Empty<byte>();
-            if (Volatile.Read(ref s_relayJobCount) < RelayJobPoolMax)
-            {
-                Interlocked.Increment(ref s_relayJobCount);
-                s_relayJobs.Enqueue(this);
-            }
+            s_relayJobs.Return(this);
         }
     }
 
@@ -665,9 +691,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     /// </summary>
     private void LinkLoop()
     {
-        long nextReconnect = Environment.TickCount64;
-        long nextHeartbeat = Environment.TickCount64;
-        long nextMetrics = Environment.TickCount64 + _options.MetricsIntervalMs;
+        long nextReconnect = TimeUtil.MonotonicNowMillis();
+        long nextHeartbeat = TimeUtil.MonotonicNowMillis();
+        long nextMetrics = TimeUtil.MonotonicNowMillis() + _options.MetricsIntervalMs;
 
         while (true)
         {
@@ -683,7 +709,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 if (_stopRequested)
                     return;
 
-                now = Environment.TickCount64;
+                now = TimeUtil.MonotonicNowMillis();
                 if (_needReconnect && now >= nextReconnect)
                 {
                     _needReconnect = false;
@@ -705,7 +731,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                     if (!posted && !_stopRequested)
                         _needReconnect = true;
                 }
-                nextReconnect = Environment.TickCount64 + backoffMs;
+                nextReconnect = TimeUtil.MonotonicNowMillis() + backoffMs;
             }
 
             if (_options.MetricsIntervalMs != 0 && now >= nextMetrics)

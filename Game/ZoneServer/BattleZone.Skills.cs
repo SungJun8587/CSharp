@@ -121,6 +121,7 @@ public sealed partial class BattleZone
             return;
 
         SendSkillBook(player);
+        RefreshCombatPower(player, false);
         SendCurrency(player, hero!.Unlocks[req.SkillId].PriceCurrencyId, 0);
         SaveNow(player);
     }

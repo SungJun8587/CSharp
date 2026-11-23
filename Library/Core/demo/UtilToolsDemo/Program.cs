@@ -1123,6 +1123,7 @@ internal static class Program
         JobQueueTests.Run(Check);
         ImportedUtilTests.Run(Check);
         NamedTimersTests.Run(Check);
+        PasswordHasherTests.Run(Check);
 
         Console.WriteLine(s_failures == 0 ? "\nALL PASS" : $"\n{s_failures} FAILED");
         return s_failures == 0 ? 0 : 1;

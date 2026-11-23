@@ -23,10 +23,9 @@ namespace GameViewer.App.Render
         private readonly CombatHud _combat;
         private readonly LiveHud _live;
         private readonly WindowsHud _win;
-        private readonly SkillBookHud _book;
         private readonly TipBox _tip;
         private readonly MiniMapView _mini;
-        public HudRenderer(Resources res) { _res = res; _combat = new CombatHud(res); _live = new LiveHud(res); _win = new WindowsHud(res); _book = new SkillBookHud(res); _tip = new TipBox(res); _mini = new MiniMapView(res); }
+        public HudRenderer(Resources res) { _res = res; _combat = new CombatHud(res); _live = new LiveHud(res); _win = new WindowsHud(res); _tip = new TipBox(res); _mini = new MiniMapView(res); }
 
         // 화면 위: 왼쪽 위에 경험치 막대(그 아래 정보 창), 오른쪽 위에 재화.
         // 화면 아래: 가운데 스킬 독(기본 공격 + 스킬 칸), 그 양옆에 체력 구슬(왼쪽)과 MP 구슬(오른쪽). 미니맵은 오른쪽 아래.
@@ -35,6 +34,7 @@ namespace GameViewer.App.Render
         public const float InfoW = 400f;
         private const float WalletRowH = ExpBarH, WalletColGap = 8f;      // 골드 알약 높이는 경험치바와 같다
         /// <summary>맨 윗줄: 왼쪽에 경험치바, 그 바로 오른쪽에 재화 알약(가로 한 줄)과 도움말 칩, 오른쪽 끝에 창 열기 단추 줄(UiDock).</summary>
+        private const float CombatPowerY = ExpBarY + ExpBarH + 5f, CombatPowerH = 22f, CombatPowerW = 176f;
         public const float DockTop = ExpBarY, WalletTop = ExpBarY, WalletX = ExpBarX + InfoW + 14f;
         /// <summary>보스 체력바를 맨 윗줄(경험치바/재화 줄)보다 이만큼 아래에 둔다.</summary>
         public const float BossDrop = 44f;
@@ -81,6 +81,9 @@ namespace GameViewer.App.Render
             return new RectangleF(v.Width - size - 12, v.Height - wh * k - 12, ww * k, wh * k);
         }
 
+        /// <summary>접속/로그인/입장 진행 안내만 그린다(월드 없이 시작 배경 위에 얹을 때).</summary>
+        public void DrawConnectionOverlay(IGfx g, ViewerSession s, ViewState v, long now) { _live.DrawConnection(g, s, v, now); }
+
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
             DrawInfoPanel(g, s, pilot, v, now);
@@ -92,7 +95,7 @@ namespace GameViewer.App.Render
                 DrawPotions(g, s, v, now);
                 DrawSlotDrag(g, s, v);
             }
-            if (s.State == SessionState.InZone && s.World.Self != null) { DrawExpBar(g, s, v, now); SpawnCoins(s, now); DrawWallet(g, s, v, now); DrawCoins(g, s, v, now); }
+            if (s.State == SessionState.InZone && s.World.Self != null) { DrawExpBar(g, s, v, now); DrawCombatPower(g, s, now); SpawnCoins(s, now); DrawWallet(g, s, v, now); DrawCoins(g, s, v, now); }
             _combat.Draw(g, s, v, now);
             if (s.State == SessionState.InZone) _live.DrawCombo(g, s, v, now);
            
@@ -105,7 +108,6 @@ namespace GameViewer.App.Render
            
             if (v.HeroSelectOpen) DrawHeroSelect(g, s, v);
             if (v.ZoneSelectOpen) DrawZoneSelect(g, s, v);
-            if (v.SkillBookOpen && s.State == SessionState.InZone) _book.Draw(g, s, v, now);
             if (v.MapOpen && s.State == SessionState.InZone) _win.DrawWorldMap(g, s, v, now);
             if (s.State == SessionState.InZone && s.World.Self != null) DrawSkillTip(g, s, v, now);
             if (v.SettingsOpen && !v.KeysOpen) _win.DrawSettings(g, v, now);
@@ -235,13 +237,13 @@ namespace GameViewer.App.Render
                 if (kv.Value.IsMonster) ++monsters; else ++players;
                 if (kv.Value.Dead) ++dead;
             }
-            float x = 10, y = ExpBarY + ExpBarH + 13;          // 경험치바에서 13px 아래
+            float x = 10, y = CombatPowerY + CombatPowerH + 9;          // 전투력 알약 아래
             List<string> lines = new List<string>();
             lines.Add(s.StatusText);
             if (w.Self != null)
             {
                 float px, py; w.Self.PosAt(now, out px, out py);
-                lines.Add("영웅 " + s.Data.HeroName(s.HeroId) + "  위치 (" + px.ToString("0.0") + ", " + py.ToString("0.0") + ")");
+                lines.Add("영웅 " + s.Data.HeroName(s.HeroId) + "  전투력 " + (w.MyCombatPower > 0 ? w.MyCombatPower.ToString("N0") : "-") + "  위치 (" + px.ToString("0.0") + ", " + py.ToString("0.0") + ")");
             }
             lines.Add("시야 내 플레이어 " + players + " / 몬스터 " + monsters + (dead > 0 ? " (시체 " + dead + ")" : ""));
             lines.Add("처치 " + w.KillsBySelf + "  사망 " + w.SelfDeaths + "  준 피해 " + w.DamageDealtBySelf + "  받은 피해 " + w.DamageTakenBySelf);
@@ -408,6 +410,24 @@ namespace GameViewer.App.Render
         /// 왼쪽에 레벨, 가운데에 현재/필요 경험치와 퍼센트(10% 눈금). 최대 레벨이면 금색 MAX, 레벨 표가 없는 서버(MyExpToNext 0)면 비워 둔다.
         /// 레벨 업 직후에는 막대가 잠깐 번쩍인다.
         /// </summary>
+        /// <summary>경험치바 아래 전투력 알약(눌러서 영웅 정보 창을 연다). 클릭 판정에 쓰는 영역.</summary>
+        public static RectangleF CombatPowerRect() { return new RectangleF(ExpBarX, CombatPowerY, CombatPowerW, CombatPowerH); }
+
+        /// <summary>전투력 알약. 값이 오른 직후(레벨 업, 스킬 구매)에는 1.4초 동안 금색으로 반짝인다.</summary>
+        private void DrawCombatPower(IGfx g, ViewerSession s, long now)
+        {
+            RectangleF r = CombatPowerRect();
+            uint cp = s.World.MyCombatPower;
+            bool flash = s.World.CombatPowerRaisedMs > 0 && now - s.World.CombatPowerRaisedMs < 1400;
+            using (GraphicsPath pill = P.RoundPath(r.X, r.Y, r.Width, r.Height, 8))
+            {
+                g.FillPath(_res.Brush(flash ? Color.FromArgb(226, 96, 66, 12) : Color.FromArgb(206, 12, 14, 24)), pill);
+                g.DrawPath(_res.Pen(flash ? Color.FromArgb(255, 255, 214, 110) : Color.FromArgb(140, 214, 170, 80), 1.2f), pill);
+            }
+            g.DrawString("전투력", _res.Small, _res.Brush(Color.FromArgb(190, 200, 205)), new RectangleF(r.X + 10f, r.Y, 52f, r.Height), _leftMid);
+            g.DrawString(cp > 0 ? cp.ToString("N0") : "-", _res.Bold, _res.Brush(flash ? Color.FromArgb(255, 240, 170) : Color.FromArgb(255, 218, 120)), new RectangleF(r.X + 60f, r.Y, r.Width - 70f, r.Height), _rightMid);
+        }
+
         private void DrawExpBar(IGfx g, ViewerSession s, ViewState v, long now)
         {
             WorldModel wm = s.World;
@@ -820,7 +840,7 @@ namespace GameViewer.App.Render
         /// <summary>마우스가 올라간 스킬 칸의 설명(이름/모양/사거리/재사용/피해/효과)을 칸 위에 띄운다. 다른 창이 열려 있으면 띄우지 않는다.</summary>
         private void DrawSkillTip(IGfx g, ViewerSession s, ViewState v, long now)
         {
-            if (!v.HasMouse || v.SettingsOpen || v.KeysOpen || v.MapOpen || v.HeroSelectOpen || v.ZoneSelectOpen || v.SkillBookOpen || v.ChatActive) return;
+            if (!v.HasMouse || v.SettingsOpen || v.KeysOpen || v.MapOpen || v.HeroSelectOpen || v.ZoneSelectOpen || v.ChatActive) return;
             int count = s.MySkills.Count, n = Math.Min(9, count);
             for (int i = 0; i <= n; ++i)
             {

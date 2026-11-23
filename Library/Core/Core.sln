@@ -7,27 +7,27 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Util", "Util\Core.Util
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Net", "Net\Core.Net.csproj", "{B237CCB3-B44A-4B8A-A288-A8024CE5DBE1}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "demo", "demo", "{0BD3F893-E170-4BC6-B154-9769FCD36889}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Demo", "Demo", "{0BD3F893-E170-4BC6-B154-9769FCD36889}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.UtilDemo", "demo\UtilDemo\Core.UtilDemo.csproj", "{BCA961F2-4327-47A4-AEA5-3A27E7BDCC4B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.UtilDemo", "Demo\UtilDemo\Core.UtilDemo.csproj", "{BCA961F2-4327-47A4-AEA5-3A27E7BDCC4B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.NetDemo", "demo\NetDemo\Core.NetDemo.csproj", "{6943377F-2122-44E5-8026-B38180138991}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.NetDemo", "Demo\NetDemo\Core.NetDemo.csproj", "{6943377F-2122-44E5-8026-B38180138991}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.NetLogDemo", "demo\NetLogDemo\Core.NetLogDemo.csproj", "{86B35311-F311-4E9B-8D9E-5272154CA8DE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.NetLogDemo", "Demo\NetLogDemo\Core.NetLogDemo.csproj", "{86B35311-F311-4E9B-8D9E-5272154CA8DE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.DispatcherDemo", "demo\DispatcherDemo\Core.DispatcherDemo.csproj", "{E0B69682-CB85-421F-B56E-71B8083A281A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.DispatcherDemo", "Demo\DispatcherDemo\Core.DispatcherDemo.csproj", "{E0B69682-CB85-421F-B56E-71B8083A281A}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Redis", "Redis\Core.Redis.csproj", "{DA4A32BC-AD62-44ED-9D4A-61332F6D1712}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.RedisDemo", "demo\RedisDemo\Core.RedisDemo.csproj", "{27A54CFA-24EE-4DA1-8631-263FAF230DE1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.RedisDemo", "Demo\RedisDemo\Core.RedisDemo.csproj", "{27A54CFA-24EE-4DA1-8631-263FAF230DE1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.ThreadDemo", "demo\ThreadDemo\Core.ThreadDemo.csproj", "{B46F7A1F-099D-41DA-8111-BCBA3A9BCAC7}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.ThreadDemo", "Demo\ThreadDemo\Core.ThreadDemo.csproj", "{B46F7A1F-099D-41DA-8111-BCBA3A9BCAC7}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.UtilToolsDemo", "demo\UtilToolsDemo\Core.UtilToolsDemo.csproj", "{1C9EF590-B2AC-4FD6-9434-754DC3D9F724}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.UtilToolsDemo", "Demo\UtilToolsDemo\Core.UtilToolsDemo.csproj", "{1C9EF590-B2AC-4FD6-9434-754DC3D9F724}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Data", "Data\Core.Data.csproj", "{3C5E7A19-4D2B-4F60-8A91-5B7C9D1E2F34}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.DataDemo", "demo\DataDemo\Core.DataDemo.csproj", "{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.DataDemo", "Demo\DataDemo\Core.DataDemo.csproj", "{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Ui", "Ui\Core.Ui.csproj", "{F14D7385-2A6B-44D2-A4FD-A8BA8B077D58}"
 EndProject

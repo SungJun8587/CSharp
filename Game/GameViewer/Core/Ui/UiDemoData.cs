@@ -14,6 +14,8 @@ namespace GameViewer.Core.Ui
         public readonly UiMailbox Mailbox = new UiMailbox();
         public readonly List<UiShopEntry> Goods = new List<UiShopEntry>();
         public IInventoryBackend InventoryBackend;
+        public IUiSkillBookSource SkillBookSource = new FixedSkillBookSource(new UiSkillBookInfo());
+        public IUiHeroSource HeroSource = new FixedHeroInfo(new UiHeroInfo { Name = "영웅" });
         public readonly IShopBackend ShopBackend;
         public readonly IMailBackend MailBackend;
 
@@ -42,10 +44,12 @@ namespace GameViewer.Core.Ui
             MailBackend = new LocalMailBackend(Mailbox, Bag, Wallet);
         }
 
-        /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결된다. (상점/우편은 아직 데모다)</summary>
-        public void UseServerData(System.Func<ViewerSession> session)
+        /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결되고, 영웅 정보 창은 세션이 아는 값을 읽는다. (상점/우편은 아직 데모다)</summary>
+        public void UseServerData(System.Func<ViewerSession> session, System.Func<long> nowMs)
         {
             InventoryBackend = new ServerInventoryBackend(Bag, session);
+            HeroSource = new ServerHeroInfo(session);
+            SkillBookSource = new ServerSkillBookSource(session, nowMs);
             Bag.Clear();
             Wallet.Clear();
         }
@@ -53,6 +57,8 @@ namespace GameViewer.Core.Ui
         /// <summary>창 공장을 관리자에 등록한다(열 때마다 새 창을 만들고 모델은 공유한다).</summary>
         public void Register(UiManager m, Logic.ViewSettings settings, System.Action settingsChanged)
         {
+            m.Register(HeroWindow.WindowId, () => new HeroWindow(HeroSource));
+            m.Register(SkillBookWindow.WindowId, () => new SkillBookWindow(SkillBookSource));
             m.Register(InventoryWindow.WindowId, () => new InventoryWindow(Bag, Wallet, InventoryBackend));
             m.Register(ShopWindow.WindowId, () => new ShopWindow("잡화 상점", Goods, Bag, Wallet, ShopBackend));
             m.Register(MailWindow.WindowId, () => new MailWindow(Mailbox, Catalog, MailBackend));

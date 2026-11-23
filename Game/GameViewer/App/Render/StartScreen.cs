@@ -39,13 +39,15 @@ namespace GameViewer.App.Render
         private string TipText(int i)
         {
             string a = KeyBindings.KeyName(Keys.Get(BindAction.AutoBattle)), hh = KeyBindings.KeyName(Keys.Get(BindAction.HeroSelect)), b = KeyBindings.KeyName(Keys.Get(BindAction.SelectBoss));
-            switch (i % 5)
+            switch (i % TipCount)
             {
                 case 0: return "좌클릭으로 이동하고 몬스터를 누르면 쫓아가서 공격합니다";
                 case 1: return KeyBindings.KeyName(Keys.Get(BindAction.Skill1)) + "~" + KeyBindings.KeyName(Keys.Get(BindAction.Skill9)) + " 키로 영웅 스킬을 쓰고, " + a + " 키로 자동 전투를 켤 수 있습니다";
                 case 2: return "게임 중 " + hh + " 키로 언제든 다른 영웅으로 다시 접속할 수 있습니다";
                 case 3: return b + " 키는 가장 가까운 보스에게 몬스터를 무시하고 돌진합니다 (다른 키나 클릭으로 멈춤)";
-                default: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 설정(F2)에서 바꿀 수 있습니다";
+                case 4: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 설정(F2)에서 바꿀 수 있습니다";
+                case 5: return "배경의 숲길에서 대나무를 먹거나 뒹굴며 노는 아기 판다들을 찾아보세요";
+                default: return "영웅 선택 화면에서 영웅을 끌어 돌리면 360도로 둘러볼 수 있습니다";
             }
         }
 
@@ -178,7 +180,7 @@ namespace GameViewer.App.Render
             // 배경 우선순위: 3D 숲(OpenGL) > Assets/backdrop 이미지 > 초록 그라데이션. 숲을 만드는 동안(Pending)과 GL 을 못 쓸 때(Unavailable)는 다음 것으로 넘어간다.
             // 로딩 화면에서는 숲이 아직 준비 안 됐으면 여기서 GL 을 초기화하지 않는다(그 프레임이 길어져 로딩바가 안 보인다). 준비는 로딩 단계에서 따로 한다.
             ForestResult fr = (_loadingScreen && !ForestBackdrop.IsReady) ? ForestResult.Pending : ForestBackdrop.Draw(g, w, h);
-            if (fr == ForestResult.Drawn) { g.FillRectangle(_res.Brush(Math.Max(40, dark - 90), 4, 10, 6), 0, 0, w, h); _forestDrawn = true; }
+            if (fr == ForestResult.Drawn) { g.FillRectangle(_res.Brush(Math.Max(8, dark - 90), 4, 10, 6), 0, 0, w, h); _forestDrawn = true; }
             else if (Backdrop.Draw(g, w, h)) g.FillRectangle(_res.Brush(dark, 4, 10, 6), 0, 0, w, h);
             else
             {
@@ -187,11 +189,29 @@ namespace GameViewer.App.Render
             }
         }
 
-        private void Title(IGfx g, int w, int h)
+        /// <summary>계정 로그인/캐릭터 선택 화면의 배경(3D 숲 + 제목). 월드와 HUD 는 존에 들어간 뒤에만 그린다.</summary>
+        public void DrawAccountBackdrop(IGfx g, int w, int h)
         {
-            RectangleF r = new RectangleF(0, Math.Max(14f, h * 0.05f), w, 50);
-            _res.OutlinedText(g, "GAME VIEWER", _res.Huge, Color.FromArgb(255, 235, 150), w / 2f, r.Y, TitleFmt(w));
-            g.DrawString("MMORPG 필드 전투 뷰어", _res.Normal, _res.Brush(Color.FromArgb(210, 225, 210)), new RectangleF(0, r.Y + 42, w, 22), _res.Center);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            Background(g, w, h, 90);
+            long now = Environment.TickCount64;
+            LoadingShade(g, w, h);
+            LoadingMotes(g, w, h, now);
+            LogoGlow(g, w, h, 1f, now);
+            Title(g, w, h);
+            LogoRule(g, w, h, 1f);
+        }
+
+        private void Title(IGfx g, int w, int h) { Title(g, w, h, 1f, 0f); }
+
+        /// <summary>제목과 부제. alpha 로 페이드, dy 로 위아래 이동(로딩 화면 입장 연출).</summary>
+        private void Title(IGfx g, int w, int h, float alpha, float dy)
+        {
+            if (alpha < 0.01f) return;
+            RectangleF r = new RectangleF(0, Math.Max(14f, h * 0.05f) + dy, w, 50);
+            _res.OutlinedText(g, "GAME VIEWER", _res.Huge, Color.FromArgb((int)(255 * alpha), 255, 235, 150), w / 2f, r.Y, TitleFmt(w));
+            g.DrawString("MMORPG 필드 전투 뷰어", _res.Normal, _res.Brush(Color.FromArgb((int)(210 * alpha), 225, 235, 215)), new RectangleF(0, r.Y + 42, w, 22), _res.Center);
         }
 
         /// <summary>3D 숲을 쓰지 못할 때(사용 안 함/오류) 원인을 화면 왼쪽 아래에 작게 적는다. 정상이면 아무것도 그리지 않는다.</summary>
@@ -211,34 +231,168 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 로딩
 
+        private long _loadStart = -1, _loadLast = -1;        // 이번 로딩 화면이 처음 그려진 시각(입장 연출용)과 마지막으로 그려진 시각
+        private const int TipCount = 7;
+
+        private static float Ease(float t) { t = Math.Max(0f, Math.Min(1f, t)); return t * t * (3f - 2f * t); }
+        private static Color Lerp(Color a, Color b, float t) { t = Math.Max(0f, Math.Min(1f, t)); return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
+
+        /// <summary>양 끝이 반원인 알약 모양 길(채우기/테두리/클립용). 호출한 쪽이 닫는다.</summary>
+        private static GraphicsPath Pill(float x, float y, float w, float h)
+        {
+            GraphicsPath p = new GraphicsPath();
+            float r = Math.Min(h, w) / 2f;
+            if (r < 0.5f) { p.AddRectangle(new RectangleF(x, y, Math.Max(1f, w), Math.Max(1f, h))); return p; }
+            p.AddArc(x, y, 2 * r, 2 * r, 90f, 180f);
+            p.AddArc(x + w - 2 * r, y, 2 * r, 2 * r, 270f, 180f);
+            p.CloseFigure();
+            return p;
+        }
+
         /// <summary>로딩 화면. shown 은 화면에 보이는 진행률(0..1), label 은 지금 읽는 것.</summary>
         public void DrawLoading(IGfx g, int w, int h, float shown, string label, long now)
         {
             shown = Math.Max(0f, Math.Min(1f, shown));
+            if (_loadStart < 0 || now - _loadLast > 1500) _loadStart = now;            // 한동안 안 그렸다면 새 로딩: 입장 연출을 처음부터
+            _loadLast = now;
+            float age = (now - _loadStart) / 1000f;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
             _loadingScreen = true;
-            Background(g, w, h, 150);
+            Background(g, w, h, 90);
             _loadingScreen = false;
-            Title(g, w, h);
+            LoadingShade(g, w, h);
+            LoadingMotes(g, w, h, now);
+
+            float ta = Ease((age - 0.15f) / 0.9f);                                       // 제목은 살짝 늦게, 위에서 내려오며 나타난다
+            LogoGlow(g, w, h, ta, now);
+            Title(g, w, h, ta, (1f - ta) * -16f);
+            LogoRule(g, w, h, ta);
             ForestNote(g, w, h);
-            float bw = Math.Min(560f, w - 80f), bh = 18f, x = (w - bw) / 2f, y = h * 0.60f;
-            g.DrawString(label.Length > 0 ? "불러오는 중 - " + label : (shown >= 1f ? "준비 완료" : "불러오는 중"), _res.Normal, _res.Brush(Color.FromArgb(235, 240, 235)), x, y - 30);
-            g.DrawString((int)(shown * 100f) + "%", _res.Bold, _res.Brush(Color.FromArgb(255, 235, 150)), new RectangleF(x, y - 30, bw, 22), RightFmt());
-            g.FillRectangle(_res.Brush(170, 8, 12, 10), x - 3, y - 3, bw + 6, bh + 6);
-            g.DrawRectangle(_res.Pen(200, 200, 220, 190, 1.2f), x - 3, y - 3, bw + 6, bh + 6);
-            float fw = bw * shown;
-            if (fw >= 1f)
+
+            float bw = Math.Min(640f, w - 120f), bh = 14f, x = (w - bw) / 2f, y = h * 0.62f;
+            float ba = Ease((age - 0.35f) / 0.7f);                                       // 막대와 안내도 따라서 나타난다
+            LoadingBar(g, x, y + (1f - ba) * 14f, bw, bh, shown, label, now, ba);
+            LoadingTip(g, w, y + 44f + (1f - ba) * 14f, now, ba);
+            LoadingCredit(g, w, h, ba);
+
+            float black = 1f - Ease(age / 0.8f);                                         // 검은 화면에서 서서히 밝아진다
+            if (black > 0.01f) g.FillRectangle(_res.Brush((int)(255 * black), 0, 0, 0), 0, 0, w, h);
+        }
+
+        /// <summary>위아래를 어둡게 눌러 영화처럼 보이게 하고(제목과 막대가 숲 위에서 읽힌다), 양옆도 살짝 어둡게 한다.</summary>
+        private void LoadingShade(IGfx g, int w, int h)
+        {
+            float th = h * 0.30f, bh = h * 0.38f, sw = w * 0.16f;
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(0, 0, w, th), Color.FromArgb(85, 3, 8, 5), Color.FromArgb(0, 3, 8, 5), LinearGradientMode.Vertical)) g.FillRectangle(b, 0, 0, w, th);
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(0, h - bh, w, bh + 1), Color.FromArgb(0, 3, 8, 5), Color.FromArgb(105, 3, 8, 5), LinearGradientMode.Vertical)) g.FillRectangle(b, 0, h - bh, w, bh + 1);
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(0, 0, sw, h), Color.FromArgb(40, 3, 8, 5), Color.FromArgb(0, 3, 8, 5), LinearGradientMode.Horizontal)) g.FillRectangle(b, 0, 0, sw, h);
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(w - sw, 0, sw, h), Color.FromArgb(0, 3, 8, 5), Color.FromArgb(40, 3, 8, 5), LinearGradientMode.Horizontal)) g.FillRectangle(b, w - sw, 0, sw, h);
+        }
+
+        /// <summary>떠다니는 반딧불/먼지 빛. 시간의 함수라 상태가 없다.</summary>
+        private void LoadingMotes(IGfx g, int w, int h, long now)
+        {
+            float t = now / 1000f;
+            for (int i = 0; i < 40; ++i)
             {
-                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y, Math.Max(2f, fw), bh), Color.FromArgb(150, 230, 120), Color.FromArgb(60, 160, 90), LinearGradientMode.Vertical))
-                    g.FillRectangle(b, x, y, fw, bh);
-                g.FillRectangle(_res.Brush(60, 255, 255, 255), x, y, fw, 5);
-                // 지나가는 빛줄기
-                float sx = x + (float)((now % 1400) / 1400.0) * (fw + 60f) - 40f;
-                GfxState old = g.Save();
-                g.SetClip(new RectangleF(x, y, fw, bh));
-                g.FillRectangle(_res.Brush(55, 255, 255, 255), sx, y, 26, bh);
-                g.Restore(old);
+                float x0 = global::Core.Gfx.FNoise.Hash01(i, 1, 41), sp = 0.010f + 0.022f * global::Core.Gfx.FNoise.Hash01(i, 2, 41), ph = global::Core.Gfx.FNoise.Hash01(i, 3, 41) * 6.2832f;
+                float rise = global::Core.Gfx.FNoise.Hash01(i, 4, 41) + t * sp; rise -= (float)Math.Floor(rise);
+                float px = x0 * w + (float)Math.Sin(t * 0.55f + ph) * 22f, py = h * (1.02f - rise * 1.04f);
+                float fade = (float)Math.Sin(rise * Math.PI);                                   // 아래/위 끝에서 사라진다
+                float tw = 0.55f + 0.45f * (float)Math.Sin(t * (1.4f + global::Core.Gfx.FNoise.Hash01(i, 5, 41)) + ph);
+                float a = fade * tw, r = 1.3f + 2.2f * global::Core.Gfx.FNoise.Hash01(i, 6, 41);
+                if (a < 0.03f) continue;
+                g.FillEllipse(_res.Brush((int)(a * 38), 255, 236, 170), px - r * 3f, py - r * 3f, r * 6f, r * 6f);
+                g.FillEllipse(_res.Brush((int)(a * 200), 255, 244, 200), px - r, py - r, r * 2f, r * 2f);
             }
-            g.DrawString(TipText((int)((now / 3500) % 5)), _res.Small, _res.Brush(Color.FromArgb(200, 215, 200)), new RectangleF(0, y + 36, w, 20), _res.Center);
+        }
+
+        /// <summary>제목 뒤의 은은한 금빛 번짐(천천히 숨 쉰다).</summary>
+        private void LogoGlow(IGfx g, int w, int h, float alpha, long now)
+        {
+            float cy = Math.Max(14f, h * 0.05f) + 30f, br = 0.85f + 0.15f * (float)Math.Sin(now / 900.0);
+            for (int k = 0; k < 4; ++k)
+            {
+                float rx = 150f + k * 70f, ry = 26f + k * 16f;
+                g.FillEllipse(_res.Brush((int)((20 - k * 4) * alpha * br), 255, 220, 120), w / 2f - rx, cy - ry, rx * 2f, ry * 2f);
+            }
+        }
+
+        /// <summary>부제 아래의 장식선: 가운데 마름모, 양쪽으로 옅어지는 금색 줄.</summary>
+        private void LogoRule(IGfx g, int w, int h, float alpha)
+        {
+            float cy = Math.Max(14f, h * 0.05f) + 74f, cx = w / 2f, len = Math.Min(220f, w * 0.22f) * alpha;
+            if (len < 4f) return;
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(cx - 12f - len, cy, len, 1.6f), Color.FromArgb(0, 255, 220, 130), Color.FromArgb((int)(210 * alpha), 255, 220, 130), LinearGradientMode.Horizontal)) g.FillRectangle(b, cx - 12f - len, cy, len, 1.6f);
+            using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(cx + 12f, cy, len, 1.6f), Color.FromArgb((int)(210 * alpha), 255, 220, 130), Color.FromArgb(0, 255, 220, 130), LinearGradientMode.Horizontal)) g.FillRectangle(b, cx + 12f, cy, len, 1.6f);
+            g.FillPolygon(_res.Brush((int)(240 * alpha), 255, 226, 140), new PointF[] { new PointF(cx, cy - 4.2f), new PointF(cx + 5f, cy + 0.8f), new PointF(cx, cy + 5.8f), new PointF(cx - 5f, cy + 0.8f) });
+        }
+
+        /// <summary>유리 틀 안의 알약 막대: 진행할수록 초록에서 금빛으로, 윗면 광택, 지나가는 빛줄기, 끝의 번쩍임, 25% 눈금.</summary>
+        private void LoadingBar(IGfx g, float x, float y, float bw, float bh, float shown, string label, long now, float alpha)
+        {
+            string txt = label.Length > 0 ? "불러오는 중 - " + label : (shown >= 1f ? "준비 완료" : "불러오는 중");
+            if (shown < 1f) txt += new string('.', (int)((now / 380) % 4));
+            g.DrawString(txt, _res.Normal, _res.Brush((int)(240 * alpha), 235, 240, 235), x + 4f, y - 36f);
+            g.DrawString((int)(shown * 100f) + "%", _res.Big, _res.Brush((int)(255 * alpha), 255, 232, 140), new RectangleF(x, y - 42f, bw - 2f, 28f), RightFmt());
+
+            float pulse = shown >= 1f ? 0.5f + 0.5f * (float)Math.Sin(now / 260.0) : 0f;
+            using (GraphicsPath frame = Pill(x - 6f, y - 6f, bw + 12f, bh + 12f))
+            {
+                g.FillPath(_res.Brush((int)(150 * alpha), 6, 12, 9), frame);
+                g.DrawPath(_res.Pen((int)((150 + 80 * pulse) * alpha), 235, 205, 120, 1.4f), frame);
+            }
+            using (GraphicsPath track = Pill(x, y, bw, bh))
+            {
+                using (LinearGradientBrush tb = GfxBrush.Linear(new RectangleF(x, y, bw, bh + 1f), Color.FromArgb((int)(235 * alpha), 4, 9, 6), Color.FromArgb((int)(235 * alpha), 26, 40, 30), LinearGradientMode.Vertical)) g.FillPath(tb, track);
+                float fw = bw * shown;
+                if (fw >= 2f)
+                {
+                    GfxState old = g.Save();
+                    g.SetClip(track, CombineMode.Replace);
+                    Color tip = Lerp(Color.FromArgb(110, 215, 120), Color.FromArgb(255, 214, 100), shown);
+                    using (LinearGradientBrush fb = GfxBrush.Linear(new RectangleF(x, y, Math.Max(2f, fw), bh), Color.FromArgb((int)(255 * alpha), 46, 140, 84), Color.FromArgb((int)(255 * alpha), tip.R, tip.G, tip.B), LinearGradientMode.Horizontal)) g.FillRectangle(fb, x, y, fw, bh);
+                    using (LinearGradientBrush gl = GfxBrush.Linear(new RectangleF(x, y, Math.Max(2f, fw), bh * 0.55f + 1f), Color.FromArgb((int)(120 * alpha), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical)) g.FillRectangle(gl, x, y, fw, bh * 0.55f);
+                    g.FillRectangle(_res.Brush((int)(70 * alpha), 0, 20, 10), x, y + bh - 3f, fw, 3f);
+                    float sx = x + (float)((now % 1500) / 1500.0) * (fw + 90f) - 60f;
+                    using (LinearGradientBrush s1 = GfxBrush.Linear(new RectangleF(sx, y, 22f, bh), Color.FromArgb(0, 255, 255, 255), Color.FromArgb((int)(90 * alpha), 255, 255, 255), LinearGradientMode.Horizontal)) g.FillRectangle(s1, sx, y, 22f, bh);
+                    using (LinearGradientBrush s2 = GfxBrush.Linear(new RectangleF(sx + 22f, y, 22f, bh), Color.FromArgb((int)(90 * alpha), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Horizontal)) g.FillRectangle(s2, sx + 22f, y, 22f, bh);
+                    g.Restore(old);
+                    if (shown < 1f)                                                              // 막대 끝의 번쩍임
+                    {
+                        float cx = x + fw, cy = y + bh / 2f;
+                        g.FillEllipse(_res.Brush((int)(34 * alpha), 255, 244, 190), cx - 20f, cy - 20f, 40f, 40f);
+                        g.FillEllipse(_res.Brush((int)(70 * alpha), 255, 244, 190), cx - 11f, cy - 11f, 22f, 22f);
+                        g.FillEllipse(_res.Brush((int)(210 * alpha), 255, 250, 220), cx - 4f, cy - 4f, 8f, 8f);
+                    }
+                }
+            }
+            for (int k = 1; k < 4; ++k) g.FillRectangle(_res.Brush((int)(70 * alpha), 0, 0, 0), x + bw * k / 4f - 0.5f, y + 2f, 1.2f, bh - 4f);
+        }
+
+        /// <summary>막대 아래의 안내 한 줄: 금색 TIP 표시와 서서히 바뀌는 문구.</summary>
+        private void LoadingTip(IGfx g, int w, float y, long now, float alpha)
+        {
+            int idx = (int)((now / 3500) % TipCount); float ph = (now % 3500) / 3500f;
+            float fa = Math.Min(1f, Math.Min(ph * 5f, (1f - ph) * 5f)) * alpha;
+            string tip = TipText(idx);
+            float tw = g.MeasureString(tip, _res.Small).Width, cw = Math.Min(w - 60f, Math.Max(380f, tw + 96f)), cx = (w - cw) / 2f, ch = 28f;
+            using (GraphicsPath card = Pill(cx, y, cw, ch))
+            {
+                g.FillPath(_res.Brush((int)(100 * alpha), 4, 10, 7), card);
+                g.DrawPath(_res.Pen((int)(60 * alpha), 220, 230, 210, 1f), card);
+            }
+            using (GraphicsPath badge = Pill(cx + 6f, y + 5f, 38f, ch - 10f)) g.FillPath(_res.Brush((int)(235 * alpha), 245, 205, 100), badge);
+            g.DrawString("TIP", _res.Small, _res.Brush((int)(255 * alpha), 40, 28, 8), new RectangleF(cx + 6f, y + 5f, 38f, ch - 10f), _res.Center);
+            g.DrawString(tip, _res.Small, _res.Brush((int)(235 * fa), 214, 228, 212), new RectangleF(cx + 50f, y, cw - 56f, ch), _res.Center);
+        }
+
+        /// <summary>화면 맨 아래의 작은 출처 표기(대나무 판다 모델은 CC-BY 라 화면에서 밝혀야 한다).</summary>
+        private void LoadingCredit(IGfx g, int w, int h, float alpha)
+        {
+            g.DrawString("Panda models: \"Cute cartoon panda with bamboo\" by Tetsuya19217113 (CC BY 4.0), \"Cute Panda\" by kenchoo - Sketchfab", _res.Small, _res.Brush((int)(120 * alpha), 200, 215, 200), new RectangleF(0, h - 26f, w, 18f), _res.Center);
         }
 
         private StringFormat _rightFmt;
@@ -390,6 +544,8 @@ namespace GameViewer.App.Render
         }
 
         private int _mxHp = 1, _mxAtk = 1, _mxDef = 1; private double _mxRange = 1;
+        private StringFormat _wrapFmt;
+        private StringFormat WrapFmt() { if (_wrapFmt == null) _wrapFmt = new StringFormat(); return _wrapFmt; }
         private StringFormat _clipFmt;
         private StringFormat ClipFmt()
         {
@@ -541,6 +697,57 @@ namespace GameViewer.App.Render
             g.InterpolationMode = im;
             return true;
         }
+
+        /// <summary>영웅 하나의 상세 칸(캐릭터 만들기 화면): 움직이는 그림 + 이름 + 능력치 막대 + 스킬 아이콘. area 는 가로 330px 이상, 세로 170px 이상을 권장한다.</summary>
+        public void DrawHeroDetail(IGfx g, GameData data, uint heroId, RectangleF area, long now)
+        {
+            HeroRow r; if (!data.Heroes.TryGetValue(heroId, out r)) return;
+            ComputeMaxes(data, data.HeroIds());
+            Color tint = WorldRenderer.HeroColor(heroId);
+            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(area.X, area.Y, area.Width, area.Height + 1f), Color.FromArgb(235, 10 + tint.R / 7, 12 + tint.G / 7, 16 + tint.B / 7), Color.FromArgb(240, 6, 8, 12), LinearGradientMode.Vertical))
+                g.FillRectangle(bg, area.X, area.Y, area.Width, area.Height);
+            g.DrawRectangle(_res.Pen(150, 214, 190, 120, 1.2f), area.X, area.Y, area.Width, area.Height);
+            g.DrawRectangle(_res.Pen(40, 255, 255, 255, 1f), area.X + 2f, area.Y + 2f, area.Width - 4f, area.Height - 4f);
+            float aw = Math.Max(150f, Math.Min(area.Width * 0.4f, area.Height * 0.9f));
+            RectangleF art = new RectangleF(area.X + 6f, area.Y + 6f, aw, area.Height - 12f);
+            // 영웅 뒤 조명: 영웅 색의 부드러운 빛 무리와 발 밑 받침
+            float scx = art.X + art.Width / 2f, scy = art.Bottom - art.Height * 0.38f;
+            for (int k = 0; k < 6; ++k)
+            {
+                float rw = art.Width * (0.95f - k * 0.12f), rh = art.Height * (0.80f - k * 0.10f);
+                g.FillEllipse(_res.Brush(Color.FromArgb(16, Math.Min(255, tint.R + 40), Math.Min(255, tint.G + 40), Math.Min(255, tint.B + 40))), scx - rw / 2f, scy - rh / 2f, rw, rh);
+            }
+            g.FillEllipse(_res.Brush(Color.FromArgb(70, tint)), art.X + art.Width * 0.12f, art.Bottom - 24f, art.Width * 0.76f, 18f);
+            g.DrawEllipse(_res.Pen(150, Math.Min(255, tint.R + 60), Math.Min(255, tint.G + 60), Math.Min(255, tint.B + 60), 1.2f), art.X + art.Width * 0.12f, art.Bottom - 24f, art.Width * 0.76f, 18f);
+            DrawHeroArt(g, heroId, art, true, now);
+            float x = art.Right + 12f, w = area.Right - x - 12f, y = area.Y + 10f;
+            g.DrawString(r.Name, _res.Big, _res.Brush(Color.FromArgb(255, 245, 210)), new RectangleF(x, y, w, 26f), ClipFmt());
+            y += 32f;
+            StatBar(g, x, y, w, "체력", r.MaxHp.ToString(), r.MaxHp / (float)_mxHp, Color.FromArgb(220, 96, 86));
+            StatBar(g, x, y + 16f, w, "공격", r.Attack.ToString(), r.Attack / (float)_mxAtk, Color.FromArgb(236, 170, 80));
+            StatBar(g, x, y + 32f, w, "방어", r.Defense.ToString(), r.Defense / (float)_mxDef, Color.FromArgb(96, 160, 230));
+            StatBar(g, x, y + 48f, w, "사거리", r.AttackRange.ToString("0.#"), (float)(r.AttackRange / _mxRange), Color.FromArgb(140, 214, 120));
+            List<uint> sk = data.SkillsOf(heroId);
+            int n = Math.Min(MaxCardSkills, sk.Count);
+            bool big = area.Height >= 220f;
+            float size = big ? 40f : 30f, sy = y + (big ? 92f : 70f);
+            g.DrawString("스킬", _res.Small, _res.Brush(Color.FromArgb(222, 188, 112)), x, sy - 22f);
+            g.DrawLine(_res.Pen(110, 222, 188, 112, 1f), x + 34f, sy - 14f, x + w, sy - 14f);
+            float slot = Math.Min(size + 30f, w / Math.Max(1, n));
+            for (int k = 0; k < n; ++k)
+            {
+                RectangleF ir = new RectangleF(x + slot * k + (slot - size) / 2f, sy, size, size);
+                Bitmap ico = SkillIcons.Get(sk[k]);
+                g.FillRectangle(_res.Brush(230, 16, 20, 26), ir.X - 2f, ir.Y - 2f, ir.Width + 4f, ir.Height + 4f);
+                if (ico != null) g.DrawImage(ico, ir.X, ir.Y, ir.Width, ir.Height);
+                else g.DrawString(data.SkillName(sk[k]).Substring(0, 1), _res.Bold, _res.Brush(Color.FromArgb(200, 220, 255)), ir, _res.Center);
+                g.DrawRectangle(_res.Pen(210, 222, 188, 112, 1.4f), ir.X - 2f, ir.Y - 2f, ir.Width + 4f, ir.Height + 4f);
+                g.DrawString(data.SkillName(sk[k]), _res.Small, _res.Brush(Color.FromArgb(205, 215, 205)), new RectangleF(x + slot * k, ir.Bottom + 5f, slot, 34f), CenterWrapFmt());
+            }
+        }
+
+        private StringFormat _centerWrapFmt;
+        private StringFormat CenterWrapFmt() { if (_centerWrapFmt == null) { _centerWrapFmt = new StringFormat(); _centerWrapFmt.Alignment = StringAlignment.Center; } return _centerWrapFmt; }
 
         private void DrawHeroArt(IGfx g, uint id, RectangleF art, bool sel, long now)
         {

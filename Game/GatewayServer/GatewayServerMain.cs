@@ -16,12 +16,12 @@ namespace Game.GatewayServer;
 /// <summary>
 /// 역할:
 ///  1. 클라이언트용/존 서버용 두 개의 서버 서비스 구동
-///  2. 로그인(임시), 존 입장/퇴장 처리와 존 정원 관리(ZoneRouter의 슬롯)
+///  2. 계정 인증(RequireAccountAuth)과 캐릭터 로그인, 존 입장/퇴장 처리와 존 정원 관리(ZoneRouter의 슬롯)
 ///  3. 클라이언트 패킷(2000 이상)을 현재 존 서버로 중계, 존 서버가 보낸 패킷을 클라이언트로 중계
 ///  4. 존 서버 등록/하트비트 처리, 하트비트 타임아웃 감시, 존 서버 연결 종료 시 해당 존의 클라이언트 정리
 /// 종료 순서: 감시 스레드 → 클라이언트 서비스(클라이언트 퇴장이 존 서버로 전달돼야 하므로 먼저) → 존 서버 서비스.
 /// </summary>
-public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
+public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 {
     private const int MaintenanceTickMs = 500;      // 감시 스레드 틱 간격
 
@@ -56,6 +56,8 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         public ParkedEnter(GatewayClientSession client, uint zoneId, uint heroId) { Client = client; ZoneId = zoneId; HeroId = heroId; }
     }
     private GatewayOptions _options = new GatewayOptions();
+    private byte[]? _zoneAuthKey;       // 존 서버 연결 인증 키(null이면 인증 안 함). Start()에서 정한다
+    private AccountService? _accounts;               // 계정 인증을 켰을 때만 있다(RequireAccountAuth)
     private ServerService? _clientService;
     private ServerService? _zoneService;
     private Thread? _maintenanceThread;
@@ -90,8 +92,20 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
         }
 
-        if (!OpenStore(options))
+        if (options.ZoneAuthSecret.Length != 0 && options.ZoneAuthSecret.Length < ZoneAuth.MinSecretLength)
+        {
+            LogManager.Error("[GatewayServerMain] ZoneAuthSecret must be at least {0} characters.", ZoneAuth.MinSecretLength);
             return false;
+        }
+        _zoneAuthKey = ZoneAuth.KeyFrom(options.ZoneAuthSecret);
+        if (_zoneAuthKey == null && !(IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zb) && IPAddress.IsLoopback(zb)))
+            LogManager.Warning("[GatewayServerMain] ZoneAuthSecret is empty while the zone port is bound to {0}: any host that can reach it may register as a zone server.", options.ZoneBindIp);
+
+        if (!OpenStore(options) || !OpenAccounts(options))
+        {
+            Stop();
+            return false;
+        }
 
         // 서버 간/클라이언트 연결 모두 작은 패킷을 자주 주고받으므로 Nagle을 끄고, 조용히 끊긴 연결을 keep-alive로 감지한다.
         if (!IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zoneIp) || !IPAddress.TryParse(options.ClientBindIp, out IPAddress? clientIp))
@@ -102,7 +116,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         }
 
         ServerService zone = new ServerService(new IPEndPoint(zoneIp, options.ZonePort), () => new GatewayZoneSession(this),
-            new NetServiceOptions { MaxSessionCount = options.MaxZoneSessions, NoDelay = true, KeepAlive = true, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwZone") });
+            new NetServiceOptions { MaxSessionCount = options.MaxZoneSessions, NoDelay = true, KeepAlive = true, IdleTimeoutMs = (int)Math.Min(options.HeartbeatTimeoutMs * 3L, int.MaxValue), Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwZone") });
         if (!zone.Start())
         {
             Stop();         // 연 저장소를 닫는다
@@ -111,7 +125,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         _zoneService = zone;
 
         ServerService client = new ServerService(new IPEndPoint(clientIp, options.ClientPort), () => new GatewayClientSession(this),
-            new NetServiceOptions { MaxSessionCount = options.MaxClientSessions, NoDelay = true, KeepAlive = true, MaxSendQueueBytes = options.ClientMaxSendQueueBytes, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwClient") });
+            new NetServiceOptions { MaxSessionCount = options.MaxClientSessions, NoDelay = true, KeepAlive = true, MaxSendQueueBytes = options.ClientMaxSendQueueBytes, IdleTimeoutMs = options.ClientIdleTimeoutMs, Logger = new LogManagerNetLogger(NetLogLevel.Warning, "GwClient") });
         if (!client.Start())
         {
             Stop();
@@ -147,6 +161,10 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         _zoneService = null;
         zone?.Close();
 
+        _accountCts.Cancel();                       // 진행 중인 계정 요청(DB 읽기)을 멈춘다
+        _accounts = null;
+        _accountStore = null;
+
         // 마지막으로: 연결을 닫으면서 존이 보낸 퇴장 상태까지 DB 로 내려 쓴 뒤 저장소를 닫는다.
         WriteBehindPlayerStore? store = _store;
         _store = null;
@@ -179,6 +197,8 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
                         int applied = Core.Data.MigrationRunner.MigrateAsync(gameDb, scripts, CancellationToken.None).GetAwaiter().GetResult();
                         LogManager.Info("[GatewayServerMain] schema migration done. applied={0}", applied);
                     }
+                    if (options.RequireAccountAuth)
+                        _accountStore = new Game.Persistence.MySql.MySqlAccountStore(gameDb, false);      // 연결 풀은 플레이어 저장소와 나눠 쓴다(닫는 것도 그쪽)
                     inner = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true);
                 }
                 catch
@@ -216,15 +236,18 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// </summary>
     internal void OnClientDisconnected(GatewayClientSession session)
     {
+        // 클라이언트 레지스트리에서 먼저 뺀다. 입장 처리(EnterZoneCore)는 락 안에서 레지스트리를 보고 끊긴 클라이언트의 입장을 시작하지 않으며,
+        // 비동기 로그인 마무리(FinishLogin)도 이 순서 덕분에 "내가 등록한 캐릭터를 끊긴 쪽이 못 풀었다"를 스스로 알아챈다.
+        ulong sessionId = session.ClientSessionId;
+        _clients.TryRemove(new KeyValuePair<ulong, GatewayClientSession>(sessionId, session));
         DetachFromZone(session);
         if (session.IsLoggedIn)
+        {
             lock (_travelLock)
                 if (_parkedEnters.TryGetValue(session.CharId, out ParkedEnter? pe) && ReferenceEquals(pe.Client, session))
                     _parkedEnters.Remove(session.CharId);      // 끊긴 클라이언트의 보류 입장은 바로 버린다(저장 대기 자체는 상태 수신/마감 때 풀린다)
-        ulong sessionId = session.ClientSessionId;
-        if (session.IsLoggedIn)
             _chars.TryRemove(new KeyValuePair<ulong, ulong>(session.CharId, sessionId));
-        _clients.TryRemove(new KeyValuePair<ulong, GatewayClientSession>(sessionId, session));
+        }
     }
 
     /// <summary>클라이언트 패킷 하나를 처리한다. 2000 이상은 해석하지 않고 현재 존으로 중계하고, 그 미만은 Gateway 패킷으로 처리한다.</summary>
@@ -240,6 +263,9 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         ushort type = PacketIO.ReadType(packet);
         if (type >= ProtocolConst.ClientRelayTypeMin)
             return RelayClientPacket(client, packet);
+
+        if (type >= AccountPacketType.RegisterReq && type <= AccountPacketType.CharCreateRes)
+            return HandleAccountPacket(client, type, packet);
 
         switch ((GatewayPacketType)type)
         {
@@ -260,6 +286,8 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     internal bool OnZonePacket(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
         ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
+        if (_zoneAuthKey != null && !session.IsAuthenticated)
+            return type == (ZoneServerPacketType)ZoneAuthPacketType.Auth && HandleZoneAuth(session, packet);
         if (session.ZoneId == 0)
             return type == ZoneServerPacketType.ZoneRegisterReq && HandleZoneRegister(session, packet);
 
@@ -321,32 +349,59 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (!GwLoginReq.TryRead(packet, out GwLoginReq req))
             return false;
 
+        if (_accounts != null && !client.IsLoggedIn && req.CharId != 0)
+        {
+            // 계정 인증이 켜져 있으면 자기 계정의 캐릭터인지 DB 에서 확인한 뒤(비동기) 로그인을 마친다.
+            if (client.AccountId == 0)
+            {
+                SendLoginRes(client, GatewayResult.NotLoggedIn);
+                return true;
+            }
+            AuthenticateThenLogin(client, req.CharId);
+            return true;
+        }
+        FinishLogin(client, req.CharId, true, 0);
+        return true;
+    }
+
+    private static void SendLoginRes(GatewayClientSession client, GatewayResult result)
+    {
+        client.SendPacket(new GwLoginRes { ClientSessionId = client.ClientSessionId, Success = (byte)(result == GatewayResult.Ok ? 1 : 0), Reason = (byte)result });
+    }
+
+    /// <summary>로그인을 마친다. authenticated 가 false 면 인증 실패다. 캐릭터 중복 로그인은 여기서 막는다.</summary>
+    private void FinishLogin(GatewayClientSession client, ulong charId, bool authenticated, uint heroId)
+    {
         GatewayResult result = GatewayResult.Ok;
-        if (client.IsLoggedIn)
+        if (client.IsLoginClaimed)
         {
             result = GatewayResult.AlreadyLoggedIn;
         }
-        else if (req.CharId == 0 || !AuthenticateClient(client, req.CharId))
+        else if (charId == 0 || !authenticated)
         {
             result = GatewayResult.InvalidCharId;
         }
-        else if (!_chars.TryAdd(req.CharId, client.ClientSessionId))
+        else if (!client.TryClaimLogin())
+        {
+            result = GatewayResult.AlreadyLoggedIn;      // 비동기 로그인 둘이 겹쳤다: 먼저 선점한 쪽만 등록한다(둘 다 등록하면 덮어쓴 쪽 캐릭터가 _chars에 남는다)
+        }
+        else if (!_chars.TryAdd(charId, client.ClientSessionId))
         {
             // 같은 캐릭터가 다른 세션으로 이미 접속 중이면 거부한다(존 엔티티 ID 충돌 방지).
+            client.ReleaseLoginClaim();
             result = GatewayResult.AlreadyLoggedIn;
         }
 
         if (result == GatewayResult.Ok)
-            client.MarkLoggedIn(req.CharId);
-
-        GwLoginRes res = new GwLoginRes
         {
-            ClientSessionId = client.ClientSessionId,
-            Success = (byte)(result == GatewayResult.Ok ? 1 : 0),
-            Reason = (byte)result,
-        };
-        client.SendPacket(res);
-        return true;
+            client.SetCharHero(heroId);
+            client.MarkLoggedIn(charId);
+            // 연결 종료(OnClientDisconnected)는 레지스트리에서 자신을 먼저 빼고 IsLoggedIn을 본다. 그래서 여기서 이미 빠져 있으면
+            // 끊긴 쪽이 이 캐릭터를 못 풀었을 수 있으니 직접 푼다(빠져 있지 않았다면 끊긴 쪽이 IsLoggedIn을 보고 푼다).
+            if (!_clients.ContainsKey(client.ClientSessionId))
+                _chars.TryRemove(new KeyValuePair<ulong, ulong>(charId, client.ClientSessionId));
+        }
+        SendLoginRes(client, result);
     }
 
     /// <summary>
@@ -359,7 +414,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
 
         uint zoneId = ZoneIds.ToInternal(req.ZoneId);     // 와이어 0 번(시험장)은 내부 값으로 바꿔 쓴다
-        uint heroId = req.HeroId;       // 유효성은 존 서버가 영웅 데이터로 판정한다
+        uint heroId = client.CharHeroId != 0 ? client.CharHeroId : req.HeroId;       // 계정 캐릭터는 만들 때 정한 영웅으로 입장한다(요청 값은 무시). 유효성은 존 서버가 영웅 데이터로 판정한다
 
         if (!client.IsLoggedIn)
         {
@@ -421,7 +476,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
                 return;
             }
             if (t.Result != null)
-                _states.TryAdd(charId, new StoredState(t.Result, Environment.TickCount64 + StateTtlMs));     // 그 사이 존이 더 새 상태를 보냈으면 그것을 지키려고 덮어쓰지 않는다
+                _states.TryAdd(charId, new StoredState(t.Result, TimeUtil.MonotonicNowMillis() + StateTtlMs));     // 그 사이 존이 더 새 상태를 보냈으면 그것을 지키려고 덮어쓰지 않는다
             RunParkedEnter(new ParkedEnter(client, zoneId, heroId));
         }, TaskScheduler.Default);
     }
@@ -429,42 +484,56 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>입장 요청의 본 처리: 존 점유 -> 노드/슬롯 확인 -> 보관 상태가 있으면 복원 패킷 -> 존 서버에 입장 요청. 결과는 클라이언트에 비동기로 간다.</summary>
     private void EnterZoneCore(GatewayClientSession client, uint zoneId, uint heroId)
     {
-        if (!client.TryAssignZone(zoneId))
+        // 점유 -> 슬롯 -> 경로 기록 -> 요청 송신을 한 덩어리로 직렬화한다. 다른 스레드(연결 종료)의 DetachFromZone가 중간에 끼면
+        // 슬롯을 예약하기 전에 반납하거나, 퇴장 통지가 입장 요청보다 먼저 가서 존에 유령 플레이어가 남을 수 있다.
+        GatewayResult result;
+        lock (client.ZoneLock)
         {
-            SendEnterZoneRes(client, GatewayResult.AlreadyInZone, zoneId, 0.0f, 0.0f);
-            return;
+            result = TryEnterLocked(client, zoneId, heroId);
         }
+        if (result != GatewayResult.Ok)
+            SendEnterZoneRes(client, result, zoneId, 0.0f, 0.0f);
+    }
+
+    /// <summary>EnterZoneCore의 본체(client.ZoneLock 안). 입장 요청까지 보냈으면 Ok(최종 결과는 존 서버 응답으로 간다), 아니면 실패 사유를 돌려준다.</summary>
+    private GatewayResult TryEnterLocked(GatewayClientSession client, uint zoneId, uint heroId)
+    {
+        // 이미 연결이 끊긴 클라이언트는 입장시키지 않는다(끊김 처리의 Detach가 먼저 지나갔다면 아무도 정리해 주지 않는다).
+        if (!_clients.TryGetValue(client.ClientSessionId, out GatewayClientSession? alive) || !ReferenceEquals(alive, client))
+            return GatewayResult.NotLoggedIn;
+
+        if (!client.TryAssignZone(zoneId))
+            return GatewayResult.AlreadyInZone;
 
         ZoneNode? node = _router.Find(zoneId);
         GatewayZoneSession? zoneSession = node?.Session;
         if (node == null || zoneSession == null || !zoneSession.IsConnected)
         {
             client.ClearZoneIf(zoneId);
-            SendEnterZoneRes(client, GatewayResult.ZoneNotFound, zoneId, 0.0f, 0.0f);
-            return;
+            return GatewayResult.ZoneNotFound;
         }
 
         if (!ZoneRouter.TryReserveSlot(node))
         {
             client.ClearZoneIf(zoneId);
-            SendEnterZoneRes(client, GatewayResult.ZoneFull, zoneId, 0.0f, 0.0f);
-            return;
+            return GatewayResult.ZoneFull;
         }
 
         // 입장한 노드와 존 서버 세션을 기억한다. 패킷 중계가 라우터 조회 없이 이 세션을 쓰고, 노드가 교체됐을 때 식별에도 쓴다.
         client.SetZoneRoute(node.Seq, zoneSession);
 
         // 보관해 둔 상태는 입장 요청보다 먼저 보낸다(같은 연결이라 존에도 이 순서로 도착한다).
-        if (_states.TryRemove(client.CharId, out StoredState? stored) && stored.ExpireMs > Environment.TickCount64)
+        if (_states.TryRemove(client.CharId, out StoredState? stored) && stored.ExpireMs > TimeUtil.MonotonicNowMillis())
             zoneSession.SendPacket(new ZoneStateRestore { State = stored.State });
 
         ZoneEnterReq enter = new ZoneEnterReq { ClientSessionId = client.ClientSessionId, CharId = client.CharId, HeroId = heroId };
         if (!zoneSession.SendPacket(enter))
         {
-            ZoneRouter.ReleaseSlot(node);
-            client.ClearZoneIf(zoneId);
-            SendEnterZoneRes(client, GatewayResult.ZoneError, zoneId, 0.0f, 0.0f);
+            if (client.ClearZoneIf(zoneId))         // 응답 경로가 먼저 해제했다면 슬롯도 그쪽이 반납했다
+                ZoneRouter.ReleaseSlot(node);
+            return GatewayResult.ZoneError;
         }
+        return GatewayResult.Ok;
     }
 
     private bool HandleLeaveZone(GatewayClientSession client)
@@ -504,6 +573,29 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     // 존 서버 패킷 핸들러 (false = 프로토콜 위반)
     // ------------------------------------------------------------------------------------------------
 
+    /// <summary>존 서버 연결 직후: 인증을 켰으면 챌린지를 보낸다.</summary>
+    internal void OnZoneConnected(GatewayZoneSession session)
+    {
+        if (_zoneAuthKey == null)
+            return;
+        byte[] challenge = ZoneAuth.NewChallenge();
+        session.SetChallenge(challenge);
+        session.Send(ZoneAuth.BuildChallenge(challenge));
+    }
+
+    /// <summary>챌린지 응답 검증. 틀리면 false(연결 종료). 비밀을 모르는 접속은 등록은 물론 어떤 패킷도 처리되지 않는다.</summary>
+    private bool HandleZoneAuth(GatewayZoneSession session, ReadOnlySpan<byte> packet)
+    {
+        byte[]? challenge = session.Challenge;
+        if (challenge == null || !ZoneAuth.TryReadAuth(packet, out ReadOnlySpan<byte> mac) || !ZoneAuth.Verify(_zoneAuthKey!, challenge, mac))
+        {
+            LogThrottle.Warning("gw.zone-auth-failed", 5000, "[GatewayServerMain] zone server authentication failed: {0}", session.RemoteEndPoint);
+            return false;
+        }
+        session.MarkAuthenticated();
+        return true;
+    }
+
     /// <summary>등록 요청. 거부된 존 서버는 스스로 종료해야 하므로 연결은 끊지 않고 응답만 보낸다.</summary>
     private bool HandleZoneRegister(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
@@ -518,7 +610,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         else
         {
             uint regZone = ZoneIds.ToInternal(req.ZoneId);
-            result = _router.Register(session, regZone, (ZoneKind)req.Kind, req.Capacity, req.ServerName, Environment.TickCount64, out ZoneNode? node);
+            result = _router.Register(session, regZone, (ZoneKind)req.Kind, req.Capacity, req.ServerName, TimeUtil.MonotonicNowMillis(), out ZoneNode? node);
             if (result == ZoneRegisterResult.Ok)
             {
                 session.BindZone(regZone, node!);
@@ -547,7 +639,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
         ZoneNode? node = session.Node;
         if (node == null)
             return false;
-        node.RecordHeartbeat(Environment.TickCount64, hb.UserCount, hb.LastTickUs, hb.MaxTickUs);
+        node.RecordHeartbeat(TimeUtil.MonotonicNowMillis(), hb.UserCount, hb.LastTickUs, hb.MaxTickUs);
         return true;
     }
 
@@ -664,8 +756,11 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
 
         ulong charId = save.State.CharId;
-        _states[charId] = new StoredState(save.State, Environment.TickCount64 + StateTtlMs);
-        _store?.Enqueue(save.State);                // DB 로는 비동기로 내려 쓴다(패킷 처리는 기다리지 않는다)
+        _states[charId] = new StoredState(save.State, TimeUtil.MonotonicNowMillis() + StateTtlMs);
+        // DB 로는 비동기로 내려 쓴다(패킷 처리는 기다리지 않는다). 종료 중이라 받지 못하면 이 상태는 DB 에 남지 않으므로 알린다.
+        WriteBehindPlayerStore? store = _store;
+        if (store != null && !store.Enqueue(save.State))
+            LogManager.Error("[GatewayServerMain] player state not queued for saving (store is shutting down). charId={0}, interim={1}", charId, save.State.Interim);
         // 중간 저장(플레이어가 아직 존에 있음)은 퇴장 대기를 풀지 않는다. 풀면 퇴장 때의 도착 지점이 없는 상태로 다음 입장이 처리된다.
         if (!save.State.Interim)
             ReleaseSavePending(charId);
@@ -697,7 +792,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>상태가 끝내 오지 않은 대기(존 서버가 죽었거나 지연)를 마감 시각에 풀고, 오래된 보관 상태를 지운다.</summary>
     internal void CheckTravel()
     {
-        long now = Environment.TickCount64;
+        long now = TimeUtil.MonotonicNowMillis();
         List<ParkedEnter>? release = null;
         lock (_travelLock)
         {
@@ -730,38 +825,39 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     // 도우미
     // ------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// 클라이언트 인증. [임시] 현재는 항상 통과시킨다. 실제 서비스에서는 로그인 서버가 발급한 인증 토큰(예: Redis의 단기 토큰)을
-    /// 검증하고, 토큰에 묶인 캐릭터 ID와 charId가 일치하는지 확인해야 한다. 구현하기 전까지 클라이언트 포트를 외부에 공개하면 안 된다.
-    /// </summary>
-    private static bool AuthenticateClient(GatewayClientSession client, ulong charId) => true;
-
     /// <summary>클라이언트의 존 점유를 해제하고, 존 서버에 퇴장을 통지하며, 정원 슬롯을 반환한다.</summary>
     /// <returns>해제 전 존 ID (존에 없었으면 0)</returns>
     private uint DetachFromZone(GatewayClientSession client)
     {
-        ulong seq = client.ZoneSeq;                 // ClearZone()이 지우기 전에 읽는다
-        uint zoneId = client.ClearZone();
-        if (zoneId == 0)
-            return 0;
+        uint zoneId;
+        bool left = false;
+        lock (client.ZoneLock)      // 입장 처리와 직렬화: 입장 요청이 이미 나갔다면 그 뒤에, 아직이면 입장 시작 전에 끝난다
+        {
+            ulong seq = client.ZoneSeq;                 // ClearZone()이 지우기 전에 읽는다
+            zoneId = client.ClearZone();
+            if (zoneId == 0)
+                return 0;
 
-        ZoneNode? node = _router.Find(zoneId);
-        if (node == null)
-            return zoneId;
+            ZoneNode? node = _router.Find(zoneId);
+            if (node == null)
+                return zoneId;
 
-        // 입장했던 노드가 이미 새 노드로 교체됐다면 정원 슬롯도 존 서버 세션도 이 클라이언트와 무관하다.
-        // (새 노드의 슬롯을 반환하면 다른 사용자의 자리를 훔치게 된다)
-        if (seq != 0 && node.Seq != seq)
-            return zoneId;
+            // 입장했던 노드가 이미 새 노드로 교체됐다면 정원 슬롯도 존 서버 세션도 이 클라이언트와 무관하다.
+            // (새 노드의 슬롯을 반환하면 다른 사용자의 자리를 훔치게 된다)
+            if (seq != 0 && node.Seq != seq)
+                return zoneId;
 
-        ZoneRouter.ReleaseSlot(node);
+            ZoneRouter.ReleaseSlot(node);
 
-        ZoneLeaveReq leave = new ZoneLeaveReq { ClientSessionId = client.ClientSessionId, CharId = client.CharId };
-        if (node.Session.SendPacket(leave) && client.IsLoggedIn)
+            ZoneLeaveReq leave = new ZoneLeaveReq { ClientSessionId = client.ClientSessionId, CharId = client.CharId };
+            left = node.Session.SendPacket(leave);
+        }
+
+        if (left && client.IsLoggedIn)
         {
             // 존이 떠나는 플레이어의 상태를 ZoneStateSave로 보내 준다. 도착하기 전의 다음 입장은 보류한다.
             lock (_travelLock)
-                _savePending[client.CharId] = Environment.TickCount64 + SaveWaitMs;
+                _savePending[client.CharId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
         }
         return zoneId;
     }
@@ -815,7 +911,7 @@ public sealed class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// </summary>
     internal void CheckZoneHeartbeats()
     {
-        long now = Environment.TickCount64;
+        long now = TimeUtil.MonotonicNowMillis();
         foreach (ZoneNode node in _router.Snapshot())
         {
             if (now - node.LastHeartbeat <= (long)_options.HeartbeatTimeoutMs)

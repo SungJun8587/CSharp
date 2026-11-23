@@ -165,17 +165,16 @@ public abstract partial class FieldZoneBase
         if (caster._moving)
             StopMove(casterId);
 
-        SkillTemplate copy = skill.Clone();
         caster._cast = new CastState
         {
-            Skill = copy,
+            Skill = skill,
             TargetId = targetId,
             Center = mid,
             EndMs = NowMs + skill.CastTimeMs,
             TimerId = timerId,
         };
 
-        HandleSkillCastStarted(caster, copy, targetId, mid);
+        HandleSkillCastStarted(caster, skill, targetId, mid);
         return true;
     }
 
@@ -519,15 +518,14 @@ public abstract partial class FieldZoneBase
 
         ulong casterId = caster.Id;
         int attack = caster.Attack;
-        SkillTemplate copy = skill.Clone();
         ulong timerId = ScheduleTimer(flightMs, zone =>
-            ((FieldZoneBase)zone).LandProjectile(casterId, copy, projectileId, targetId, from, mid, attack));
+            ((FieldZoneBase)zone).LandProjectile(casterId, skill, projectileId, targetId, from, mid, attack));
 
         // 타이머를 걸 수 없으면 허공에서 사라지지 않도록 바로 착탄시킨다.
         if (timerId == 0)
         {
             LogManager.Error("[FieldZoneBase] projectile timer failed; landing immediately. zoneId={0}, entityId={1}, skillId={2}", ZoneId, casterId, skill.Id);
-            LandProjectile(casterId, copy, projectileId, targetId, from, mid, attack);
+            LandProjectile(casterId, skill, projectileId, targetId, from, mid, attack);
         }
     }
 
@@ -660,15 +658,17 @@ public abstract partial class FieldZoneBase
         if (entity._statuses.Count == 0)
             return;
 
-        uint[] ids = new uint[entity._statuses.Count];
-        for (int i = 0; i < ids.Length; ++i)
+        // 엔티티당 상태 효과 수는 MaxStatusesPerEntity 이하이므로 스택에 담는다.
+        Span<uint> ids = stackalloc uint[(int)SkillRules.MaxStatusesPerEntity];
+        int count = Math.Min(entity._statuses.Count, ids.Length);
+        for (int i = 0; i < count; ++i)
             ids[i] = entity._statuses[i].Id;
 
         entity._statuses.Clear();
         RemoveStatusHolder(entity);
         RecomputeStatMods(entity);
 
-        for (int i = 0; i < ids.Length; ++i)
+        for (int i = 0; i < count; ++i)
             HandleStatusEnded(entity, ids[i], reason);
     }
 

@@ -36,11 +36,23 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>현재 레벨에서 쌓은 경험치. 최대 레벨이면 0.</summary>
     public uint Exp { get; internal set; }
 
+    /// <summary>마지막으로 계산해 본인에게 알린 전투력(CombatPowerData 참고). 능력치/스킬이 바뀔 때 BattleZone 이 갱신한다.</summary>
+    public uint CombatPower { get; internal set; }
+
     /// <summary>재화 보유량(재화 ID -> 양). 존 스레드에서만 바꾼다.</summary>
     public Dictionary<uint, uint> Wallet { get; } = new Dictionary<uint, uint>();
 
     /// <summary>보유 스킬(스킬 ID -> 장착 칸 1~6, 0이면 장착 안 함). 존 스레드에서만 바꾼다. 다른 영웅의 스킬도 저장을 위해 그대로 들고 있다.</summary>
     public Dictionary<uint, byte> Skills { get; } = new Dictionary<uint, byte>();
+
+    /// <summary>보유한 판다 펫(단계마다 한 마리)과 장착 상태. 존 스레드에서만 바꾼다.</summary>
+    public PlayerPets Pets { get; } = new PlayerPets();
+
+    /// <summary>판다가 노리는 몬스터와 그 시한, 다음 공격 시각(존 논리 시간). 존 스레드에서만 바꾼다.</summary>
+    internal ulong PetTargetId { get; set; }
+    internal ulong PetTargetUntilMs { get; set; }
+    internal ulong PetNextAttackMs { get; set; }
+    internal bool PetFighting { get; set; }        // 존의 판다 전투 목록에 올라 있는지
 
     /// <summary>메모리 인벤토리. 접속 중에만 유지된다.</summary>
     public Inventory Inventory { get; } = new Inventory();
@@ -49,7 +61,7 @@ public sealed class ZonePlayer : ZoneEntity
     internal RequestGuard Guard { get; } = new RequestGuard();
 
     /// <summary>위반 점수가 한계에 이르러 현재 패킷 처리가 끝나면 추방할 예정이면 true.</summary>
-    /// <summary>마지막 저장 뒤에 경험치/재화/아이템/스킬이 바뀌었는지. 주기 저장이 이 표시가 켜진 플레이어만 보낸다.</summary>
+    /// <summary>마지막 저장 뒤에 경험치/재화/아이템/스킬/판다가 바뀌었는지. 주기 저장이 이 표시가 켜진 플레이어만 보낸다.</summary>
     internal bool SaveDirty { get; set; }
 
     internal bool KickPending { get; set; }

@@ -5,6 +5,8 @@ SETLOCAL
 
 :: 열 존 ID 목록. 밖에서 SET ZONES=1 2 3 처럼 먼저 지정하면 그 값을 쓴다. 0 은 모든 몬스터가 나오는 시험장이다(지형은 ZoneRule.json 의 Terrain).
 IF NOT DEFINED ZONES SET ZONES=0 1 2 3 4 5 6 7 8 9 10
+:: /G 로 함께 띄울 Gateway 설정 파일. 밖에서 SET GATEWAY_CONFIG=... 로 먼저 지정하면 그 값을 쓴다(계정 로그인용: ZoneServers_Account.bat).
+IF NOT DEFINED GATEWAY_CONFIG SET GATEWAY_CONFIG=Config\gatewayserver_config.json
 
 SET ZEXE=Bin\Release\Game.ZoneServer.exe
 IF NOT EXIST "%ZEXE%" SET ZEXE=Bin\Debug\Game.ZoneServer.exe
@@ -15,20 +17,24 @@ IF NOT EXIST "%ZEXE%" (
 )
 
 SET GATEWAY=0
-IF /I "%~1"=="/G" (
-    SET GEXE=Bin\Release\Game.GatewayServer.exe
-    IF NOT EXIST "%GEXE%" SET GEXE=Bin\Debug\Game.GatewayServer.exe
-    IF NOT EXIST "%GEXE%" (
-        ECHO [ZoneServers_All] Game.GatewayServer.exe not found in Bin\Release or Bin\Debug. Build Game.sln first.
-        PAUSE
-        EXIT /B 1
-    )
-    ECHO [ZoneServers_All] starting GatewayServer
-    START "" /B "%GEXE%" --config "Config\gatewayserver_config.json"
-    SET GATEWAY=1
-    timeout /t 2 /nobreak >nul
-)
+:: 괄호 블록 안에서 SET 한 변수는 같은 블록 안의 %변수% 에 반영되지 않으므로(블록 전체가 먼저 해석된다) 경로는 블록 밖에서 정한다.
+SET GEXE=Bin\Release\Game.GatewayServer.exe
+IF NOT EXIST "%GEXE%" SET GEXE=Bin\Debug\Game.GatewayServer.exe
+IF /I "%~1"=="/G" GOTO START_GATEWAY
+GOTO START_ZONES
 
+:START_GATEWAY
+IF NOT EXIST "%GEXE%" (
+    ECHO [ZoneServers_All] Game.GatewayServer.exe not found in Bin\Release or Bin\Debug. Build Game.sln first.
+    PAUSE
+    EXIT /B 1
+)
+ECHO [ZoneServers_All] starting GatewayServer (config: %GATEWAY_CONFIG%)
+START "" /B "%GEXE%" --config "%GATEWAY_CONFIG%"
+SET GATEWAY=1
+timeout /t 2 /nobreak >nul
+
+:START_ZONES
 :: 같은 콘솔 창 하나에서 모든 존을 돌린다. 로그 줄마다 서버 이름이 붙어 있어 어느 존인지 알 수 있다.
 FOR %%Z IN (%ZONES%) DO (
     ECHO [ZoneServers_All] starting zone %%Z
@@ -47,6 +53,7 @@ EXIT /B 0
 
 :: ---- 아래는 설명(실행되지 않는다) ----
 :: ZoneServers_All.bat [/G]
+::  - /G 로 띄우는 Gateway 의 설정 파일은 SET GATEWAY_CONFIG=경로 로 바꿀 수 있다(기본 Config\gatewayserver_config.json).
 :: [설명]
 ::  - ZONES 목록의 존마다 존 서버 프로세스를 띄우되, 새 창을 열지 않고 이 콘솔 창 하나에서 모두 돌린다(START /B). 서버 이름은 Zone<id>.
 ::  - 이 창에서 아무 키나 누르거나 Ctrl+C 를 누르면 종료한다. 키를 누르면 Game.ZoneServer.exe 를 모두 끈다(다른 창에서 띄운 존 서버도 같이 꺼진다).

@@ -37,8 +37,8 @@ public sealed class WriteBehindPlayerStore : IDisposable
     public long LastFlushMs => _worker.LastFlushMs;
     public long MaxFlushMs => _worker.MaxFlushMs;
 
-    /// <summary>상태를 저장 대기열에 넣는다(바로 돌아온다). 같은 캐릭터의 앞선 대기는 이 상태로 대체된다.</summary>
-    public void Enqueue(PlayerState state) => _worker.Enqueue(state.CharId, PlayerStateCopy.Clone(state));
+    /// <summary>상태를 저장 대기열에 넣는다(바로 돌아온다). 같은 캐릭터의 앞선 대기는 이 상태로 대체된다. 종료 중이라 받지 못하면 false(저장되지 않는다).</summary>
+    public bool Enqueue(PlayerState state) => _worker.Enqueue(state.CharId, PlayerStateCopy.Clone(state));
 
     /// <summary>캐릭터 상태를 읽는다. 대기열에 더 새 상태가 있으면 그것을, 아니면 저장소에서 읽는다. 저장소 읽기 실패는 예외로 전달한다.</summary>
     public Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)

@@ -547,7 +547,7 @@ namespace GameViewer.App.Render
 
         // ================================================================== 키 설정
 
-        private const int KeyRowsLeft = 15;
+        public const int KeyRowsLeft = 16;       // 키 설정 창 왼쪽 열의 줄 수(나머지는 오른쪽 열). 동작이 늘면 두 열이 같은 높이가 되게 맞춘다
 
         public static RectangleF KeysWindow(ViewState v)
         {
@@ -557,7 +557,7 @@ namespace GameViewer.App.Render
 
         private static float KeyPitch(ViewState v) { return Math.Max(20f, Math.Min(30f, (KeysWindow(v).Height - 130f) / KeyRowsLeft)); }
 
-        /// <summary>동작(BindAction 번호) i 의 줄. 왼쪽 열 15 개는 일반 동작, 오른쪽 열은 스킬 1~9.</summary>
+        /// <summary>동작(BindAction 번호) i 의 줄. 왼쪽 열 KeyRowsLeft 개는 일반 동작, 오른쪽 열은 나머지(스킬 1~9 등).</summary>
         public static RectangleF KeyRow(ViewState v, int i)
         {
             RectangleF win = KeysWindow(v);

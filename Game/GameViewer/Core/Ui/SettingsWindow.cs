@@ -22,7 +22,7 @@ namespace GameViewer.Core.Ui
         private int _capture = -1;                 // 키를 기다리는 동작(BindAction), 없으면 -1
         private string _msg = "";
 
-        public SettingsWindow(ViewSettings settings, Action changed) : base(WindowId, "환경설정", 440, 430)
+        public SettingsWindow(ViewSettings settings, Action changed) : base(WindowId, "환경설정", UiWindowSize.DialogW, UiWindowSize.DialogH)
         {
             _s = settings; _changed = changed;
             _tabs = Add(new UiTabBar(TabNames, new UiRect(16, 38, 408, 28), delegate (int i) { _capture = -1; ShowPage(i); }));

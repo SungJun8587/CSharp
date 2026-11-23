@@ -27,7 +27,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private readonly LevelData _levels;
     private readonly CurrencyData _currencies;
     private readonly ConsumableData _consumables;
-    private readonly Random _rewardRng;
+    private readonly CombatPowerData _combatPower;
+    private readonly PetData _pets;
+    private FastRandom _rewardRng;                 // 보상 굴림 전용(존 스레드). 테스트는 SetRewardSeed 로 수열을 고정한다
     private readonly Dictionary<ulong, ZonePlayer> _sessionToPlayer = new Dictionary<ulong, ZonePlayer>();
     private readonly List<ulong> _recipients = new List<ulong>(256);     // 브로드캐스트 수신자 세션 ID 모음 (재사용으로 힙 할당 방지)
     private readonly Action<ZoneEntity> _addRecipientFn;
@@ -53,12 +55,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     }
 
     public BattleZone(FieldZoneConfig config, IZoneLink link, Vec2 spawnPos, HeroData? heroData, MonsterData? monsterData,
-        MonsterSystemConfig monsterConfig, BossData? bossData = null, DropData? dropData = null, LevelData? levelData = null, CurrencyData? currencyData = null, ConsumableData? consumableData = null)
+        MonsterSystemConfig monsterConfig, BossData? bossData = null, DropData? dropData = null, LevelData? levelData = null, CurrencyData? currencyData = null, ConsumableData? consumableData = null, CombatPowerData? combatPowerData = null, PetData? petData = null)
         : base(config)
     {
+        _combatPower = (combatPowerData ?? new CombatPowerData()).Clone();
+        _pets = petData ?? new PetData();
         _currencies = currencyData ?? new CurrencyData();
         _consumables = consumableData ?? new ConsumableData();
-        _rewardRng = new Random();
+        _rewardRng = new FastRandom();
         _levels = levelData ?? new LevelData();
         _link = link;
         _spawnPos = spawnPos;
@@ -72,6 +76,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         }
 
         _drops = new DropSystem(this, dropData);
+        _drops.TrackPredicate = _pets.IsFood;         // 판다 먹이는 지면 전체가 아니라 이 목록으로 찾는다
+        _petVisitFn = PetVisit;
         _addRecipientFn = AddRecipient;
         _combatVisitFn = CombatVisit;
     }
@@ -89,7 +95,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     public void HandleRestore(PlayerState state)
     {
-        long now = Environment.TickCount64;
+        long now = TimeUtil.MonotonicNowMillis();
         if (_pendingRestores.Count != 0 && now >= _nextRestoreSweepMs)       // 만료 청소는 1초에 한 번만(입장이 몰릴 때 매번 전체를 훑지 않는다)
         {
             _nextRestoreSweepMs = now + RestoreSweepIntervalMs;
@@ -109,7 +115,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         if (!_pendingRestores.Remove(charId, out PendingRestore r))
             return null;
-        return r.ExpireMs > Environment.TickCount64 ? r.State : null;
+        return r.ExpireMs > TimeUtil.MonotonicNowMillis() ? r.State : null;
     }
 
     /// <summary>관문으로 들어온 도착 지점이 유효한지(이 존, 영역 안, 장애물 위가 아님)를 보고 시작 위치를 정한다.</summary>
@@ -135,6 +141,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
     /// <summary>송수신/위반 카운터.</summary>
     public ZoneMetrics Metrics { get; } = new ZoneMetrics();
+
+    /// <summary>보상 난수 시드를 고정한다(테스트용). 구동 전에 부른다.</summary>
+    public void SetRewardSeed(ulong seed) => _rewardRng = new FastRandom(seed);
 
     /// <summary>스폰된 몬스터 수 (관측용).</summary>
     public int MonsterCount => _monsters.MonsterCount;
@@ -322,7 +331,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         }
         player.Level = level;
         player.Exp = exp;
-        player.SetCombatStats(_levels.Scale(hero.Stats, level));
+        RestorePets(player, restore);                       // 장착한 판다의 영웅 보정이 능력치에 들어가므로 능력치보다 먼저 복원한다
+        player.SetCombatStats(HeroStatsOf(player, hero));
         if (restore != null)
         {
             if (restore.HasVitals && restore.HeroId == hero.Id)
@@ -351,6 +361,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendStat(player);
         SendExp(player, 0, false);
         SendSkillBook(player);
+        SendPetBook(player);
+        SendHeroStats(player);
+        RefreshCombatPower(player, true);
         SendInventory(player);
         foreach (uint cid in _currencies.CurrencyIds)
             SendCurrency(player, cid, 0);
@@ -424,12 +437,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 break;
             st.Skills.Add(sk);
         }
-        foreach (KeyValuePair<uint, uint> it in player.Inventory.ToList())
-        {
-            if (st.Items.Count >= PlayerState.MaxItems)
-                break;
-            st.Items.Add(it);
-        }
+        player.Inventory.CopyTo(st.Items, PlayerState.MaxItems);
+        SnapshotPets(player, st);
         if (player.IsAlive)
         {
             ZoneGateLink? g = ZoneLinkTable.Find(_gates, player.Pos, _minX, _minY, _maxX, _maxY, GateReach);
@@ -546,6 +555,12 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)SkillBookPacketType.EquipReq:
                     HandleSkillEquip(player, packet);
                     break;
+                case (ZonePacketType)PetPacketType.BuyReq:
+                    HandlePetBuy(player, packet);
+                    break;
+                case (ZonePacketType)PetPacketType.EquipReq:
+                    HandlePetEquip(player, packet);
+                    break;
                 case (ZonePacketType)TerrainPacketType.Req:
                     HandleTerrainReq(player, packet);
                     break;
@@ -587,6 +602,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)ItemPacketType.UseReq => RequestKind.Item,
         (ZonePacketType)DuelPacketType.Req => RequestKind.Duel,
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.SkillBook,
+        (ZonePacketType)PetPacketType.BuyReq or (ZonePacketType)PetPacketType.EquipReq => RequestKind.SkillBook,       // 구매/장착은 스킬 구매/장착과 같은 빈도 제한을 나눠 쓴다
         _ => RequestKind.Other,
     };
 
@@ -746,7 +762,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
-        if (!player.Inventory.TryAdd(item!.ItemId, item.Count, out uint total))
+        if (_pets.IsFood(item!.ItemId))
+        {
+            // 판다 먹이는 장착한 판다만 먹는다. 영웅이 주워 가방 칸을 차지하게 두지 않는다(존재 여부를 구분하지 않는 NotFound).
+            SendPickupReject(player, req.EntityId, PickupRejectReason.NotFound);
+            return;
+        }
+
+        if (!player.Inventory.TryAdd(item.ItemId, item.Count, out uint total))
         {
             SendPickupReject(player, req.EntityId, PickupRejectReason.InventoryFull);
             return;
@@ -777,6 +800,41 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendPacket(player, n);
     }
 
+    /// <summary>
+    /// 본인에게 영웅 능력치를 보낸다(영웅 정보 창용). 레벨 배율이 적용된 기본 능력치이며 버프는 들어 있지 않다. 입장 때와 레벨 업 때 부른다.
+    /// </summary>
+    private void SendHeroStats(ZonePlayer player)
+    {
+        CombatStats s = player.CombatStats;
+        HeroTemplate? hero = _heroes.Resolve(player.HeroId);
+        SendPacket(player, new ZcHeroStatsNotify
+        {
+            MaxHp = s.MaxHp,
+            MaxMp = s.MaxMp,
+            Attack = s.Attack,
+            Defense = s.Defense,
+            HpRegen = s.HpRegen,
+            MpRegen = s.MpRegen,
+            AttackIntervalMs = s.AttackIntervalMs,
+            AttackRange = s.AttackRange,
+            Speed = hero != null ? hero.Speed : 0.0f,
+        });
+    }
+
+    /// <summary>
+    /// 전투력을 다시 계산해 본인에게 알린다. 입장 때는 force 로 항상 보내고, 그 밖에는 값이 바뀐 경우에만 보낸다.
+    /// 능력치(레벨)나 보유 스킬이 바뀐 직후에 부른다. 상태 효과는 전투력에 들어가지 않으므로 버프 때는 부를 필요가 없다.
+    /// </summary>
+    private void RefreshCombatPower(ZonePlayer player, bool force)
+    {
+        uint cp = _combatPower.Calculate(player.CombatStats, player.Skills.Count);
+        if (!force && cp == player.CombatPower)
+            return;
+
+        player.CombatPower = cp;
+        SendPacket(player, new ZcCombatPowerNotify { CombatPower = cp });
+    }
+
     /// <summary>본인에게 재화 한 종류의 보유량을 보낸다.</summary>
     private void SendCurrency(ZonePlayer player, uint currencyId, uint gained)
     {
@@ -789,7 +847,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         foreach (CurrencyData.Reward r in _currencies.RewardsOf(monsterId))
         {
-            if (r.ChancePermille < 1000 && _rewardRng.Next(1000) >= r.ChancePermille)
+            if (r.ChancePermille < 1000 && _rewardRng.Next(1000) >= (int)r.ChancePermille)
                 continue;
 
             uint amount = (uint)_rewardRng.NextInt64(r.MinAmount, (long)r.MaxAmount + 1);
@@ -845,7 +903,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (up)
         {
             HeroTemplate? hero = _heroes.Resolve(player.HeroId);
-            if (hero != null && ChangeStats(player.Id, _levels.Scale(hero.Stats, level), true))
+            bool newPets = GrantFreePets(player);           // 능력치 계산에 들어가므로 먼저 지급한다(장착한 판다가 없던 경우 새 판다를 장착한다)
+            if (hero != null && ChangeStats(player.Id, HeroStatsOf(player, hero), true))
             {
                 ZcHealNotify h = new ZcHealNotify { EntityId = player.Id, Amount = 0, Hp = player.Hp, MaxHp = player.CombatStats.MaxHp };
                 BroadcastPacket(player, h);         // 주변 플레이어의 체력 막대가 새 최대 체력을 쓰도록 알린다
@@ -855,6 +914,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 SendSkillBook(player);              // 레벨이 되어 새로 개방된 무료 스킬
                 SaveNow(player);
             }
+            if (newPets)
+            {
+                SendPetBook(player);                // 레벨이 되어 새로 지급된 무료 판다
+                SaveNow(player);
+            }
+            SendHeroStats(player);                  // 영웅 정보 창이 새 레벨의 능력치를 보이도록 알린다
+            RefreshCombatPower(player, false);      // 레벨 배율과 새 스킬이 모두 반영된 뒤에 한 번만 계산한다
         }
         SendExp(player, amount, up);
     }
@@ -966,6 +1032,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             MaxHp = victim.CombatStats.MaxHp,
         };
         BroadcastCombatPacket(victim, attacker, n);
+        PetOnDamaged(attacker, victim);
         _monsters.OnDamaged(attacker, victim, damage);
     }
 
@@ -1129,6 +1196,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         base.OnUpdate(dtMs);
         _monsters.Update();
         DuelUpdate();
+        PetUpdate();
         AutoSave();
     }
 

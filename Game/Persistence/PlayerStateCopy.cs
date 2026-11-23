@@ -19,6 +19,8 @@ public static class PlayerStateCopy
             c.Items.Add(kv);
         foreach (KeyValuePair<uint, byte> kv in s.Skills)
             c.Skills.Add(kv);
+        c.Pets.AddRange(s.Pets);
+        c.EquippedPet = s.EquippedPet;
         return c;
     }
 }

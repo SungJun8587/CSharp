@@ -24,6 +24,7 @@ public sealed class PlayerState
     public const int MaxCurrencies = 4; // 한 캐릭터가 가질 수 있는 재화 종류 수
     public const int MaxSkills = 32;    // 한 캐릭터가 가질 수 있는 스킬 수(영웅 4종 x 8)
     public const int MaxEquipped = 8;   // 장착 칸 수(1~6 고정 칸, 7~8 상점 칸)
+    public const int MaxPets = 5;       // 판다 펫 단계 수(PetRules.MaxTier 와 같아야 한다). 캐릭터는 단계마다 한 마리까지 가진다
 
     public ulong CharId;
     public uint HeroId;
@@ -39,6 +40,23 @@ public sealed class PlayerState
     public readonly List<KeyValuePair<uint, uint>> Wallet = new List<KeyValuePair<uint, uint>>();      // (재화 ID, 보유량)
     public readonly List<KeyValuePair<uint, uint>> Items = new List<KeyValuePair<uint, uint>>();
     public readonly List<KeyValuePair<uint, byte>> Skills = new List<KeyValuePair<uint, byte>>();   // 보유 스킬 (스킬 ID, 장착 칸 1~MaxEquipped, 0 이면 장착 안 함). 칸 번호는 영웅별로 센다
+    public readonly List<PetRecord> Pets = new List<PetRecord>();       // 보유 판다 펫(단계마다 한 마리, 단계 순). 캐릭터 단위로 저장한다
+    public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
+}
+
+/// <summary>저장/전달용 판다 한 마리: 단계(1~PlayerState.MaxPets), 레벨(1~), 현재 레벨에서 쌓은 경험치.</summary>
+public struct PetRecord
+{
+    public byte Tier;
+    public byte Level;
+    public uint Exp;
+
+    public PetRecord(byte tier, byte level, uint exp)
+    {
+        Tier = tier;
+        Level = level;
+        Exp = exp;
+    }
 }
 
 /// <summary>Zone -> Gateway 상태 저장 통지.</summary>
@@ -78,10 +96,11 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4;      // 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8;      // 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
+    private const int PetOffset = SkillOffset + 4 + PlayerState.MaxSkills * 4;              // 펫 블록: [equipped u8][count u8][pad 2][(tier u8, level u8, pad u16, exp u32) x MaxPets]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -121,6 +140,20 @@ internal static class PlayerStateWire
             ++sn;
         }
         p[SkillOffset] = (byte)sn;
+        int pn = 0;
+        for (int i = 0; i < s.Pets.Count && pn < PlayerState.MaxPets; ++i)
+        {
+            PetRecord r = s.Pets[i];
+            if (r.Tier == 0 || r.Tier > PlayerState.MaxPets || r.Level == 0)
+                continue;
+            int o = PetOffset + 4 + pn * 8;
+            p[o] = r.Tier;
+            p[o + 1] = r.Level;
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 4), r.Exp);
+            ++pn;
+        }
+        p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
+        p[PetOffset + 1] = (byte)pn;
         return Size;
     }
 
@@ -130,8 +163,15 @@ internal static class PlayerStateWire
         if (p.Length < Size)
             return false;
         int n = p[25];
-        if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills)
+        if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills
+            || p[PetOffset] > PlayerState.MaxPets || p[PetOffset + 1] > PlayerState.MaxPets)
             return false;
+        for (int i = 0; i < p[PetOffset + 1]; ++i)
+        {
+            byte tier = p[PetOffset + 4 + i * 8], level = p[PetOffset + 5 + i * 8];
+            if (tier == 0 || tier > PlayerState.MaxPets || level == 0)
+                return false;
+        }
         float ax = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(32)), ay = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(36));
         if (!float.IsFinite(ax) || !float.IsFinite(ay))
             return false;
@@ -156,6 +196,9 @@ internal static class PlayerStateWire
             v.Wallet.Add(new KeyValuePair<uint, uint>(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(WalletOffset + 4 + i * 8)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(WalletOffset + 8 + i * 8))));
         for (int i = 0; i < p[SkillOffset]; ++i)
             v.Skills.Add(new KeyValuePair<uint, byte>(BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(SkillOffset + 4 + i * 4)), p[SkillOffset + 6 + i * 4]));
+        v.EquippedPet = p[PetOffset];
+        for (int i = 0; i < p[PetOffset + 1]; ++i)
+            v.Pets.Add(new PetRecord(p[PetOffset + 4 + i * 8], p[PetOffset + 5 + i * 8], BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(PetOffset + 8 + i * 8))));
         s = v;
         return true;
     }

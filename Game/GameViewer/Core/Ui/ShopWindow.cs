@@ -26,18 +26,18 @@ namespace GameViewer.Core.Ui
         private readonly List<int> _sell = new List<int>();             // 판매 탭에 보이는 가방 칸 번호
         private bool _pending;
 
-        public ShopWindow(string shopName, List<UiShopEntry> entries, UiBag bag, UiWallet wallet, IShopBackend backend) : base(WindowId, shopName, 600, 452)
+        public ShopWindow(string shopName, List<UiShopEntry> entries, UiBag bag, UiWallet wallet, IShopBackend backend) : base(WindowId, shopName, UiWindowSize.WideW, UiWindowSize.WideH)
         {
             _shopName = shopName; _entries = entries; _bag = bag; _wallet = wallet; _backend = backend;
-            _tabs = Add(new UiTabBar(new string[] { "구매", "판매" }, new UiRect(16, 38, 180, 28), delegate { _list.Selected = -1; _list.ScrollTo(0, true); RebuildSell(); Detail(); }));
-            Add(new UiCurrencyBar(new UiRect(300, 38, 284, 28), delegate { return _wallet.List; }));
+            _tabs = Add(new UiTabBar(new string[] { "구매", "판매" }, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, 180, 28), delegate { _list.Selected = -1; _list.ScrollTo(0, true); RebuildSell(); Detail(); }));
+            Add(new UiCurrencyBar(new UiRect(340, UiWindowSize.Top, 284, 28), delegate { return _wallet.List; }));
 
-            _list = Add(new UiScrollList(new UiRect(16, 76, 322, 330), 54, delegate { return _tabs.Selected == 0 ? _entries.Count : _sell.Count; }));
+            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 76, 362, 338), 54, delegate { return _tabs.Selected == 0 ? _entries.Count : _sell.Count; }));
             _list.DrawRow = DrawRow;
             _list.SelectChanged = delegate { Detail(); };
             _list.Activate = delegate { if (_act.Enabled) DoAction(); };
 
-            UiPanel det = Add(new UiPanel(new UiRect(350, 76, 234, 330)));
+            UiPanel det = Add(new UiPanel(new UiRect(390, 76, 234, 338)));
             _icon = det.Add(new UiIconView(new UiRect(14, 14, 60, 60)));
             _name = det.Add(new UiLabel("", new UiRect(84, 16, 142, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
             _kind = det.Add(new UiLabel("", new UiRect(84, 40, 142, 16), new UiTextStyle(11, UiTheme.TextDim)));
@@ -48,7 +48,7 @@ namespace GameViewer.Core.Ui
             _reason = det.Add(new UiLabel("", new UiRect(14, 254, 206, 18), new UiTextStyle(12, UiTheme.Bad, UiAlign.Right)));
             _act = det.Add(new UiButton("구매", new UiRect(14, 282, 206, 36), DoAction) { Style = UiButtonStyle.Primary });
             _hint = det.Add(new UiLabel("왼쪽 목록에서 물건을 고르세요.", new UiRect(14, 14, 206, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
-            Add(new UiLabel("더블클릭하면 한 번에 거래합니다.", new UiRect(16, 414, 322, 24), new UiTextStyle(11, UiTheme.TextDim)));
+            Add(new UiLabel("더블클릭하면 한 번에 거래합니다.", new UiRect(UiWindowSize.Pad, 422, 362, 24), new UiTextStyle(11, UiTheme.TextDim)));
             _bag.Changed += OnModelChanged;
             RebuildSell();
             Detail();

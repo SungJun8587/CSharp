@@ -12,8 +12,15 @@
   "HeartbeatTimeoutMs": 10000,
   "ClientMaxPacketsPerSec": 120,
   "ClientMaxSendQueueBytes": 1048576,
-  "GameDB": "",
-  "SchemaDir": "",
+  "ClientIdleTimeoutMs": 300000,
+  "ZoneAuthSecret": "",
+  "GameDB": "Server=127.0.0.1;Port=3306;Database=game;User ID=root;Password=villdev!@;MaximumPoolSize=16;ConnectionTimeout=5;DefaultCommandTimeout=10",
+  "SchemaDir": "Persistence/Schema",
   "SaveFlushIntervalMs": 1000,
-  "SaveBatchSize": 100
+  "SaveBatchSize": 100,
+  "RequireAccountAuth": false,
+  "AuthSecret": "",
+  "AuthTokenTtlSec": 43200,
+  "MaxCharactersPerAccount": 5,
+  "GameDataDir": "GameData"
 }

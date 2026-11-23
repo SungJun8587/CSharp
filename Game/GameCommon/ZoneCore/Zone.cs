@@ -13,7 +13,7 @@ namespace Game.ZoneCore;
 /// <list type="bullet">
 /// <item>TickIntervalMs : 고정 틱 간격(ms). 필드 전투는 50~100ms 권장</item>
 /// <item>MaxCatchUpTicks : 한 번의 깨어남에서 밀린 틱을 연속 처리할 최대 횟수. 초과분은 건너뛰어(skipped) 죽음의 나선(spiral of death)을 막는다</item>
-/// <item>MaxInboxSize : 입력 큐 상한. 초과 시 Post()가 false를 반환(백프레셔)</item>
+/// <item>MaxInboxSize : 입력 큐 상한. 초과 시 Post()가 false를 반환(백프레셔). 입장/퇴장 같은 제어 작업은 PostControl()로 넘기며 이 상한을 받지 않는다</item>
 /// <item>MaxJobsPerTick : 틱 하나에서 실행할 입력 작업 상한. 0이면 무제한. 넘은 작업은 다음 틱에 이어서 처리된다(순서 유지)</item>
 /// <item>TimerResolutionMs : Windows에서 존 스레드가 살아 있는 동안 시스템 타이머 해상도를 이 값(ms)으로 올린다. 프로세스 전역 설정이므로
 /// 호스트 애플리케이션이 이미 설정했다면 0으로 두어 건드리지 않게 한다. Windows 외 플랫폼에서는 무시된다</item>
@@ -205,7 +205,16 @@ public class Zone : IDisposable
     /// 모두 끝나기를 기다린 뒤에 큐를 닫는다. 따라서 "수락 검사 통과 -> 큐 닫힘 -> Push 폐기" 경합이 없다.
     /// </summary>
     /// <returns>적재 성공 시 true, 존이 정지 상태이거나 큐가 가득 찼으면 false</returns>
-    public bool Post(Action<Zone> job)
+    public bool Post(Action<Zone> job) => PostCore(job, false);
+
+    /// <summary>
+    /// 제어 작업(입장/퇴장/상태 복원처럼 버리면 상태가 어긋나는 것)을 넘긴다. 입력 큐 상한(MaxInboxSize)을 적용하지 않으므로
+    /// 클라이언트 패킷으로 큐가 가득 차도 퇴장이 유실되지 않는다. 순서는 Post()와 같은 큐라서 그대로 FIFO다.
+    /// 호출 빈도는 Gateway의 정원/요청 제한이 묶어 두므로 무제한으로 쌓이지 않는다. 존이 정지했으면 false.
+    /// </summary>
+    public bool PostControl(Action<Zone> job) => PostCore(job, true);
+
+    private bool PostCore(Action<Zone> job, bool bypassLimit)
     {
         if (job == null)
             return false;
@@ -216,13 +225,15 @@ public class Zone : IDisposable
 
         if (_accepting)
         {
-            // DoubleBufferQueue는 크기 상한이 없으므로 대기 작업 수를 별도 카운터로 제한한다.
-            if ((long)Interlocked.Increment(ref _pendingJobs) - 1 >= _config.MaxInboxSize)
+            // DoubleBufferQueue는 크기 상한이 없으므로 대기 작업 수를 별도 카운터로 제한한다(제어 작업은 세되 제한하지 않는다).
+            if (!bypassLimit && (long)Interlocked.Increment(ref _pendingJobs) - 1 >= _config.MaxInboxSize)
             {
                 Interlocked.Decrement(ref _pendingJobs);
             }
             else
             {
+                if (bypassLimit)
+                    Interlocked.Increment(ref _pendingJobs);
                 _inbox.Push(job);
                 posted = true;
             }

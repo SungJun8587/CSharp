@@ -19,6 +19,7 @@ namespace Game.Generated
 		public uint ChancePermille { get; set; }
 		public uint MinCount { get; set; }
 		public uint MaxCount { get; set; }
+		public uint Rolls { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)
@@ -28,6 +29,7 @@ namespace Game.Generated
 			if( this.ChancePermille < 1u || this.ChancePermille > 1000u ) errors.Add(where + ".ChancePermille=" + this.ChancePermille + " (허용 범위 1..1000)");
 			if( this.MinCount < 1u ) errors.Add(where + ".MinCount=" + this.MinCount + " (허용 범위 1..)");
 			if( this.MaxCount < 1u ) errors.Add(where + ".MaxCount=" + this.MaxCount + " (허용 범위 1..)");
+			if( this.Rolls < 1u ) errors.Add(where + ".Rolls=" + this.Rolls + " (허용 범위 1..)");
 		}
 	}
 

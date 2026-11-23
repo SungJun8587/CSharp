@@ -21,6 +21,7 @@ namespace Game.Generated
 		public uint StatusId { get; set; }
 		public uint CooldownMs { get; set; }
 		public uint CooldownGroup { get; set; }
+		public uint HotStatusId { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)

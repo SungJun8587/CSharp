@@ -8,6 +8,7 @@ using GameViewer.Core;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Protocol;
+using GameViewer.Core.Ui;
 using Pk = GameViewer.Core.Protocol.ServerPackets;
 using GameViewer.Core.World;
 
@@ -35,25 +36,43 @@ namespace GameViewer.Tests
         {
             try
             {
-                TcpClient c = _l.AcceptTcpClient();
-                c.NoDelay = true;
-                _st = c.GetStream();
-                _connected.Set();
-                byte[] buf = new byte[4096];
-                PacketFramer fr = new PacketFramer(4096);
-                List<Frame> tmp = new List<Frame>();
-                while (true)
+                while (true)            // 연결을 하나씩 차례로 받는다(재접속 시험용). 이전 연결이 끊긴 뒤에 다음 연결을 받는다
                 {
-                    int n = _st.Read(buf, 0, buf.Length);
-                    if (n <= 0) break;
-                    tmp.Clear(); fr.Push(buf, 0, n, tmp);
-                    lock (_lock) { _got.AddRange(tmp); }
+                    TcpClient c = _l.AcceptTcpClient();
+                    c.NoDelay = true;
+                    _st = c.GetStream();
+                    Interlocked.Increment(ref _connections);
+                    _connected.Set();
+                    byte[] buf = new byte[4096];
+                    PacketFramer fr = new PacketFramer(4096);
+                    List<Frame> tmp = new List<Frame>();
+                    try
+                    {
+                        while (true)
+                        {
+                            int n = _st.Read(buf, 0, buf.Length);
+                            if (n <= 0) break;
+                            tmp.Clear(); fr.Push(buf, 0, n, tmp);
+                            lock (_lock) { _got.AddRange(tmp); }
+                        }
+                    }
+                    catch (Exception) { }           // 이쪽에서 닫았거나 상대가 끊었다: 다음 연결을 기다린다
                 }
             }
             catch { }
         }
 
+        int _connections;
+        /// <summary>지금까지 받은 연결 수.</summary>
+        public int Connections { get { return Thread.VolatileRead(ref _connections); } }
         public bool WaitConnected(int ms) { return _connected.WaitOne(ms); }
+        /// <summary>연결이 n 개가 될 때까지 기다린다.</summary>
+        public bool WaitConnections(int n, int ms)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms) { if (Connections >= n) return true; Thread.Sleep(5); }
+            return false;
+        }
 
         public void Send(byte[] pkt, bool byteByByte)
         {
@@ -191,6 +210,16 @@ namespace GameViewer.Tests
                 T.Check(bar.Count == 8 && bar[0] == mine[2] && bar[1] == 0 && bar[2] == mine[0] && bar[6] == 0 && bar[7] == 0, "the bar has eight slots in slot order with holes for empty ones");
                 T.Check(s.Owns(mine[1]) && s.SlotOf(mine[1]) == 0 && s.SlotOf(mine[0]) == 3, "owned but unequipped keeps slot 0");
                 T.Check(s.SlotLockLevel(7) == 25 && s.SlotLockLevel(8) == 35 && s.SlotLockLevel(1) == 0, "shop slots report their unlock level, open slots report 0");
+
+                // 스킬 창이 읽는 값: 서버가 알려 준 현황이 칸/줄로 옮겨진다.
+                ServerSkillBookSource src = new ServerSkillBookSource(delegate { return s; }, delegate { return Now; });
+                UiSkillBookInfo info = src.Get();
+                T.Check(info.Known && info.Skills.Count == mine.Count && info.HeroName.Length > 0, "skill window source: known, one row per hero skill");
+                T.Check(info.Slots[2].SkillId == mine[0] && info.Slots[0].SkillId == mine[2] && info.Slots[1].SkillId == 0, "skill window source: slots follow the server's equip state");
+                T.Check(info.Slots[6].LockLevel == 25 && info.Slots[7].LockLevel == 35 && info.Slots[0].LockLevel == 0, "skill window source: shop slot unlock levels");
+                UiSkillRow row1 = info.Skills[1];
+                T.Check(row1.Id == mine[1] && row1.Owned && row1.Slot == 0 && row1.Name.Length > 0 && row1.Tip.Count > 0, "skill window source: owned but unequipped row");
+                T.Check(ReferenceEquals(src.Get().Skills[1], row1), "skill window source: rows are reused between reads");
 
                 // 고정 칸(1~6)의 스킬은 끌어 옮길 수 없다.
                 T.Check(!s.SwapSkillSlots(0, 2), "fixed slots cannot be swapped");

@@ -17,11 +17,15 @@ public sealed class GatewayClientSession : PacketSession
 {
     private readonly GatewayServerMain _server;
     private int _loggedIn;
+    private long _accountId;                           // 계정 로그인을 마친 계정 ID(0이면 아직)
+    private int _charHeroId;                           // 계정 인증으로 로그인한 캐릭터의 영웅(이 값이 입장 때 영웅이 된다). 0이면 클라이언트가 요청한 영웅을 쓴다
+    private int _accountBusy;                          // 계정 요청을 처리 중이면 1(겹친 요청 거부)
     private long _charId;
     private int _zoneId;
     private int _enterConfirmed;
     private long _zoneSeq;
     private GatewayZoneSession? _zoneSession;       // 입장한 존 서버 연결 세션 (입장 처리 후 중계 경로에서 읽는다)
+    internal readonly object ZoneLock = new object();   // 입장(점유/슬롯/경로 기록/요청 송신)과 퇴장(해제/슬롯 반환/퇴장 통지)을 서로 직렬화한다. 락 안에서 다른 락을 잡지 않는다
     private SlidingWindowCounter? _pktLimiter;         // 수신 속도 제한 (수신 처리 전용, 처음 필요할 때 만든다)
 
     public GatewayClientSession(GatewayServerMain server) : base(RecvUnitBytes)
@@ -32,7 +36,17 @@ public sealed class GatewayClientSession : PacketSession
     /// <summary>존 서버와 주고받는 클라이언트 식별자(Gateway 세션 ID).</summary>
     public ulong ClientSessionId => (ulong)SessionId;
 
-    public bool IsLoggedIn => Volatile.Read(ref _loggedIn) != 0;
+    /// <summary>로그인을 마쳤는가(캐릭터 ID가 확정됨). 선점만 한 상태(2)는 아직 아니다.</summary>
+    public bool IsLoggedIn => Volatile.Read(ref _loggedIn) == 1;
+
+    /// <summary>로그인을 시작했거나 마쳤는가(선점 포함).</summary>
+    internal bool IsLoginClaimed => Volatile.Read(ref _loggedIn) != 0;
+
+    /// <summary>로그인 자리를 선점한다. 비동기 로그인이 겹쳐도 한 번만 성공한다(실패하면 이미 시작했거나 마친 것).</summary>
+    internal bool TryClaimLogin() => Interlocked.CompareExchange(ref _loggedIn, 2, 0) == 0;
+
+    /// <summary>선점을 푼다(캐릭터 중복 등으로 로그인을 못 마쳤을 때).</summary>
+    internal void ReleaseLoginClaim() => Interlocked.CompareExchange(ref _loggedIn, 0, 2);
 
     /// <summary>로그인한 캐릭터 ID. 로그인 전이면 0.</summary>
     public ulong CharId => (ulong)Interlocked.Read(ref _charId);
@@ -43,6 +57,26 @@ public sealed class GatewayClientSession : PacketSession
         Interlocked.Exchange(ref _charId, (long)charId);
         Volatile.Write(ref _loggedIn, 1);
     }
+
+    /// <summary>계정 로그인을 마친 계정 ID. 아직이면 0.</summary>
+    public ulong AccountId => (ulong)Interlocked.Read(ref _accountId);
+
+    /// <summary>계정 인증으로 로그인한 캐릭터의 영웅 ID. 옛 방식 로그인이면 0.</summary>
+    public uint CharHeroId => (uint)Volatile.Read(ref _charHeroId);
+
+    internal void SetCharHero(uint heroId) => Volatile.Write(ref _charHeroId, (int)heroId);
+
+    private string? _remoteKey;
+
+    /// <summary>접속 주소 문자열(속도 제한 키). 연결당 한 번만 만든다.</summary>
+    internal string RemoteKey => _remoteKey ??= RemoteEndPoint?.Address.ToString() ?? "unknown";
+
+    internal void SetAccount(ulong accountId) => Interlocked.Exchange(ref _accountId, (long)accountId);
+
+    /// <summary>계정 요청(가입/로그인/캐릭터 만들기)을 시작한다. 이미 처리 중이면 false. 끝나면 EndAccountOp 를 부른다.</summary>
+    internal bool TryBeginAccountOp() => Interlocked.CompareExchange(ref _accountBusy, 1, 0) == 0;
+
+    internal void EndAccountOp() => Volatile.Write(ref _accountBusy, 0);
 
     /// <summary>점유 중인 존 ID. 0이면 존에 없음.</summary>
     public uint ZoneId => (uint)Volatile.Read(ref _zoneId);
@@ -99,7 +133,7 @@ public sealed class GatewayClientSession : PacketSession
             return true;
 
         _pktLimiter ??= new SlidingWindowCounter((int)Math.Min(maxPerSec, int.MaxValue), 1000);
-        return _pktLimiter.TryAcquire(Environment.TickCount64);
+        return _pktLimiter.TryAcquire(TimeUtil.MonotonicNowMillis());
     }
 
     protected override void OnConnected() => _server.OnClientConnected(this);

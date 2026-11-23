@@ -16,6 +16,7 @@ public sealed class ZoneServerOptions
     public string ServerName = "ZoneServer";
     public string GatewayIp = "127.0.0.1";          // Gateway의 존 서버용 포트 주소
     public ushort GatewayPort = 7100;
+    public string AuthSecret = "";                  // Gateway 의 ZoneAuthSecret 과 같은 비밀(16자 이상). 비우면 인증 없이 등록한다(Gateway 가 인증을 켜면 등록되지 않는다). 설정 파일에는 평문이라 파일 권한을 잠가야 한다
     public uint RegisterTimeoutMs = 5000;          // 연결 뒤 등록 응답을 기다리는 최대 시간. 0이면 제한 없음. 넘으면 연결을 끊고 재접속한다(응답 없이 붙잡고 있는 Gateway 대비)
     public uint DuplicateRetryMs = 30000;           // 등록이 DuplicateZone 으로 거부돼도 이 시간 동안은 재시도한다(비정상 종료한 이전 인스턴스의 연결이 Gateway 에서 정리될 때까지). 0이면 즉시 종료
     public uint TickIntervalMs = 50;
@@ -67,6 +68,7 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         r.ReadUInt("ZoneId", ref o.ZoneId, 0, uint.MaxValue);
         r.ReadUInt("ZoneKind", ref kind, (uint)ZoneKind.Field, (uint)ZoneKind.Dungeon);
         r.ReadUInt("Capacity", ref o.Capacity, 1, uint.MaxValue);
+        r.ReadString("AuthSecret", ref o.AuthSecret);
         r.ReadUInt("TickIntervalMs", ref o.TickIntervalMs, 1, uint.MaxValue);
         r.ReadFloat("MinX", ref o.MinX);
         r.ReadFloat("MinY", ref o.MinY);
@@ -102,6 +104,7 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         w.Write("ZoneId", o.ZoneId);
         w.Write("ZoneKind", (uint)o.Kind);
         w.Write("Capacity", o.Capacity);
+        w.Write("AuthSecret", o.AuthSecret);
         w.Write("TickIntervalMs", o.TickIntervalMs);
         w.Write("MinX", o.MinX);
         w.Write("MinY", o.MinY);

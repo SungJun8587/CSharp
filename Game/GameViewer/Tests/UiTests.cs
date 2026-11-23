@@ -358,7 +358,7 @@ namespace GameViewer.Tests
             InventoryWindow w = (InventoryWindow)m.Open(InventoryWindow.WindowId);
             UiSlotGrid g = w.Grid;
             T.Eq(5, g.Rows, "30 slots in 6 columns = 5 rows");
-            T.Check(Math.Abs(g.Bounds.W - (6 * 48 + 5 * 4)) < 0.01f, "grid width from cell size");
+            T.Check(Math.Abs(g.Bounds.W - (6 * 50 + 5 * 4)) < 0.01f, "grid width from cell size");
 
             // 선택 / 툴팁
             UiRect s0 = g.SlotRect(0);
@@ -466,7 +466,6 @@ namespace GameViewer.Tests
             T.Check(m.ToastCount >= 1, "result toast");
 
             // 부족한 재화: 수량 최대는 살 수 있는 만큼, 비싼 물건은 비활성 + 사유
-            Click(m, list.AbsBounds.X + 30, list.AbsBounds.Y + 10 + 54 * 6 - (int)list.Scroll);
             ulong keep = wal.Get(1); wal.Set(1, 1000);
             list.SelectRow(6);
             T.Check(!w.Action.Enabled, "unaffordable good: buy disabled");

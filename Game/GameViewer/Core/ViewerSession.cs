@@ -13,9 +13,9 @@ using GameViewer.Core.World;
 
 namespace GameViewer.Core
 {
-    public enum SessionState { Idle, Connecting, LoggingIn, Entering, InZone, Failed, Disconnected }
+    public enum SessionState { Idle, Connecting, LoggingIn, Entering, InZone, Failed, Disconnected, Authenticating, CharSelect }
 
-    public sealed class ViewerSession : IDisposable
+    public sealed partial class ViewerSession : IDisposable
     {
         public readonly ViewerConfig Config;
         public readonly GameData Data;
@@ -155,8 +155,12 @@ namespace GameViewer.Core
             {
                 if (_connectState == 1)
                 {
-                    State = SessionState.LoggingIn; StatusText = "로그인 중...";
-                    Net.Send(Build.GwLoginReq(Config.CharId));
+                    if (Config.UseAccount) BeginAccount(now);
+                    else
+                    {
+                        State = SessionState.LoggingIn; StatusText = "로그인 중...";
+                        Net.Send(Build.GwLoginReq(Config.CharId));
+                    }
                 }
                 else if (_connectState == 2)
                 {
@@ -172,7 +176,7 @@ namespace GameViewer.Core
             while (Net.TryDequeue(out f))
                 Dispatch(f, now);
 
-            if (SendOverride == null && !alive && (State == SessionState.LoggingIn || State == SessionState.Entering || State == SessionState.InZone))
+            if (SendOverride == null && !alive && (State == SessionState.LoggingIn || State == SessionState.Entering || State == SessionState.InZone || State == SessionState.Authenticating || State == SessionState.CharSelect))
             {
                 State = SessionState.Disconnected;
                 StatusText = "연결 끊김: " + (Net.DisconnectReason ?? "unknown");
@@ -223,6 +227,9 @@ namespace GameViewer.Core
         /// <summary>재접속 중이라 월드(마지막 화면)를 유지하고 있는가.</summary>
         public bool Reconnecting { get { return _wasInZone && State != SessionState.InZone; } }
 
+        /// <summary>이 세션이 한 번이라도 존에 들어왔는가(캐릭터 선택으로 돌아가면 다시 false). 계정 모드의 첫 입장 전에는 월드를 그리지 않는 데 쓴다.</summary>
+        public bool EverInZone { get { return _wasInZone; } }
+
         /// <summary>접속 진행 단계: 0 접속 1 로그인 2 입장 3 완료 (표시용).</summary>
         public int ConnectStep
         {
@@ -231,7 +238,7 @@ namespace GameViewer.Core
                 switch (State)
                 {
                     case SessionState.Connecting: return 0;
-                    case SessionState.LoggingIn: return 1;
+                    case SessionState.Authenticating: case SessionState.CharSelect: case SessionState.LoggingIn: return 1;
                     case SessionState.Entering: return 2;
                     case SessionState.InZone: return 3;
                     default: return -1;
@@ -248,13 +255,14 @@ namespace GameViewer.Core
                     World.Apply(f, now);
                     return;
                 }
+                if (AccountPacketType.IsAccount(f.Type)) { DispatchAccount(f, now); return; }
 
                 switch ((GatewayPacketType)f.Type)
                 {
                     case GatewayPacketType.GwLoginRes:
                     {
                         GwLoginRes r = GwLoginRes.Parse(f.Data);
-                        if (!r.Success) { Fail(now, "로그인 실패: " + r.Reason); break; }
+                        if (!r.Success) { if (Config.UseAccount) { LoginRejected(r.Reason); break; } Fail(now, "로그인 실패: " + (r.Reason == GatewayResult.NotLoggedIn ? "이 서버는 계정 로그인이 필요합니다 (--account 로 실행하세요)" : r.Reason.ToString())); break; }
                         ClientSessionId = r.ClientSessionId;
                         State = SessionState.Entering; StatusText = "존 " + Config.ZoneId + " 입장 중...";
                         Net.Send(Build.GwEnterZoneReq(Config.ZoneId, Config.HeroId));

@@ -31,6 +31,9 @@ namespace GameViewer.Core.World
         public long DamageDealtBySelf, DamageTakenBySelf, KillsBySelf, SelfDeaths;
         public uint MyLevel = 1, MyExp, MyExpToNext;                       // 서버가 알려 준 내 레벨/경험치(레벨 표가 없는 서버면 MyExpToNext 가 0 이고 갱신되지 않는다)
         public bool MyMaxLevel;
+        public uint MyCombatPower;                                         // 서버가 알려 준 내 전투력(0이면 아직 못 받음)
+        public long CombatPowerRaisedMs;                                   // 전투력이 오른 시각(HUD 반짝임용, 처음 받은 값은 제외)
+        public ZcHeroStatsNotify MyStats;                                  // 서버가 알려 준 내 영웅 능력치(레벨 배율 적용, 버프 제외). null 이면 아직 못 받음
         public int MyMp, MyMaxMp;                                          // 내 MP/최대 MP (MaxMp 0 이면 MP를 쓰지 않는 영웅이라 화면에 그리지 않는다)
         public readonly Dictionary<uint, uint> Wallet = new Dictionary<uint, uint>();      // 재화 ID -> 보유량
         /// <summary>서버가 알려 준 내 영웅의 보유 스킬(스킬 ID -> 장착 칸 1~6, 0이면 장착 안 함). SkillBookKnown 이 false 면 서버가 알려 준 적이 없다(데모 등).</summary>
@@ -103,7 +106,7 @@ namespace GameViewer.Core.World
         public void Clear()
         {
             Entities.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -242,6 +245,8 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcExpNotify.Type) { OnExp(ZcExpNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcCurrencyNotify.Type) { OnCurrency(ZcCurrencyNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillBookNotify.Type) { OnSkillBook(ZcSkillBookNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcCombatPowerNotify.Type) { uint cp = ZcCombatPowerNotify.Parse(f.Data).CombatPower; if (MyCombatPower != 0 && cp > MyCombatPower) CombatPowerRaisedMs = now; MyCombatPower = cp; return; }
+                if (f.Type == ZcHeroStatsNotify.Type) { MyStats = ZcHeroStatsNotify.Parse(f.Data); return; }
                 if (f.Type == ZcSkillOpResNotify.Type) { OnSkillOp(ZcSkillOpResNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcInventoryNotify.Type) { OnInventory(ZcInventoryNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcItemUseResNotify.Type) { OnItemUse(ZcItemUseResNotify.Parse(f.Data), now); return; }

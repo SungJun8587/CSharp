@@ -79,8 +79,8 @@ vec3 shade(vec3 albedo, vec3 N, vec3 wp, float trans, float softShadow)
 {
     float ndl = max(dot(N, uSunDir), 0.0);
     float sh = mix(softShadow, 1.0, shadowAt(wp, ndl));
-    vec3 sunC = vec3(1.0, 0.88, 0.68) * 2.1;
-    vec3 skyA = mix(vec3(0.07, 0.09, 0.07), vec3(0.28, 0.38, 0.46), N.y * 0.5 + 0.5);
+    vec3 sunC = vec3(1.0, 0.88, 0.68) * 2.2;
+    vec3 skyA = mix(vec3(0.11, 0.14, 0.10), vec3(0.32, 0.42, 0.50), N.y * 0.5 + 0.5);
     vec3 col = albedo * (sunC * ndl * sh + skyA);
     if (trans > 0.0)
     {
@@ -410,13 +410,14 @@ void main()
     }
 
     float l = dot(col, vec3(0.3, 0.59, 0.11));
-    col = mix(vec3(l), col, 0.9);
+    col = mix(vec3(l), col, 1.08);
+    col *= 1.26;                                                          // 노출: 숲 전체를 밝게(로딩/로그인 배경이 어둡지 않게)
     col = clamp(col, 0.0, 1.0);
-    col = mix(col, col * col * (3.0 - 2.0 * col), 0.45);                 // 약한 S자 곡선: 그늘은 더 깊게, 빛은 더 또렷하게
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.28);                 // 약한 S자 곡선: 그늘은 더 깊게, 빛은 더 또렷하게
     col *= mix(vec3(0.94, 1.0, 0.99), vec3(1.0, 1.0, 0.97), smoothstep(0.1, 0.6, l));  // 그늘은 살짝 푸르게
     vec2 q = vUv - 0.5;
     float vg = 1.0 - smoothstep(0.30, 0.85, length(q * vec2(1.0, 1.05)));
-    col *= mix(0.58, 1.0, vg);
+    col *= mix(0.84, 1.0, vg);
     col += (hash12(gl_FragCoord.xy * 1.7 + uTime * 13.0) - 0.5) * 0.02;
     oColor = vec4(col, 1.0);
 }
@@ -517,6 +518,68 @@ void main() { gl_Position = uLightVP * vec4(aPos, 1.0); }
 
         public const string HeroShadowFs = Ver + @"
 void main() { }
+";
+
+        // ------------------------------------------------------------------ 판다 (로딩/로그인 배경): 텍스처 메시를 인스턴스로 그린다.
+        //   정점 위치 = 몸행렬 * lerp(p, 머리행렬 * p, 머리가중치): 머리만 따로 까딱이고, 몸은 통째로 굴리고 기울인다(PandaTroop 이 두 행렬을 만든다).
+
+        public const string PandaVs = Ver + @"
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aN;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aW;
+layout(location = 4) in mat4 iBody;     // 4..7
+layout(location = 8) in mat4 iHead;     // 8..11
+uniform mat4 uVP;
+out vec3 vWp;
+out vec3 vN;
+out vec2 vUv;
+void main()
+{
+    vec3 p = mix(aPos, (iHead * vec4(aPos, 1.0)).xyz, aW);
+    vec3 n = mix(aN, mat3(iHead) * aN, aW);
+    vec4 wp = iBody * vec4(p, 1.0);
+    vWp = wp.xyz; vN = mat3(iBody) * n; vUv = aUv;
+    gl_Position = uVP * wp;
+}
+";
+
+        public const string PandaFs = Ver + Common + @"
+in vec3 vWp;
+in vec3 vN;
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uTex;
+void main()
+{
+    vec3 alb = texture(uTex, vUv).rgb;
+    vec3 N = normalize(vN);
+    if (!gl_FrontFacing) N = -N;                                               // 잎처럼 얇은 면은 양면으로 본다
+    vec3 V = normalize(uCam - vWp);
+    float ndl = dot(N, uSunDir);
+    float sh = shadowAt(vWp + N * 0.02, max(ndl, 0.0));
+    // 영웅과 같은 결: 해빛 + 하늘빛, 그늘은 하늘색으로 물든다. 텍스처가 그려 둔 털 색을 그대로 살린다.
+    float key = smoothstep(-0.10, 0.45, ndl) * mix(0.62, 1.0, sh);
+    vec3 sunC = vec3(1.0, 0.93, 0.80);
+    vec3 skyA = mix(vec3(0.60, 0.64, 0.60), vec3(0.78, 0.86, 0.96), N.y * 0.5 + 0.5);
+    vec3 col = mix(alb * skyA * 0.98, alb * (sunC * 1.00 + skyA * 0.16), key);
+    float ndv = max(dot(N, V), 0.0);
+    col += vec3(1.0, 0.90, 0.70) * (pow(1.0 - ndv, 3.0) * smoothstep(-0.2, 0.5, ndl + 0.2) * 0.14);   // 털 끝에 비치는 해빛
+    oColor = vec4(applyFog(col, vWp), 1.0);
+}
+";
+
+        public const string PandaShadowVs = Ver + @"
+layout(location = 0) in vec3 aPos;
+layout(location = 3) in float aW;
+layout(location = 4) in mat4 iBody;
+layout(location = 8) in mat4 iHead;
+uniform mat4 uLightVP;
+void main()
+{
+    vec3 p = mix(aPos, (iHead * vec4(aPos, 1.0)).xyz, aW);
+    gl_Position = uLightVP * (iBody * vec4(p, 1.0));
+}
 ";
     }
 }

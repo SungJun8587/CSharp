@@ -26,6 +26,7 @@ internal static class GameUtilTests
         ShutdownTests(check);
         TimeProviderTests(check);
         BackoffTests(check);
+        FastRandomInt64Tests(check);
     }
 
     // ------------------------------------------------------------ MinHeap
@@ -905,5 +906,26 @@ internal static class GameUtilTests
         bool threw = false;
         try { new BackoffState(100, 50); } catch (ArgumentOutOfRangeException) { threw = true; }
         check("Backoff 잘못된 인자 거절", threw);
+    }
+
+    private static void FastRandomInt64Tests(Action<string, bool> check)
+    {
+        var r = new FastRandom(77);
+        bool inRange = true;
+        long min = long.MaxValue, max = long.MinValue;
+        for (int i = 0; i < 20000; ++i)
+        {
+            long v = r.NextInt64(10, 14);
+            inRange &= v >= 10 && v < 14;
+            min = Math.Min(min, v);
+            max = Math.Max(max, v);
+        }
+        check("FastRandom.NextInt64 범위/양끝 포함", inRange && min == 10 && max == 13);
+        long big = r.NextInt64(long.MinValue, long.MaxValue);
+        check("FastRandom.NextInt64 전 범위 폭 처리", big < long.MaxValue);
+        check("FastRandom.NextInt64 같은 시드 같은 수열", new FastRandom(5).NextInt64(0, 1L << 40) == new FastRandom(5).NextInt64(0, 1L << 40));
+        bool threw = false;
+        try { r.NextInt64(3, 3); } catch (ArgumentOutOfRangeException) { threw = true; }
+        check("FastRandom.NextInt64 빈 범위는 예외", threw);
     }
 }

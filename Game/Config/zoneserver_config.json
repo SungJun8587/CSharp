@@ -5,6 +5,7 @@
   "ZoneId": 1,
   "ZoneKind": 1,
   "Capacity": 500,
+  "AuthSecret": "",
   "TickIntervalMs": 50,
   "MinX": 0,
   "MinY": 0,

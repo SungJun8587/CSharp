@@ -139,7 +139,7 @@ namespace GameViewer.App.Render
 
         public void DrawConnection(IGfx g, ViewerSession s, ViewState v, long now)
         {
-            if (s.State == SessionState.InZone) return;
+            if (s.State == SessionState.InZone || s.AccountUi) return;          // 계정 화면(로그인/캐릭터 선택)이 대신 그려진다
             bool failed = s.State == SessionState.Failed || s.State == SessionState.Disconnected;
             bool waiting = s.Reconnect.Waiting;
             bool hasWorld = s.Reconnecting;
@@ -154,7 +154,7 @@ namespace GameViewer.App.Render
             if (failed) title = s.State == SessionState.Failed ? "접속하지 못했습니다" : "연결이 끊어졌습니다";
             else title = hasWorld || s.Reconnect.Attempt > 0 ? "다시 접속하는 중" : "서버에 접속하는 중";
             _res.OutlinedText(g, title, _res.Big, accent, x + w / 2, y + 16, _center);
-            g.DrawString(s.Config.Host + ":" + s.Config.Port + "   존 " + s.Config.ZoneId, _res.Small, _res.Brush(Color.FromArgb(180, 190, 180)), new RectangleF(x, y + 44, w, 16), _center);
+            g.DrawString(s.Config.Host + ":" + s.Config.Port + (s.AccountMode ? "" : "   존 " + s.Config.ZoneId), _res.Small, _res.Brush(Color.FromArgb(180, 190, 180)), new RectangleF(x, y + 44, w, 16), _center);
 
             // 단계 표시: 접속 -> 로그인 -> 입장
             int step = s.ConnectStep;

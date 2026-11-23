@@ -14,13 +14,13 @@ C# 공용 라이브러리. 어셈블리 여럿으로 나뉘며 `Core.Net`, `Core
 
 ## 빌드와 데모
     dotnet build Core.sln
-    dotnet run --project demo/UtilDemo/Core.UtilDemo.csproj      # Util 테스트
-    dotnet run --project demo/NetDemo/Core.NetDemo.csproj        # Net 스모크/스트레스 테스트
-    dotnet run --project demo/NetLogDemo/Core.NetLogDemo.csproj  # Net + Util 로그 연결 테스트
-    dotnet run --project demo/DispatcherDemo/Core.DispatcherDemo.csproj  # 패킷 디스패처 테스트
-    dotnet run --project demo/ThreadDemo/Core.ThreadDemo.csproj  # 스레드 유틸 정확성/스트레스 테스트
-    dotnet run --project demo/RedisDemo/Core.RedisDemo.csproj    # Redis 테스트 (PATH에 redis-server 필요)
-    dotnet run --project demo/DataDemo/Core.DataDemo.csproj      # Data 통합 시험 (환경변수 CORE_DATA_TEST_DB 에 시험 전용 DB 연결 문자열, 없으면 DB 없이 되는 것만)
+    dotnet run --project Demo/UtilDemo/Core.UtilDemo.csproj      # Util 테스트
+    dotnet run --project Demo/NetDemo/Core.NetDemo.csproj        # Net 스모크/스트레스 테스트
+    dotnet run --project Demo/NetLogDemo/Core.NetLogDemo.csproj  # Net + Util 로그 연결 테스트
+    dotnet run --project Demo/DispatcherDemo/Core.DispatcherDemo.csproj  # 패킷 디스패처 테스트
+    dotnet run --project Demo/ThreadDemo/Core.ThreadDemo.csproj  # 스레드 유틸 정확성/스트레스 테스트
+    dotnet run --project Demo/RedisDemo/Core.RedisDemo.csproj    # Redis 테스트 (PATH에 redis-server 필요)
+    dotnet run --project Demo/DataDemo/Core.DataDemo.csproj      # Data 통합 시험 (환경변수 CORE_DATA_TEST_DB 에 시험 전용 DB 연결 문자열, 없으면 DB 없이 되는 것만)
 
 각 데모는 마지막 줄에 `ALL PASSED`가 나와야 한다.
 
@@ -104,7 +104,7 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 ## 공용 유틸 (Core.Util)
 
 모두 `namespace Core.Util;` 이며(폴더는 정리용일 뿐 네임스페이스에 영향이 없다) 관련 있는 것끼리 폴더로 묶는다.
-검증은 `demo/UtilToolsDemo`(`dotnet run`).
+검증은 `Demo/UtilToolsDemo`(`dotnet run`).
 
 **폴더 기준**: 관련 파일이 둘 이상이거나 앞으로 늘어날 가능성이 높으면 폴더로 묶고, 하나뿐일 가능성이 높으면 `Util` 루트에 둔다.
 
@@ -129,7 +129,7 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 여러 스레드용(`ObjectPool`, `Metrics`, `SnowflakeIdGenerator`, `KeyedRateLimiter`, `LogThrottle`, `NonceCache`, `HashRing` 읽기)이 구분된다.
 
 ### 사용 메모
-- 검증: `dotnet run -c Release --project demo/UtilToolsDemo`(정확성·동시성 스트레스), `... -- bench`(단일 스레드 처리량), `... -- soak 300`(혼합 부하 300초, 힙·항목 수 증가 판정).
+- 검증: `dotnet run -c Release --project Demo/UtilToolsDemo`(정확성·동시성 스트레스), `... -- bench`(단일 스레드 처리량), `... -- soak 300`(혼합 부하 300초, 힙·항목 수 증가 판정).
 - **풀링 효과**: 작은 `List<int>`는 풀을 써도 새로 만드는 것과 속도가 비슷하다(측정: 약 28ns vs 29ns). 풀은 GC 압력(gen0 빈도)을 줄이는 용도이고,
   크거나 만드는 비용이 큰 객체에서 이득이 크다. 핫패스에 무조건 넣지 말고 측정한다.
 - **키 교체(`AuthTokenSigner`)**: 새 키를 검증용으로 먼저 모든 서버에 배포 → 발급 서버의 현재 키 변경 → 토큰 만료 시간이 지난 뒤 옛 키 제거.

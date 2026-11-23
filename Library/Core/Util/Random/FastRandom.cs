@@ -92,6 +92,18 @@ public sealed class FastRandom
         return (uint)(m >> 32);
     }
 
+    /// <summary>minInclusive 이상 maxExclusive 미만의 64비트 정수(편향 없음). 범위가 32비트를 넘을 수 있는 수량 계산용.</summary>
+    public long NextInt64(long minInclusive, long maxExclusive)
+    {
+        if (maxExclusive <= minInclusive)
+            throw new ArgumentOutOfRangeException(nameof(maxExclusive));
+        ulong range = (ulong)(maxExclusive - minInclusive);      // 부호 있는 뺄셈이 넘쳐도 unchecked 로 올바른 폭이 된다
+        ulong threshold = (0UL - range) % range;                 // 이보다 작은 값은 거절해 나머지 연산의 편향을 없앤다
+        ulong r;
+        do { r = NextUInt64(); } while (r < threshold);
+        return (long)((ulong)minInclusive + r % range);
+    }
+
     /// <summary>[0, 1).</summary>
     public double NextDouble() => (NextUInt64() >> 11) * (1.0 / (1UL << 53));
 

@@ -23,14 +23,14 @@ namespace GameViewer.Core.Ui
         private List<string> _lines = new List<string>();
         private uint _selId;
 
-        public MailWindow(UiMailbox box, ItemCatalog catalog, IMailBackend backend) : base(WindowId, "우편함", 640, 452)
+        public MailWindow(UiMailbox box, ItemCatalog catalog, IMailBackend backend) : base(WindowId, "우편함", UiWindowSize.WideW, UiWindowSize.WideH)
         {
             _box = box; _catalog = catalog; _backend = backend;
-            _list = Add(new UiScrollList(new UiRect(16, 42, 236, 356), 58, delegate { return _box.Mails.Count; }));
+            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 42, 236, 364), 58, delegate { return _box.Mails.Count; }));
             _list.DrawRow = DrawRow;
             _list.SelectChanged = OnSelect;
 
-            UiPanel det = Add(new UiPanel(new UiRect(264, 42, 360, 356)));
+            UiPanel det = Add(new UiPanel(new UiRect(264, 42, 360, 364)));
             _title = det.Add(new UiLabel("", new UiRect(14, 10, 332, 24), new UiTextStyle(16, UiTheme.TextTitle, UiAlign.Left, true)));
             _meta = det.Add(new UiLabel("", new UiRect(14, 36, 332, 16), new UiTextStyle(11, UiTheme.TextDim)));
             _body = det.Add(new UiScrollList(new UiRect(14, 62, 332, 168), 19, delegate { return _lines.Count; }) { Plain = true });
@@ -41,9 +41,9 @@ namespace GameViewer.Core.Ui
             _claim = det.Add(new UiButton("첨부 받기", new UiRect(226, 312, 120, 32), DoClaim) { Style = UiButtonStyle.Primary });
             _empty = det.Add(new UiLabel("우편을 선택하세요.", new UiRect(0, 140, 360, 24), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center)));
 
-            _claimAll = Add(new UiButton("모두 받기", new UiRect(16, 410, 110, 28), delegate { _backend.ClaimAll(Report); }) { Style = UiButtonStyle.Primary });
-            _deleteRead = Add(new UiButton("읽은 우편 삭제", new UiRect(134, 410, 118, 28), delegate { ConfirmDeleteRead(); }));
-            Add(new UiLabel("", new UiRect(264, 410, 360, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
+            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad, 418, 110, 28), delegate { _backend.ClaimAll(Report); }) { Style = UiButtonStyle.Primary });
+            _deleteRead = Add(new UiButton("읽은 우편 삭제", new UiRect(134, 418, 118, 28), delegate { ConfirmDeleteRead(); }));
+            Add(new UiLabel("", new UiRect(264, 418, 360, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
             { TextFn = delegate { return "우편 " + _box.Mails.Count + "통 · 안 읽음 " + _box.Unread + " · 받을 첨부 " + _box.Unclaimed; } });
             _box.Changed += OnBoxChanged;
             Detail();

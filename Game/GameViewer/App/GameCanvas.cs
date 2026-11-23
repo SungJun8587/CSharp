@@ -19,7 +19,7 @@ using Core.Ui;
 
 namespace GameViewer.App
 {
-    public sealed class GameCanvas : Control
+    public sealed partial class GameCanvas : Control
     {
         private readonly SceneRenderer _renderer = new SceneRenderer();
         private readonly ViewState _view = new ViewState();
@@ -82,7 +82,7 @@ namespace GameViewer.App
             _start = new StartScreen(_renderer.Res);
             _view.Settings = ViewSettings.Load(_settingsPath);
             ApplySettings(false);
-            _uiData.UseServerData(delegate { return _session; });          // 가방/재화는 서버가 주는 값으로 채운다
+            _uiData.UseServerData(delegate { return _session; }, delegate { return Now; });          // 가방/재화는 서버가 주는 값으로 채운다
             _uiData.Register(_ui, _view.Settings, delegate { ApplySettings(true); });
             SetupDock();
             _ui.WindowToggled += delegate { if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 0.8f); };
@@ -92,6 +92,7 @@ namespace GameViewer.App
             _chat.KeyDown += ChatKeyDown;
             _chat.LostFocus += delegate { if (_view.ChatActive) CloseChat(); };
             Controls.Add(_chat);
+            SetupAccountUi();
         }
 
         /// <summary>전투 화면 오른쪽 위의 창 열기 단추 줄. 단축키 표시는 키 설정을 따라간다.</summary>
@@ -99,8 +100,9 @@ namespace GameViewer.App
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
             UiDock d = _ui.Dock;
+            d.Add("영웅", UiIconKind.Hero, delegate { _ui.Toggle(HeroWindow.WindowId); }, hk(BindAction.Hero), delegate { return _ui.IsOpen(HeroWindow.WindowId); }).Accent = unchecked((int)0xFFD2A24A);
             d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, hk(BindAction.Inventory), delegate { return _ui.IsOpen(InventoryWindow.WindowId); }).Accent = unchecked((int)0xFFE8A458);
-            d.Add("스킬", UiIconKind.Book, delegate { if (_view.SkillBookOpen) _view.SkillBookOpen = false; else OpenSkillBook(); }, hk(BindAction.SkillBook), delegate { return _view.SkillBookOpen; }).Accent = unchecked((int)0xFFB985FF);
+            d.Add("스킬", UiIconKind.Book, delegate { _ui.Toggle(SkillBookWindow.WindowId); }, hk(BindAction.SkillBook), delegate { return _ui.IsOpen(SkillBookWindow.WindowId); }).Accent = unchecked((int)0xFFB985FF);
             d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, hk(BindAction.Mail), delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; }).Accent = unchecked((int)0xFFF4DC96);
             d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, hk(BindAction.Shop), delegate { return _ui.IsOpen(ShopWindow.WindowId); }).Accent = unchecked((int)0xFFEE6A5E);
             d.Add("환경설정", UiIconKind.Gear, delegate { _ui.Toggle(SettingsWindow.WindowId); }, null, delegate { return _ui.IsOpen(SettingsWindow.WindowId); }).Accent = unchecked((int)0xFF9DB6D8);
@@ -114,8 +116,10 @@ namespace GameViewer.App
         /// <summary>arrivalX/Y 가 숫자이면 데모 영웅을 그 지점에서 시작한다(존 관문을 넘어온 경우).</summary>
         public void StartSession(float arrivalX, float arrivalY)
         {
-            if (_session != null) { _session.Leave(); _session.Dispose(); }
+            ViewerSession prev = _session;
+            if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
+            if (!_demoMode) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다
             _pilot = new AutoPilot(_session);
             _rush = new BossRush(_session); _view.Rush = _rush;
             _autoPotion = new AutoPotion(_session);
@@ -244,7 +248,7 @@ namespace GameViewer.App
             List<uint> ids = _data.HeroIds();
             _selIndex = Math.Max(0, ids.IndexOf(_cfg.HeroId));
             SetupServers();
-            if (_cfg.SkipHeroSelect || ids.Count == 0) BeginGame();
+            if ((_cfg.UseAccount && !_demoMode) || _cfg.SkipHeroSelect || ids.Count == 0) BeginGame();       // 계정 모드: 영웅은 캐릭터가 정하고 존은 서버 설정이라 시작 화면의 선택이 필요 없다
             else { _phase = Phase.Select; ApplyBgm(); }
         }
 
@@ -254,7 +258,7 @@ namespace GameViewer.App
         private void BeginGame()
         {
             _phase = Phase.Playing; Cursor = Cursors.Default; _start.EndHeroDrag();
-            TryEnableGl();
+            if (!(_cfg.UseAccount && !_demoMode)) TryEnableGl();            // 계정 모드는 존에 들어갈 때 연다(TickCore). 로그인/캐릭터 선택은 시작 화면 배경 위에 그린다
             _hoverCard = -1; _start.HoverServer = -1; _start.HoverSkillCard = -1;
             if (_probe != null) _probe.Stop();
             StartSession();
@@ -271,6 +275,20 @@ namespace GameViewer.App
         private void DrawStart(IGfx g)
         {
             DrawStartCore(g);
+        }
+
+        /// <summary>계정 모드에서 첫 입장 전(또는 캐릭터 선택으로 돌아온 뒤)인가. 이때는 월드/HUD 대신 시작 화면 배경 위에 계정 화면을 그린다.</summary>
+        private bool AccountBackdrop
+        {
+            get { return _phase == Phase.Playing && !_demoMode && _session != null && _session.AccountMode && (_session.AccountUi || !_session.EverInZone); }
+        }
+
+        /// <summary>시작 화면 배경 + (로그인/캐릭터 선택 | 접속/입장 진행 안내).</summary>
+        private void DrawAccountFrame(IGfx g)
+        {
+            _start.DrawAccountBackdrop(g, _view.Width, _view.Height);
+            if (_session.AccountUi) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
+            else _renderer.DrawConnectionOverlay(g, _session, _view, Now);
         }
 
         private void DrawStartCore(IGfx g)
@@ -410,7 +428,10 @@ namespace GameViewer.App
             long now = Now;
             _ui.Update(now);
             _session.Update(now);
-            if (_view.SkillBookOpen && _session.State != SessionState.InZone) _view.SkillBookOpen = false;       // 연결이 끊기면 창을 닫는다
+            SyncAccountUi();
+            if (_gl == null && !AccountBackdrop) TryEnableGl();
+            if (AccountBackdrop) { ApplyBgm(); _bgm.Update(); }
+            if (_session.State != SessionState.InZone && _ui.IsOpen(SkillBookWindow.WindowId)) _ui.Close(SkillBookWindow.WindowId);       // 연결이 끊기면 스킬 창을 닫는다
             if (_demo != null) _demo.Update(now);
             ApplyServerTerrain(now);
             _pilot.Update(now);
@@ -528,9 +549,9 @@ namespace GameViewer.App
                 if (_frame != null) _frame.Dispose();
                 _frame = new Bitmap(_view.Width, _view.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             }
-            if (_phase != Phase.Playing)
+            if (_phase != Phase.Playing || AccountBackdrop)
             {
-                try { using (GdiGfx g = GdiGfx.FromImage(_frame)) DrawStart(g); }
+                try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
                 catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine(ex); } }
                 _view.Cam3D = null;
                 if (!PresentGl(false)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
@@ -577,6 +598,7 @@ namespace GameViewer.App
         private void DrawPlayingFrame(IGfx g)
         {
             _renderer.Draw(g, _session, _pilot, _view, _session.World.RenderTime(Now));
+            if (_session.AccountUi && !_demoMode) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
             _ui.Resize(_view.Width, _view.Height);
             if (!UiViaGl)           // GL 로 직접 그리는 중이면 PresentGl 이 UI 를 그린다
             {
@@ -594,6 +616,7 @@ namespace GameViewer.App
         {
             Focus();
             if (_phase != Phase.Playing) { StartMouseDown(e); return; }
+            if (_session.AccountUi && !_demoMode) { AccountMouseDown(e); return; }
             UpdateMouse(e.X, e.Y);
             long now = Now;
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
@@ -616,14 +639,10 @@ namespace GameViewer.App
                 if (e.Button == MouseButtons.Left && !ClickZoneSelect(e.X, e.Y)) _view.ZoneSelectOpen = false;
                 return;
             }
-            if (_view.SkillBookOpen)
-            {
-                if (e.Button == MouseButtons.Left && !ClickSkillBook(e.X, e.Y)) _view.SkillBookOpen = false;
-                return;
-            }
             if (e.Button == MouseButtons.Left && _view.HelpChip.Contains(e.X, e.Y)) { _view.ShowHelp = !_view.ShowHelp; return; }      // 오른쪽 위 F1 칩 = 도움말 토글
             if (e.Button == MouseButtons.Left && ClickMiniMap(e.X, e.Y, now)) return;
-            if (e.Button == MouseButtons.Left) { int ss = SkillSlotAt(e.X, e.Y); if (ss > 0) { if (CanDragSlot(ss)) _view.DragSlot = ss; else if (_session.World.SkillBookKnown && _session.MySkills[ss - 1] == 0 && ss > ViewerSession.FixedSlots && _session.SlotLockLevel(ss) == 0) OpenSkillBook(); return; } }
+            if (e.Button == MouseButtons.Left && _session.State == SessionState.InZone && HudRenderer.CombatPowerRect().Contains(e.X, e.Y)) { _ui.Toggle(HeroWindow.WindowId); return; }      // 전투력 알약 = 영웅 정보 창
+            if (e.Button == MouseButtons.Left) { int ss = SkillSlotAt(e.X, e.Y); if (ss > 0) { if (CanDragSlot(ss)) _view.DragSlot = ss; else if (_session.World.SkillBookKnown && _session.MySkills[ss - 1] == 0 && ss > ViewerSession.FixedSlots && _session.SlotLockLevel(ss) == 0) _ui.Open(SkillBookWindow.WindowId); return; } }
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
             {
                 Entity hit = PickEntity(e.X, e.Y, now);
@@ -660,6 +679,7 @@ namespace GameViewer.App
         protected override void OnMouseMove(MouseEventArgs e)
         {
             if (_phase != Phase.Playing) { StartMouseMove(e); return; }
+            if (_session.AccountUi && !_demoMode) { AccountMouseMove(e); return; }
             UpdateMouse(e.X, e.Y);
             if (_ui.PointerMove(e.X, e.Y)) { _view.HoverId = 0; return; }
             if (_view.MapOpen) { DragMap(e.X, e.Y); return; }
@@ -784,6 +804,7 @@ namespace GameViewer.App
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (_phase != Phase.Playing) { StartKey(e); e.Handled = true; return; }
+            if (_session.AccountUi && !_demoMode) { AccountKey(e); e.Handled = true; return; }
             long now = Now;
             Keys k = e.KeyCode;
             KeyBindings kb = _view.Settings.Keys;
@@ -795,7 +816,6 @@ namespace GameViewer.App
             if (_view.MapOpen) { MapKey(k); e.Handled = true; return; }
             if (_view.HeroSelectOpen) { HeroSelectKey(k); e.Handled = true; return; }
             if (_view.ZoneSelectOpen) { ZoneSelectKey(k); e.Handled = true; return; }
-            if (_view.SkillBookOpen) { SkillBookKey(k); e.Handled = true; return; }
             if (k == Keys.M && e.Control)
             {
                 _view.Settings.SfxOn = !_view.Settings.SfxOn; ApplySettings(true);
@@ -877,8 +897,9 @@ namespace GameViewer.App
         /// <summary>키 설정에 묶인 동작을 실행한다.</summary>
         private void DoAction(BindAction a, KeyEventArgs e, long now)
         {
-            if (a == BindAction.SkillBook) { OpenSkillBook(); return; }
+            if (a == BindAction.SkillBook) { if (_session.State == SessionState.InZone) _ui.Toggle(SkillBookWindow.WindowId); return; }
             if (a == BindAction.InfoPanel) { _view.ShowInfo = !_view.ShowInfo; return; }
+            if (a == BindAction.Hero) { _ui.Toggle(HeroWindow.WindowId); return; }
             if (a == BindAction.Inventory) { _ui.Toggle(InventoryWindow.WindowId); return; }         // 새 창 3종은 스킬 칸 번호 판정보다 먼저 처리한다
             if (a == BindAction.Mail) { _ui.Toggle(MailWindow.WindowId); return; }
             if (a == BindAction.Shop) { _ui.Toggle(ShopWindow.WindowId); return; }
@@ -929,7 +950,7 @@ namespace GameViewer.App
         private void ApplyBgm()
         {
             if (_view.Settings.BgmGain <= 0f) return;
-            if (_phase == Phase.Select) { _bgm.Play(ZoneTheme.For(_cfg.ZoneId), false); return; }
+            if (_phase == Phase.Select || AccountBackdrop) { _bgm.Play(ZoneTheme.For(_cfg.ZoneId), false); return; }
             if (_phase == Phase.Playing && _bgmDir.Playing) _bgm.Play(_bgmDir.Kind, _bgmDir.Battle);
             else if (_phase != Phase.Loading) _bgm.Stop();
             _view.BgmLabel = _bgm.Now;
@@ -1020,7 +1041,7 @@ namespace GameViewer.App
                 if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 1f);
                 return;
             }
-            int n = KeyBindings.ActionCount, left = 15;
+            int n = KeyBindings.ActionCount, left = WindowsHud.KeyRowsLeft;
             if (k == Keys.Escape || k == Keys.F2) { _view.KeysOpen = false; _view.KeysMsg = ""; return; }
             if (k == Keys.Up) _view.KeysIndex = (_view.KeysIndex + n - 1) % n;
             else if (k == Keys.Down) _view.KeysIndex = (_view.KeysIndex + 1) % n;
@@ -1262,54 +1283,11 @@ namespace GameViewer.App
             return false;
         }
 
-        // ------------------------------------------------------------------ 스킬 창
-
-        private void OpenSkillBook()
-        {
-            if (_session.State != SessionState.InZone) return;
-            _view.SkillBookTarget = 0;
-            _view.SkillBookOpen = true;
-        }
-
-        private void SkillBookKey(Keys k)
-        {
-            if (k == Keys.Escape || (int)k == _view.Settings.Keys.Get(BindAction.SkillBook)) _view.SkillBookOpen = false;
-        }
-
-        /// <summary>스킬 창 클릭. 창 안이면 true(닫지 않는다), 밖이면 false.</summary>
-        private bool ClickSkillBook(int sx, int sy)
-        {
-            List<uint> all = _session.Data.SkillsOf(_session.HeroId);
-            int n = all.Count;
-            if (!SkillBookHud.Window(_view, n).Contains(sx, sy)) return false;
-            if (!_session.World.SkillBookKnown) return true;
-            for (int i = ViewerSession.FixedSlots; i < ViewerSession.MaxEquipped; ++i)
-                if (SkillBookHud.SlotRect(_view, n, i).Contains(sx, sy)) { _view.SkillBookTarget = _view.SkillBookTarget == i + 1 ? 0 : i + 1; return true; }
-            for (int i = 0; i < n; ++i)
-            {
-                if (!SkillBookHud.ButtonRect(_view, n, i).Contains(sx, sy)) continue;
-                uint id = all[i];
-                switch (SkillBookHud.ActionFor(_session, id))
-                {
-                    case SkillBookAction.Buy: _session.BuySkill(id); break;
-                    case SkillBookAction.Unequip: _session.EquipSkill(id, 0); break;
-                    case SkillBookAction.Equip:
-                    {
-                        byte slot = SkillBookHud.TargetSlot(_session, _view);
-                        if (slot == 0) _session.World.AddLog(Now, 1, "열려 있는 빈 상점 칸(7·8)이 없습니다. 칸을 눌러 고르거나 먼저 스킬을 해제해 주세요");
-                        else _session.EquipSkill(id, slot);
-                        break;
-                    }
-                }
-                return true;
-            }
-            return true;
-        }
-
         // ------------------------------------------------------------------ 영웅 선택
 
         private void OpenHeroSelect()
         {
+            if (_session.AccountMode && !_demoMode) { _session.ReturnToCharSelect(Now); return; }        // 계정 로그인에서는 영웅이 캐릭터에 묶여 있다: 캐릭터 선택으로 돌아간다
             List<uint> ids = _data.HeroIds();
             if (ids.Count == 0) { _session.World.AddLog(Now, 1, "영웅 데이터가 없습니다"); return; }
             int cur = ids.IndexOf(_session.HeroId);
@@ -1563,7 +1541,7 @@ namespace GameViewer.App
             base.OnHandleCreated(e);
             if (_gl != null) { _gl.Dispose(); _gl = null; }           // 창 핸들이 다시 만들어졌다(전체 화면 전환 등): 새 창에 GL 을 다시 연결한다
             _glFailed = false;
-            if (_phase == Phase.Playing) TryEnableGl();               // 로딩/영웅 선택 중이면 존에 들어갈 때(BeginGame) 연다
+            if (_phase == Phase.Playing && !AccountBackdrop) TryEnableGl();               // 로딩/영웅 선택 중이면 존에 들어갈 때(BeginGame) 연다. 계정 화면은 입장 후에 연다
             Form f = FindForm();
             if (f != null && !_formHooked)
             {

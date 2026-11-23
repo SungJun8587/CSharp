@@ -16,7 +16,7 @@ namespace GameViewer.App.Forest
     {
         // 텍스처 유닛 배정
         private const float HeroShadowExtent = 18f;      // 영웅 선택 화면의 그림자 지도 절반 폭(m): 약 1.8cm 칸이라 영웅 자신의 그림자도 또렷하다
-        private const int UnitLeaf = 0, UnitGround = 1, UnitDetail = 2, UnitGrass = 3, UnitShadow = 5, UnitColor = 6, UnitDepth = 7;
+        private const int UnitLeaf = 0, UnitGround = 1, UnitDetail = 2, UnitGrass = 3, UnitPanda = 4, UnitShadow = 5, UnitColor = 6, UnitDepth = 7;
 
         private sealed class Prog
         {
@@ -43,6 +43,13 @@ namespace GameViewer.App.Forest
         private ForestCamera _camera;
         private Prog _shadow, _mesh, _terrain, _grass, _sky, _mote, _post, _hero, _heroShadow;
         private uint _heroVao, _heroVbo, _heroIbo; private int _heroIndexCount; private HeroMeshData _heroBake;
+        // 걷는 카메라(로딩/로그인 배경)에서 길가에 있는 판다들(대나무 먹는 5마리 + 노는 5마리). 종류마다 메시 하나를 인스턴스로 그린다.
+        // 모델/셰이더를 못 만들면 판다만 빼고 숲은 그대로 그린다(_troop == null).
+        private sealed class PandaGpu { public uint Vao, Vbo, Ibo, Inst, Tex; public int IndexCount; }
+        private PandaTroop _troop;
+        private readonly PandaTroop.FrameData _pandaFrame = new PandaTroop.FrameData();
+        private readonly PandaGpu[] _pandaGpu = new PandaGpu[2];
+        private Prog _panda, _pandaShadow;
         private uint _texLeaf, _texGrass, _texGround, _texDetail;
         private readonly List<GpuMesh> _trees = new List<GpuMesh>(), _rocks = new List<GpuMesh>();
         private GpuMesh _terrainMesh, _grassMesh;
@@ -108,7 +115,9 @@ namespace GameViewer.App.Forest
             Gl.DrawBuffers(1, new uint[] { Gl.NONE }); Gl.ReadBuffer(Gl.NONE);
             if (Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER) != Gl.FRAMEBUFFER_COMPLETE) throw new InvalidOperationException("그림자 FBO 가 완성되지 않았습니다.");
             Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-            _camera = _a.Camera; _a = null;       // CPU 쪽 메시/텍스처 복사본은 더 필요 없다
+            _camera = _a.Camera;
+            InitPandas();
+            _a = null;       // CPU 쪽 메시/텍스처 복사본은 더 필요 없다
             Check("init");
         }
 
@@ -286,8 +295,14 @@ namespace GameViewer.App.Forest
                 prims.AddRange(HeroFx.Build((HeroKind)heroKind, heroT, pop, atkU, !HeroBodyOff));
                 _heroBake = HeroMesh.Bake(prims, hpos + new V3(0f, breathe, 0f), yaw, ForestCamera.HeroScale * (0.94f + 0.06f * pop), _heroBake);
                 UploadHero();
+                _pandaFrame.Clear();
             }
-            else cam = _camera.Sample(t);
+            else
+            {
+                cam = _camera.Sample(t);
+                _heroIndexCount = 0;
+                if (_troop != null) { _troop.Frame(t, cam.Eye, cam.Forward, _pandaFrame); UploadPandas(); }
+            }
             float[] vp = Mat4.Multiply(Mat4.Perspective(cam.FovY, aspect, 0.15f, 220f), Mat4.LookAt(cam.Eye, cam.Eye + cam.Forward, cam.Up));
             HeroScreenValid = false;
             if (hero)
@@ -308,7 +323,8 @@ namespace GameViewer.App.Forest
             Gl.Clear(Gl.DEPTH_BUFFER_BIT);
             _shadow.Use(); _shadow.M("uLightVP", lvp); Bind(UnitLeaf, _texLeaf); _shadow.I("uLeafTex", UnitLeaf);
             foreach (GpuMesh m in _trees) { _shadow.I("uMode", m.Mode); Draw(m); }
-            if (hero && _heroIndexCount > 0) { _heroShadow.Use(); _heroShadow.M("uLightVP", lvp); DrawHero(); }
+            if (_heroIndexCount > 0) { _heroShadow.Use(); _heroShadow.M("uLightVP", lvp); DrawHero(); }
+            if (_pandaFrame.Total > 0) { _pandaShadow.Use(); _pandaShadow.M("uLightVP", lvp); DrawPandas(false); }
 
             // 2) 장면
             bool ms = _samples > 0;
@@ -336,7 +352,14 @@ namespace GameViewer.App.Forest
             Draw(_grassMesh);
             if (ms) Gl.Disable(Gl.SAMPLE_ALPHA_TO_COVERAGE);
 
-            if (hero && _heroIndexCount > 0)
+            if (_pandaFrame.Total > 0)
+            {
+                _panda.Use(); Common(_panda, cam, t, lvp); _panda.M("uVP", vp); _panda.I("uTex", UnitPanda);
+                Gl.Disable(Gl.CULL_FACE);
+                DrawPandas(true);
+            }
+
+            if (_heroIndexCount > 0)
             {
                 _hero.Use(); Common(_hero, cam, t, lvp); _hero.M("uVP", vp);
                 float pxWorld = h * 0.0022f * 2f * (float)Math.Tan(cam.FovY * 0.5f) / h;          // 윤곽선 폭: 화면에서 약 h*0.0022 픽셀
@@ -390,6 +413,71 @@ namespace GameViewer.App.Forest
             Gl.BindVertexArray(0);
         }
 
+        private void InitPandas()
+        {
+            PandaAssets pa = _a.Pandas;
+            if (pa == null) { if (_a.PandaError != null) Info += " | 판다 없음: " + _a.PandaError; return; }
+            try
+            {
+                _panda = Build(ForestShaders.PandaVs, ForestShaders.PandaFs, "panda");
+                _pandaShadow = Build(ForestShaders.PandaShadowVs, ForestShaders.HeroShadowFs, "pandaShadow");
+                for (int k = 0; k < 2; ++k)
+                {
+                    PandaMesh m = pa.Of(k); PandaGpu g = new PandaGpu();
+                    g.IndexCount = m.IndexCount; g.Tex = Texture(m.Tex, true);
+                    g.Vao = Gl.GenVao(); g.Vbo = Gl.GenBuffer(); g.Ibo = Gl.GenBuffer(); g.Inst = Gl.GenBuffer();
+                    Gl.BindVertexArray(g.Vao);
+                    Gl.UploadBuffer(Gl.ARRAY_BUFFER, g.Vbo, m.V, m.V.Length * 4);
+                    int stride = PandaMesh.Stride * 4;
+                    Gl.EnableVertexAttribArray(0); Gl.VertexAttribPointer(0, 3, Gl.FLOAT, 0, stride, IntPtr.Zero);
+                    Gl.EnableVertexAttribArray(1); Gl.VertexAttribPointer(1, 3, Gl.FLOAT, 0, stride, (IntPtr)12);
+                    Gl.EnableVertexAttribArray(2); Gl.VertexAttribPointer(2, 2, Gl.FLOAT, 0, stride, (IntPtr)24);
+                    Gl.EnableVertexAttribArray(3); Gl.VertexAttribPointer(3, 1, Gl.FLOAT, 0, stride, (IntPtr)32);
+                    float[] zero = new float[PandaTroop.FrameData.MaxPerKind * PandaTroop.FrameData.Floats];
+                    Gl.UploadBuffer(Gl.ARRAY_BUFFER, g.Inst, zero, zero.Length * 4);
+                    int istride = PandaTroop.FrameData.Floats * 4;
+                    for (int c = 0; c < 8; ++c)                      // 인스턴스마다 4x4 행렬 둘(몸, 머리): 속성 4..11, 각 행렬은 열 4개
+                    {
+                        Gl.EnableVertexAttribArray((uint)(4 + c)); Gl.VertexAttribPointer((uint)(4 + c), 4, Gl.FLOAT, 0, istride, (IntPtr)(c * 16)); Gl.VertexAttribDivisor((uint)(4 + c), 1);
+                    }
+                    Gl.UploadBuffer(Gl.ELEMENT_ARRAY_BUFFER, g.Ibo, m.I, m.I.Length * 4);
+                    Gl.BindVertexArray(0);
+                    _pandaGpu[k] = g;
+                }
+                _troop = new PandaTroop(_a.World, pa, _a.Layout, _a.Perches);
+            }
+            catch (Exception e)
+            {
+                _troop = null; _pandaFrame.Clear();
+                Info += " | 판다 없음: " + e.Message;
+            }
+        }
+
+        /// <summary>이번 프레임 판다들의 몸/머리 행렬을 종류별 인스턴스 버퍼에 올린다.</summary>
+        private void UploadPandas()
+        {
+            for (int k = 0; k < 2; ++k)
+            {
+                int n = _pandaFrame.Count[k]; PandaGpu g = _pandaGpu[k];
+                if (n == 0 || g == null) continue;
+                Gl.BindVertexArray(g.Vao);
+                Gl.UploadBuffer(Gl.ARRAY_BUFFER, g.Inst, _pandaFrame.Inst[k], n * PandaTroop.FrameData.Floats * 4);
+            }
+            Gl.BindVertexArray(0);
+        }
+
+        /// <summary>판다를 종류별로 그린다. withTexture 면 종류의 텍스처를 묶는다(그림자 패스는 필요 없다).</summary>
+        private void DrawPandas(bool withTexture)
+        {
+            for (int k = 0; k < 2; ++k)
+            {
+                int n = _pandaFrame.Count[k]; PandaGpu g = _pandaGpu[k];
+                if (n == 0 || g == null) continue;
+                if (withTexture) Bind(UnitPanda, g.Tex);
+                Gl.BindVertexArray(g.Vao); Gl.DrawElementsInstanced(Gl.TRIANGLES, g.IndexCount, Gl.UNSIGNED_INT, IntPtr.Zero, n);
+            }
+        }
+
         /// <summary>이번 프레임의 영웅 메시를 GPU 로 올린다(VAO 에 묶인 인덱스 버퍼 포함).</summary>
         private void UploadHero()
         {
@@ -424,7 +512,8 @@ namespace GameViewer.App.Forest
                 Gl.DeleteFbo(_shadowFbo); Gl.DeleteTex(_shadowTex);
                 Gl.DeleteTex(_texLeaf); Gl.DeleteTex(_texGrass); Gl.DeleteTex(_texGround); Gl.DeleteTex(_texDetail);
                 Gl.DeleteVao(_heroVao); Gl.DeleteBuf(_heroVbo); Gl.DeleteBuf(_heroIbo);
-                foreach (Prog p in new[] { _shadow, _mesh, _terrain, _grass, _sky, _mote, _post, _hero, _heroShadow }) if (p != null) Gl.DeleteProgram(p.Id);
+                foreach (PandaGpu g in _pandaGpu) if (g != null) { Gl.DeleteVao(g.Vao); Gl.DeleteBuf(g.Vbo); Gl.DeleteBuf(g.Ibo); Gl.DeleteBuf(g.Inst); Gl.DeleteTex(g.Tex); }
+                foreach (Prog p in new[] { _shadow, _mesh, _terrain, _grass, _sky, _mote, _post, _hero, _heroShadow, _panda, _pandaShadow }) if (p != null) Gl.DeleteProgram(p.Id);
             }
             catch (Exception) { }
             _ctx.Dispose(); _ctx = null;

@@ -1,0 +1,184 @@
+{
+  "PetLevel": [
+    {
+      "Level": 1,
+      "ExpToNext": 20,
+      "StatPercent": 100,
+      "BonusPermille": 33
+    },
+    {
+      "Level": 2,
+      "ExpToNext": 28,
+      "StatPercent": 107,
+      "BonusPermille": 67
+    },
+    {
+      "Level": 3,
+      "ExpToNext": 36,
+      "StatPercent": 114,
+      "BonusPermille": 100
+    },
+    {
+      "Level": 4,
+      "ExpToNext": 44,
+      "StatPercent": 121,
+      "BonusPermille": 133
+    },
+    {
+      "Level": 5,
+      "ExpToNext": 52,
+      "StatPercent": 128,
+      "BonusPermille": 167
+    },
+    {
+      "Level": 6,
+      "ExpToNext": 60,
+      "StatPercent": 134,
+      "BonusPermille": 200
+    },
+    {
+      "Level": 7,
+      "ExpToNext": 68,
+      "StatPercent": 141,
+      "BonusPermille": 233
+    },
+    {
+      "Level": 8,
+      "ExpToNext": 76,
+      "StatPercent": 148,
+      "BonusPermille": 267
+    },
+    {
+      "Level": 9,
+      "ExpToNext": 84,
+      "StatPercent": 155,
+      "BonusPermille": 300
+    },
+    {
+      "Level": 10,
+      "ExpToNext": 92,
+      "StatPercent": 162,
+      "BonusPermille": 333
+    },
+    {
+      "Level": 11,
+      "ExpToNext": 100,
+      "StatPercent": 169,
+      "BonusPermille": 367
+    },
+    {
+      "Level": 12,
+      "ExpToNext": 108,
+      "StatPercent": 176,
+      "BonusPermille": 400
+    },
+    {
+      "Level": 13,
+      "ExpToNext": 116,
+      "StatPercent": 183,
+      "BonusPermille": 433
+    },
+    {
+      "Level": 14,
+      "ExpToNext": 124,
+      "StatPercent": 190,
+      "BonusPermille": 467
+    },
+    {
+      "Level": 15,
+      "ExpToNext": 132,
+      "StatPercent": 197,
+      "BonusPermille": 500
+    },
+    {
+      "Level": 16,
+      "ExpToNext": 140,
+      "StatPercent": 203,
+      "BonusPermille": 533
+    },
+    {
+      "Level": 17,
+      "ExpToNext": 148,
+      "StatPercent": 210,
+      "BonusPermille": 567
+    },
+    {
+      "Level": 18,
+      "ExpToNext": 156,
+      "StatPercent": 217,
+      "BonusPermille": 600
+    },
+    {
+      "Level": 19,
+      "ExpToNext": 164,
+      "StatPercent": 224,
+      "BonusPermille": 633
+    },
+    {
+      "Level": 20,
+      "ExpToNext": 172,
+      "StatPercent": 231,
+      "BonusPermille": 667
+    },
+    {
+      "Level": 21,
+      "ExpToNext": 180,
+      "StatPercent": 238,
+      "BonusPermille": 700
+    },
+    {
+      "Level": 22,
+      "ExpToNext": 188,
+      "StatPercent": 245,
+      "BonusPermille": 733
+    },
+    {
+      "Level": 23,
+      "ExpToNext": 196,
+      "StatPercent": 252,
+      "BonusPermille": 767
+    },
+    {
+      "Level": 24,
+      "ExpToNext": 204,
+      "StatPercent": 259,
+      "BonusPermille": 800
+    },
+    {
+      "Level": 25,
+      "ExpToNext": 212,
+      "StatPercent": 266,
+      "BonusPermille": 833
+    },
+    {
+      "Level": 26,
+      "ExpToNext": 220,
+      "StatPercent": 272,
+      "BonusPermille": 867
+    },
+    {
+      "Level": 27,
+      "ExpToNext": 228,
+      "StatPercent": 279,
+      "BonusPermille": 900
+    },
+    {
+      "Level": 28,
+      "ExpToNext": 236,
+      "StatPercent": 286,
+      "BonusPermille": 933
+    },
+    {
+      "Level": 29,
+      "ExpToNext": 244,
+      "StatPercent": 293,
+      "BonusPermille": 967
+    },
+    {
+      "Level": 30,
+      "ExpToNext": 0,
+      "StatPercent": 300,
+      "BonusPermille": 1000
+    }
+  ]
+}

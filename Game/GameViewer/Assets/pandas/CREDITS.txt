@@ -1,0 +1,17 @@
+Panda models used in the loading / login forest backdrop
+=========================================================
+The meshes and textures in this folder were converted from the 3D models below
+(converted to a compact mesh format, recentred/rescaled, textures downsized to 1024 px, head/neck weights added).
+Conversion script: Tools\panda_convert\convert_panda.py
+
+panda_eat.*  (the panda eating bamboo)
+  "Cute cartoon panda with bamboo" by Tetsuya19217113 (https://sketchfab.com/Tetsuya19217113)
+  https://sketchfab.com/3d-models/cute-cartoon-panda-with-bamboo-6d281f4124094f769385dd18805711ab
+  Licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+  This work is based on "Cute cartoon panda with bamboo" by Tetsuya19217113 licensed under CC-BY-4.0.
+
+panda_play.*  (the playing panda)
+  "Cute Panda" by kenchoo (https://sketchfab.com/kenchoo)
+  https://sketchfab.com/3d-models/cute-panda-7e0d6770139b4a25bae2bcdf26c2b427
+  Sketchfab Standard license (https://sketchfab.com/licenses): worldwide use on all media, commercial or not, in derivative works.
+  The model may not be redistributed on its own.
