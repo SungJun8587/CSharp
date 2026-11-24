@@ -17,7 +17,7 @@ namespace GameViewer.Core.Logic
         public static ShadowLight Shadow(WeatherState s)
         {
             float night = Clamp(s.Night), dusk = Clamp(s.Dusk);
-            float over = Math.Max(Clamp(s.Fog) * 0.9f, Math.Max(Clamp(s.Rain) * 0.8f, Clamp(s.Storm)));   // 구름 낀 정도
+            float over = Math.Max(Math.Max(Clamp(s.Fog) * 0.9f, Clamp(s.Snow) * 0.85f), Math.Max(Clamp(s.Dust) * 0.85f, Math.Max(Clamp(s.Rain) * 0.8f, Clamp(s.Storm))));   // 구름 낀 정도
             ShadowLight l = new ShadowLight();
             float strength = 1f + 0.18f * dusk;
             strength *= 1f - 0.55f * over;

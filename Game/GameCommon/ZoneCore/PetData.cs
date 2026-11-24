@@ -17,6 +17,11 @@ public static class PetRules
     public const float RunSpeed = 8.0f;                 // 판다가 먹이까지 달리는 속도(units/sec). 먹는 연출이 도착하기까지의 시간 계산에만 쓴다
     public const uint MaxArriveMs = 1500;               // 도착 시간의 상한(연출 시간)
     public const float AttackRange = 10.0f;             // 판다가 몬스터를 공격할 수 있는 영웅과 몬스터 사이의 최대 거리(units)
+    public const float OwnerEatRange = 12.0f;           // 소유권 시간 중 처치자의 판다가 먹을 수 있는 거리(units). 원거리로 잡아도 처치자가 먹이로 갈 시간을 준다
+    public const uint FeedRecheckMs = 400;              // 먹을 판다가 없는 먹이를 다시 검사하기까지의 간격(ms). 먹이마다 따로 센다
+    public const uint HitWindupMs = 220;                // 판다 공격 통지 뒤 구르기 시작까지의 예비동작 시간(클라이언트 연출과 같은 값)
+    public const float RollSpeed = 14.0f;               // 판다가 대상에게 구르는 속도(units/sec). 피해가 연출의 충돌 순간에 맞게 적용되도록 지연 계산에만 쓴다
+    public const uint HitDelayMaxMs = 900;              // 통지에서 피해 적용까지의 상한(ms)
     public const uint TargetKeepMs = 4000;              // 영웅이 몬스터와 싸운 뒤 판다가 그 몬스터를 계속 노리는 시간(ms)
 }
 
@@ -237,6 +242,25 @@ public sealed class PlayerPets
         return true;
     }
 
+    /// <summary>갖고 있는 판다의 레벨과 그 레벨 안의 경험치를 바로 정한다. 레벨은 표 범위로, 경험치는 그 레벨의 필요량 미만으로 보정한다(최대 레벨은 0). 갖고 있지 않으면 false. 운영/시험용이다.</summary>
+    public bool SetLevel(PetData data, uint tier, uint level, uint exp = 0)
+    {
+        if (!Owns(tier) || level == 0)
+            return false;
+        uint lv = data.ClampLevel(level), need = data.ExpToNext(lv);
+        _slots[tier] = new Slot { Level = (byte)lv, Exp = need == 0 ? 0 : Math.Min(exp, need - 1) };
+        return true;
+    }
+
+    /// <summary>갖고 있는 판다의 경험치를 줄인다. 지금 레벨 안에서 0 까지만 줄고 레벨은 내려가지 않는다. 갖고 있지 않거나 최대 레벨이거나 amount 가 0 이면 false. 운영/시험용이다.</summary>
+    public bool SubExp(PetData data, uint tier, uint amount)
+    {
+        if (tier < 1 || tier > PetRules.MaxTier || amount == 0 || _slots[tier].Level == 0 || _slots[tier].Level >= data.MaxLevel)
+            return false;
+        _slots[tier].Exp = _slots[tier].Exp > amount ? _slots[tier].Exp - amount : 0;
+        return true;
+    }
+
     /// <summary>장착한다. tier 0이면 해제한다. 갖고 있지 않은 단계는 false.</summary>
     public bool Equip(uint tier)
     {
@@ -249,11 +273,13 @@ public sealed class PlayerPets
     /// <summary>
     /// 장착한 판다에게 경험치를 준다. 필요량을 채우면 레벨이 오른다(여러 번 가능). 최대 레벨이거나 장착한 판다가 없으면 false.
     /// </summary>
-    public bool AddExp(PetData data, uint amount, out bool levelUp)
+    public bool AddExp(PetData data, uint amount, out bool levelUp) => AddExp(data, Equipped, amount, out levelUp);
+
+    /// <summary>지정한 단계의 판다에게 경험치를 준다(운영 명령용). 갖고 있지 않거나 최대 레벨이면 false.</summary>
+    public bool AddExp(PetData data, uint tier, uint amount, out bool levelUp)
     {
         levelUp = false;
-        uint tier = Equipped;
-        if (tier == 0 || amount == 0 || _slots[tier].Level == 0 || _slots[tier].Level >= data.MaxLevel)
+        if (tier < 1 || tier > PetRules.MaxTier || amount == 0 || _slots[tier].Level == 0 || _slots[tier].Level >= data.MaxLevel)
             return false;
 
         ulong exp = (ulong)_slots[tier].Exp + amount;

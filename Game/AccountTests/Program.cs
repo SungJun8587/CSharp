@@ -25,6 +25,9 @@ public static class Program
         if (only == null || "combatpower".Contains(only, StringComparison.OrdinalIgnoreCase)) CombatPowerTests.Run();
         if (only == null || "drop".Contains(only, StringComparison.OrdinalIgnoreCase)) DropTests.Run();
         if (only == null || "pet".Contains(only, StringComparison.OrdinalIgnoreCase)) PetTests.Run();
+        if (only == null || "shop".Contains(only, StringComparison.OrdinalIgnoreCase)) ShopTests.Run();
+        if (only == null || "admin".Contains(only, StringComparison.OrdinalIgnoreCase)) AdminTests.Run();
+        if (only == null || "entry".Contains(only, StringComparison.OrdinalIgnoreCase)) EntryTests.Run();
         if (only == null || "viewer".Contains(only, StringComparison.OrdinalIgnoreCase)) ViewerTests.Run().GetAwaiter().GetResult();
         Console.WriteLine("passed " + _pass + ", failed " + _fail);
         return _fail == 0 ? 0 : 1;

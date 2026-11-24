@@ -17,7 +17,7 @@ namespace GameViewer.App.Render
 
     public sealed class AccountScreen
     {
-        public const int BtnNone = 0, BtnSubmit = 1, BtnToggle = 2, BtnEye = 3, BtnEnter = 20, BtnNew = 21, BtnCreate = 40, BtnCancel = 41, RowBase = 100, HeroBase = 200;
+        public const int BtnNone = 0, BtnSubmit = 1, BtnToggle = 2, BtnEye = 3, BtnEnter = 20, BtnNew = 21, BtnBack = 22, BtnCreate = 40, BtnCancel = 41, RowBase = 100, HeroBase = 200;
 
         private readonly Resources _res;
         public AccountView View = AccountView.Login;
@@ -37,7 +37,7 @@ namespace GameViewer.App.Render
         /// <summary>화면의 모든 자리. 그리기/판정/입력 상자 위치가 같은 값을 쓴다.</summary>
         public struct Layout
         {
-            public RectangleF Detail, Panel, NameBox, PassBox, CharNameBox, Primary, Secondary, Message, NameField, PassField, CharField, Eye;
+            public RectangleF Detail, Panel, NameBox, PassBox, CharNameBox, Primary, Secondary, Back, Message, NameField, PassField, CharField, Eye;
             public RectangleF[] Rows, Heroes;
         }
 
@@ -49,7 +49,7 @@ namespace GameViewer.App.Render
             float ph;
             switch (view)
             {
-                case AccountView.List: ph = 84f + Math.Max(3, charCount) * 56f + 20f + 24f + 44f + 24f; break;
+                case AccountView.List: ph = 84f + Math.Max(3, charCount) * 56f + 20f + 24f + 44f + 24f + 30f; break;
                 case AccountView.Create: ph = 612f; break;
                 default: ph = 376f; break;
             }
@@ -77,6 +77,7 @@ namespace GameViewer.App.Render
                 float half = (bw - 10f) / 2f;
                 l.Secondary = new RectangleF(x + pad, by + 28f, half, 38f);           // 새 캐릭터
                 l.Primary = new RectangleF(x + pad + half + 10f, by + 28f, half, 38f);  // 접속
+                l.Back = new RectangleF(x + pad, by + 74f, bw, 22f);                    // 뒤로(로그아웃): 글자만 있는 링크
             }
             else
             {
@@ -112,6 +113,7 @@ namespace GameViewer.App.Render
                 for (int i = 0; i < l.Rows.Length; ++i) if (l.Rows[i].Contains(px, py)) return RowBase + i;
                 if (l.Primary.Contains(px, py)) return BtnEnter;
                 if (l.Secondary.Contains(px, py)) return BtnNew;
+                if (l.Back.Contains(px, py)) return BtnBack;
             }
             else
             {
@@ -297,6 +299,7 @@ namespace GameViewer.App.Render
             bool canEnter = s.CharsLoaded && !s.AccountBusy && SelChar >= 0 && SelChar < s.Chars.Count;
             Button(g, l.Secondary, "새 캐릭터", s.CharsLoaded && !s.AccountBusy, Hover == BtnNew, false);
             Button(g, l.Primary, "게임 시작", canEnter, Hover == BtnEnter, true);
+            Rectangle2(g, l.Back, "← 뒤로 (로그아웃)", Hover == BtnBack && !s.AccountBusy);
         }
 
         private void DrawCreate(IGfx g, ViewerSession s, GameData data, List<uint> heroIds, Layout l)
@@ -321,7 +324,7 @@ namespace GameViewer.App.Render
             if (Heroes != null && SelHero >= 0 && SelHero < heroIds.Count) Heroes.DrawHeroDetail(g, data, heroIds[SelHero], l.Detail, Environment.TickCount64);
             Label(g, "캐릭터 이름 (한글/영문/숫자 2~12자)", l.CharField.X + 2f, l.CharField.Y - 20f);
             DrawField(g, l.CharField, 3, FocusField == 3);
-            Button(g, l.Secondary, "취소", !s.AccountBusy && s.Chars.Count > 0, Hover == BtnCancel, false);
+            Button(g, l.Secondary, "뒤로", !s.AccountBusy, Hover == BtnCancel, false);
             Button(g, l.Primary, "만들기", !s.AccountBusy && l.Heroes.Length > 0, Hover == BtnCreate, true);
         }
 

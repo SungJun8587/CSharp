@@ -1,5 +1,5 @@
 ﻿// BattleZone.Items.cs : 가방 현황 통지와 소모품(물약) 사용. 보유 수량, 재사용 대기, 효과는 모두 서버가 정하며 클라이언트 요청은 검증한다.
-// 규칙: 사용 요청 -> 사망/정의/보유/재사용 대기/효과 유무 검사 -> 수량 차감 -> 체력·MP 즉시 회복 + 상태 효과(본인) -> 재사용 대기 기록 -> 결과 통지.
+// 규칙: 사용 요청 -> 사망/정의/보유/재사용 대기/효과 유무 검사 -> 수량 차감 -> 체력·MP 즉시 회복 + 상태 효과(본인) + 경험치(영웅/장착한 판다) -> 재사용 대기 기록 -> 결과 통지.
 // 검사를 통과하지 못하면 수량도 재사용 대기도 건드리지 않는다. 재사용 대기는 CooldownGroup 이 같은 소모품끼리 공유한다.
 using System;
 using System.Collections.Generic;
@@ -77,7 +77,9 @@ public sealed partial class BattleZone
         StatusTemplate? hot = item.HotStatusId != 0 ? FindStatusTemplate(item.HotStatusId) : null;
         bool heals = (item.HpHeal > 0 || hot != null) && player.Hp < player.CombatStats.MaxHp;
         bool restores = item.MpHeal > 0 && player.MaxMp > 0 && player.Mp < player.MaxMp;
-        if (!heals && !restores && status == null)
+        bool heroExp = item.HeroExp > 0 && _levels.MaxLevel != 0 && player.Level < _levels.MaxLevel;
+        bool petExp = item.PetExp > 0 && _pets.Enabled && player.Pets.CanEat(_pets);
+        if (!heals && !restores && status == null && !heroExp && !petExp)
         {
             SendItemUseResult(player, ItemUseResult.NoEffect, itemId, item.CooldownGroup);
             return;
@@ -98,6 +100,17 @@ public sealed partial class BattleZone
             RestoreMp(player, item.MpHeal);
         if (status != null)
             ApplyStatus(player, status, player);
+        if (heroExp)
+            GrantExp(player, item.HeroExp);
+        if (petExp && player.Pets.AddExp(_pets, item.PetExp, out bool petLevelUp))
+        {
+            SendPetBook(player);
+            if (petLevelUp)
+            {
+                ApplyPetStats(player);              // 판다 레벨이 영웅 능력치 보정에 들어간다
+                SaveNow(player);
+            }
+        }
 
         SendItemUseResult(player, ItemUseResult.Ok, itemId, item.CooldownGroup, item.CooldownMs);
     }

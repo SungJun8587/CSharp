@@ -496,25 +496,25 @@
       "kind": "hero",
       "template": 1,
       "model3d": "models/Warrior.gltf",
-      "height": 3.33
+      "height": 3.83
     },
     {
       "kind": "hero",
       "template": 2,
       "model3d": "models/Ranger.gltf",
-      "height": 3.14
+      "height": 3.61
     },
     {
       "kind": "hero",
       "template": 3,
       "model3d": "models/Wizard.gltf",
-      "height": 3.55
+      "height": 4.08
     },
     {
       "kind": "hero",
       "template": 4,
       "model3d": "models/Monk.gltf",
-      "height": 2.82
+      "height": 3.24
     },
     {
       "kind": "tree",

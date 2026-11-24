@@ -601,20 +601,20 @@ namespace GameViewer.Tests
             Click(m, w.Tabs.AbsBounds.X + w.Tabs.AbsBounds.W * 0.625f, w.Tabs.AbsBounds.CenterY);
             UiScrollList keys = w.KeyList;
             T.Check(!w.Capturing, "not capturing before a row is chosen");
-            int row = (int)BindAction.Inventory;
+            int row = (int)BindAction.PotionHp;
             keys.ScrollTo(row * keys.RowHeight, true);
             Click(m, keys.AbsBounds.X + 20, keys.AbsBounds.Y + (row * keys.RowHeight - keys.Scroll) + 10);
             T.Check(w.Capturing, "clicking a row waits for a key");
             int applied0 = applied;
             T.Check(m.KeyDown(27) && !w.Capturing && m.IsOpen(SettingsWindow.WindowId), "Esc cancels capturing without closing the window");
             Click(m, keys.AbsBounds.X + 20, keys.AbsBounds.Y + (row * keys.RowHeight - keys.Scroll) + 10);
-            m.KeyDown(37); T.Check(w.Capturing && st.Keys.Get(BindAction.Inventory) == 86, "reserved key is refused and keeps waiting");
-            m.KeyDown(88); T.Check(!w.Capturing && st.Keys.Get(BindAction.Inventory) == 88 && applied == applied0 + 1, "a free key is bound");
+            m.KeyDown(37); T.Check(w.Capturing && st.Keys.Get(BindAction.PotionHp) == 82, "reserved key is refused and keeps waiting");
+            m.KeyDown(88); T.Check(!w.Capturing && st.Keys.Get(BindAction.PotionHp) == 88 && applied == applied0 + 1, "a free key is bound");
             Click(m, keys.AbsBounds.X + 20, keys.AbsBounds.Y + (row * keys.RowHeight - keys.Scroll) + 10);
             m.KeyDown(66);
-            T.Check(st.Keys.Get(BindAction.Inventory) == 66 && st.Keys.Get(BindAction.SelectBoss) == 88, "a key in use is swapped");
+            T.Check(st.Keys.Get(BindAction.PotionHp) == 66 && st.Keys.Get(BindAction.SelectBoss) == 88, "a key in use is swapped");
             Click(m, keys.AbsBounds.X + 20, keys.AbsBounds.Y + (row * keys.RowHeight - keys.Scroll) + 10);
-            m.KeyDown(8); T.Check(st.Keys.IsDefault(BindAction.Inventory) && st.Keys.Get(BindAction.SelectBoss) == 88, "Backspace restores the default of that action only");
+            m.KeyDown(8); T.Check(st.Keys.IsDefault(BindAction.PotionHp) && st.Keys.Get(BindAction.SelectBoss) == 88, "Backspace restores the default of that action only");
             HashSet<int> seen = new HashSet<int>(); for (int i = 0; i < KeyBindings.ActionCount; ++i) T.Check(seen.Add(st.Keys.Get((BindAction)i)), "keys stay unique after rebinding");
             m.KeyDown(27); T.Check(!m.IsOpen(SettingsWindow.WindowId), "Esc closes the window when not capturing");
         }

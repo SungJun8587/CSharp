@@ -34,6 +34,30 @@ namespace GameViewer.Tests
             T.Check(WeatherRules.LightNeed(MapKind.Crystal, new WeatherState()) > 0.5f && WeatherRules.LightNeed(MapKind.Forest, new WeatherState()) == 0f, "caves are always dark, daylight needs no lamps");
             WeatherState nn = new WeatherState(); nn.Night = 0.9f;
             T.Check(WeatherRules.LightNeed(MapKind.Forest, nn) == 0.9f, "night needs lights");
+            // 눈과 모래바람
+            bool sawSnow = false, sawDust = false;
+            for (long t = 0; t < 7200000; t += 1000)
+            {
+                WeatherState sn = WeatherRules.At(MapKind.Snow, 3, t), de = WeatherRules.At(MapKind.Desert, 2, t), fo = WeatherRules.At(MapKind.Forest, 1, t);
+                T.Check(sn.Snow >= 0f && sn.Snow <= 1f && de.Dust >= 0f && de.Dust <= 1f, "snow/dust in range");
+                T.Check(sn.Rain == 0f && sn.Storm == 0f && sn.Dust == 0f, "snow zone: snow only");
+                T.Check(fo.Snow == 0f && fo.Dust == 0f && de.Snow == 0f, "snow only in snow zones, dust only in deserts");
+                if (sn.Snow > 0.5f) sawSnow = true; if (de.Dust > 0.5f) sawDust = true;
+            }
+            T.Check(sawSnow && sawDust, "snow zone sees snow and desert sees sandstorms");
+            // 레벨업 연출 곡선
+            float prevF = 2f;
+            for (int i = 0; i <= 100; ++i)
+            {
+                float pr = i / 100f;
+                float[] cv = { LevelUpTimeline.Flash(pr), LevelUpTimeline.Vignette(pr), LevelUpTimeline.PillarRise(pr), LevelUpTimeline.PillarAlpha(pr), LevelUpTimeline.RuneAlpha(pr), LevelUpTimeline.BannerAlpha(pr), LevelUpTimeline.NumberRoll(pr) };
+                foreach (float x in cv) T.Check(x >= 0f && x <= 1.0001f, "level-up curves in 0..1");
+                T.Check(LevelUpTimeline.Pop(pr) >= 1f && LevelUpTimeline.RuneScale(pr) >= 0.4f && LevelUpTimeline.RuneScale(pr) <= 1.0001f, "pop/rune scale range");
+                if (pr >= 0.12f) T.Check(LevelUpTimeline.Flash(pr) == 0f, "flash is only at the start");
+                prevF = pr;
+            }
+            T.Check(LevelUpTimeline.PillarAlpha(1f) < 0.001f && LevelUpTimeline.RuneAlpha(1f) < 0.001f && LevelUpTimeline.BannerAlpha(1f) < 0.001f, "level-up fades out completely");
+            T.Check(LevelUpTimeline.Pop(1f) == 1f && LevelUpTimeline.NumberRoll(0f) == 0f && LevelUpTimeline.NumberRoll(1f) == 1f, "pop settles, number rolls once");
             // 번개는 폭풍에서만
             float lm = 0f; for (long t = 0; t < 600000; t += 20) lm = System.Math.Max(lm, WeatherRules.Lightning(1f, 1, t));
             T.Check(lm > 0.9f, "storm lightning flashes");

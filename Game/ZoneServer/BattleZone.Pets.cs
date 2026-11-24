@@ -2,7 +2,7 @@
 // 규칙: 무료 단계(Price 0)는 영웅이 UnlockLevel 에 이르면 자동 지급하고, 나머지는 UnlockLevel 이상에서 구매한다(존 서버는 유료 재화를 쓰지 않는다).
 // 장착한 판다 한 마리만 영웅 능력치(MaxHp/Defense)를 보정하고 경험치를 얻는다. 판다 공격력은 영웅 공격력에 더해지지 않고, 영웅이 싸우는 몬스터를 판다가 따로 때린다(피해 출처는 영웅).
 // 먹이: 먹이 표(PetFood)의 아이템이 지면에 생기면 DropSystem.Tracked 에 올라가고, PetRules.FeedIntervalMs 마다 그 목록만 훑는다.
-//   소유권 시간 중에는 처치자의 판다만, 지난 뒤에는 EatRange 안의 가장 가까운 플레이어의 판다가 먹는다. 영웅은 먹이를 줍지 못한다(줍기 요청은 NotFound 로 거부).
+//   소유권 시간 중에는 처치자의 판다만(OwnerEatRange 안), 지난 뒤에는 EatRange 안의 가장 가까운 플레이어(무적 포함)의 판다가 먹는다. 영웅은 먹이를 줍지 못한다(줍기 요청은 NotFound 로 거부).
 using System;
 using Game.Generated;
 using Game.ZoneCommon;
@@ -19,6 +19,9 @@ public sealed partial class BattleZone
     private ZonePlayer? _feedBest;
     private float _feedBestSq;
     private readonly Action<ZoneEntity> _petVisitFn;
+    // SendPetBook 용 임시 배열(패킷은 SendPacket 안에서 바로 직렬화되므로 존 스레드에서 재사용해도 안전하다)
+    private readonly byte[] _bookTiers = new byte[ZcPetNotify.MaxEntries], _bookLevels = new byte[ZcPetNotify.MaxEntries];
+    private readonly uint[] _bookExps = new uint[ZcPetNotify.MaxEntries], _bookNeed = new uint[ZcPetNotify.MaxEntries];
 
     /// <summary>레벨 배율에 장착한 판다의 영웅 보정을 더한 영웅 능력치. 입장, 레벨 업, 판다 장착/레벨 업 때 같은 식으로 구한다.</summary>
     private CombatStats HeroStatsOf(ZonePlayer player, HeroTemplate hero)
@@ -85,8 +88,9 @@ public sealed partial class BattleZone
     {
         if (!_pets.Enabled)
             return;
-        byte[] tiers = new byte[ZcPetNotify.MaxEntries], levels = new byte[ZcPetNotify.MaxEntries];
-        uint[] exps = new uint[ZcPetNotify.MaxEntries], need = new uint[ZcPetNotify.MaxEntries];
+        byte[] tiers = _bookTiers, levels = _bookLevels;
+        uint[] exps = _bookExps, need = _bookNeed;
+        Array.Clear(tiers); Array.Clear(levels); Array.Clear(exps); Array.Clear(need);
         int n = 0;
         for (uint tier = 1; tier <= (uint)PetRules.MaxTier && n < tiers.Length; ++tier)
         {
@@ -222,8 +226,12 @@ public sealed partial class BattleZone
             return;
         if (owner.Pets.Equipped == 0)
             return;
-        owner.PetTargetId = foe.Id;
-        owner.PetTargetUntilMs = NowMs + PetRules.TargetKeepMs;
+        ulong now = NowMs;
+        // 영웅이 때린 대상이 우선이다. 맞기만 한 경우(여러 마리에게 맞아도)에는 지금 노리는 대상이 유효하면 그대로 두고 시한만 늘려, 판다가 이리저리 옮겨 다니지 않게 한다.
+        bool heroHit = ReferenceEquals(attacker, owner);
+        if (heroHit || owner.PetTargetId == 0 || now >= owner.PetTargetUntilMs || owner.PetTargetId == foe.Id)
+            owner.PetTargetId = foe.Id;
+        owner.PetTargetUntilMs = now + PetRules.TargetKeepMs;
         if (!owner.PetFighting)
         {
             owner.PetFighting = true;
@@ -250,29 +258,64 @@ public sealed partial class BattleZone
                 target = FindEntityBase(p.PetTargetId) as Monster;
                 keep = target != null && target.IsAlive;
             }
+            if (!keep && p.PetHitPending && p.IsAlive && !p.IsLeaving && p.Pets.Equipped != 0 && now < p.PetHitDueMs + PetRules.TargetKeepMs)
+                keep = true;            // 대상이 방금 죽었어도 날아가던 공격은 아래에서 정리한다
             if (!keep)
             {
                 p.PetFighting = false;
+                p.PetHitPending = false;
                 p.PetTargetId = 0;
                 int last = _petFighters.Count - 1;
                 _petFighters[i] = _petFighters[last];
                 _petFighters.RemoveAt(last);
                 continue;
             }
-            if (now < p.PetNextAttackMs)
+            if (p.PetHitPending)
+            {
+                if (now >= p.PetHitDueMs)
+                    PetResolveHit(p, now);
+                continue;
+            }
+            if (target == null || now < p.PetNextAttackMs)
                 continue;
             PetTierTemplate? t = _pets.FindTier(p.Pets.Equipped);
-            if (t == null || Vec2.DistanceSq(p.Pos, target!.Pos) > PetRules.AttackRange * PetRules.AttackRange || !CanAttack(p, target))
+            if (t == null)
+                continue;
+            float distSq = Vec2.DistanceSq(p.Pos, target.Pos);
+            if (distSq > PetRules.AttackRange * PetRules.AttackRange || !CanAttack(p, target))
                 continue;
 
-            long dmg = Math.Max((long)_pets.AttackOf(t.Tier, p.Pets.LevelOf(t.Tier)) - target.CombatStats.Defense, FieldConfig.MinDamage);
-            int damage = (int)Math.Min(dmg, int.MaxValue);
+            // 통지를 보내고 피해는 연출의 충돌 순간(예비동작 + 구르는 시간)에 적용한다. 판다가 닿기도 전에 숫자가 먼저 뜨지 않게 한다.
+            float roll = MathF.Sqrt(distSq) / PetRules.RollSpeed * 1000f;
+            uint delay = (uint)Math.Min(PetRules.HitWindupMs + roll, (float)PetRules.HitDelayMaxMs);
             p.PetNextAttackMs = Math.Max(p.PetNextAttackMs, now) + Math.Max(t.AttackIntervalMs, 1u);
-            BroadcastPacket(p, new ZcPetAttackNotify { OwnerId = p.Id, TargetId = target.Id, Tier = (byte)t.Tier, Damage = (uint)damage });
-            _petDealing = true;
-            try { DealDamage(target, p, damage); }
-            finally { _petDealing = false; }
+            p.PetHitPending = true;
+            p.PetHitTargetId = target.Id;
+            p.PetHitTier = t.Tier;
+            p.PetHitDueMs = now + delay;
+            // 판다는 본인 화면에서만 그린다(다른 플레이어의 판다 표시는 아직 없다): 주변에 방송하지 않고 주인에게만 보낸다.
+            SendPacket(p, new ZcPetAttackNotify { OwnerId = p.Id, TargetId = target.Id, Tier = (byte)t.Tier, Damage = (uint)Math.Min(PetDamageOf(p, t, target), int.MaxValue) });
         }
+    }
+
+    /// <summary>판다 한 대의 피해량: 판다 공격력에 몬스터 방어를 퍼센트로 적용한 값(최소 피해 보장).</summary>
+    private long PetDamageOf(ZonePlayer p, PetTierTemplate t, Monster target)
+        => SkillRules.Mitigate(_pets.AttackOf(t.Tier, p.Pets.LevelOf(t.Tier)), target.CombatStats.Defense, FieldConfig.MinDamage);
+
+    /// <summary>날아가던 판다 공격이 닿는다. 그 사이 대상이 죽었거나, 영웅이 죽거나 판다를 해제했거나, 사거리를 벗어났으면 피해를 주지 않는다.</summary>
+    private void PetResolveHit(ZonePlayer p, ulong now)
+    {
+        p.PetHitPending = false;
+        PetTierTemplate? t = p.Pets.Equipped == p.PetHitTier ? _pets.FindTier(p.PetHitTier) : null;
+        if (t == null || !p.IsAlive || p.IsLeaving || FindEntityBase(p.PetHitTargetId) is not Monster target || !target.IsAlive)
+            return;
+        float reach = PetRules.AttackRange + 3f;            // 그 사이 움직인 만큼의 여유
+        if (Vec2.DistanceSq(p.Pos, target.Pos) > reach * reach || !CanAttack(p, target))
+            return;
+        int damage = (int)Math.Min(PetDamageOf(p, t, target), int.MaxValue);
+        _petDealing = true;
+        try { DealDamage(target, p, damage); }
+        finally { _petDealing = false; }
     }
 
     private void PetFeedUpdate()
@@ -290,11 +333,13 @@ public sealed partial class BattleZone
             if (i >= foods.Count)
                 continue;
             GroundItem food = foods[i];
+            if (now < food.NextCheckMs)
+                continue;           // 먹을 판다가 없던 먹이는 잠시 건너뛴다(먹이가 많고 판다가 멀 때 매번 반경 질의를 하지 않게)
             ZonePlayer? eater = null;
             if (food.OwnerId != 0 && now < food.OwnerUntilMs)
             {
                 // 소유권 시간: 처치자의 판다만. 처치자가 존에 없으면 시간이 지나기를 기다린다.
-                if (FindEntityBase(food.OwnerId) is ZonePlayer owner && CanFeed(owner, food))
+                if (FindEntityBase(food.OwnerId) is ZonePlayer owner && CanFeed(owner, food, PetRules.OwnerEatRange))
                     eater = owner;
             }
             else
@@ -302,19 +347,19 @@ public sealed partial class BattleZone
                 _feedFood = food;
                 _feedBest = null;
                 _feedBestSq = PetRules.EatRange * PetRules.EatRange;
-                ForEachLivePlayerInRadius(food.Pos, PetRules.EatRange, _petVisitFn);
+                ForEachPlayerInRadius(food.Pos, PetRules.EatRange, _petVisitFn);
                 eater = _feedBest;
                 _feedFood = null;
                 _feedBest = null;
             }
-            if (eater != null)
-                Feed(eater, food);
+            if (eater == null || !Feed(eater, food))
+                food.NextCheckMs = now + PetRules.FeedRecheckMs;
         }
     }
 
     private void PetVisit(ZoneEntity e)
     {
-        if (e is not ZonePlayer p || _feedFood == null || !CanFeed(p, _feedFood))
+        if (e is not ZonePlayer p || _feedFood == null || !CanFeed(p, _feedFood, PetRules.EatRange))
             return;
         float d = Vec2.DistanceSq(p.Pos, _feedFood.Pos);
         if (d <= _feedBestSq)
@@ -325,19 +370,19 @@ public sealed partial class BattleZone
     }
 
     /// <summary>이 플레이어의 판다가 이 먹이를 지금 먹을 수 있는지(살아 있음, 장착한 판다가 최대 레벨이 아님, 먹는 거리 안).</summary>
-    private bool CanFeed(ZonePlayer player, GroundItem food)
+    private bool CanFeed(ZonePlayer player, GroundItem food, float range)
         => player.IsAlive && !player.IsLeaving && player.Pets.CanEat(_pets)
-            && Vec2.DistanceSq(player.Pos, food.Pos) <= PetRules.EatRange * PetRules.EatRange;
+            && Vec2.DistanceSq(player.Pos, food.Pos) <= range * range;
 
-    /// <summary>판다가 먹이를 먹는다: 경험치를 올리고, 먹이를 지면에서 치우고, 본인에게 알린다. 레벨이 오르면 영웅 능력치를 다시 반영한다.</summary>
-    private void Feed(ZonePlayer player, GroundItem food)
+    /// <summary>판다가 먹이를 먹는다(먹었으면 true; 경험치를 못 올리면 false): 경험치를 올리고, 먹이를 지면에서 치우고, 본인에게 알린다. 레벨이 오르면 영웅 능력치를 다시 반영한다.</summary>
+    private bool Feed(ZonePlayer player, GroundItem food)
     {
         uint tier = player.Pets.Equipped;
         uint exp = (uint)Math.Min((ulong)_pets.FoodExp(food.ItemId) * food.Count, uint.MaxValue);     // 먹이 한 덩이(수량 n)는 n 개 몫
         Vec2 at = food.Pos;
         float dist = MathF.Sqrt(Vec2.DistanceSq(player.Pos, at));
         if (!player.Pets.AddExp(_pets, exp, out bool up))
-            return;
+            return false;
 
         _drops.Consume(food);
         player.SaveDirty = true;
@@ -359,6 +404,10 @@ public sealed partial class BattleZone
             ArriveMs = (uint)Math.Min(dist / PetRules.RunSpeed * 1000.0f, (float)PetRules.MaxArriveMs),
         });
         if (up)
+        {
             ApplyPetStats(player);
+            SaveNow(player);            // 판다 레벨 업은 드물어 바로 저장한다(자동 저장 전에 존이 죽어도 잃지 않는다)
+        }
+        return true;
     }
 }

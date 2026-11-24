@@ -20,6 +20,7 @@ public static class PlayerStateCopy
         foreach (KeyValuePair<uint, byte> kv in s.Skills)
             c.Skills.Add(kv);
         c.Pets.AddRange(s.Pets);
+        c.ShopBuys.AddRange(s.ShopBuys);
         c.EquippedPet = s.EquippedPet;
         return c;
     }

@@ -72,6 +72,13 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public byte Slot { get; set; }
     }
 
+    private sealed class ShopBuyRow
+    {
+        public uint ProductId { get; set; }
+        public uint Day { get; set; }
+        public uint Count { get; set; }
+    }
+
     private sealed class PetRow
     {
         public byte Tier { get; set; }
@@ -83,24 +90,26 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     public Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)
         => _db.WithConnectionAsync("player.load", (conn, t) => LoadCore(conn, charId, t), ct);
 
-    // 다섯 표를 문장 다섯 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
+    // 여섯 표를 문장 여섯 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
     private const string LoadSql =
         "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
         "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp FROM players WHERE char_id = @CharId;" +
         "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot;" +
         "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id;" +
         "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id;" +
-        "SELECT tier AS Tier, level AS Level, exp AS Exp, equipped AS Equipped FROM player_pet WHERE char_id = @CharId ORDER BY tier";
+        "SELECT tier AS Tier, level AS Level, exp AS Exp, equipped AS Equipped FROM player_pet WHERE char_id = @CharId ORDER BY tier;" +
+        "SELECT product_id AS ProductId, buy_day AS Day, cnt AS Count FROM player_shop_buy WHERE char_id = @CharId ORDER BY product_id";
 
     private static async Task<PlayerState?> LoadCore(MySqlConnection conn, ulong charId, CancellationToken ct)
     {
         using SqlMapper.GridReader multi = await conn.QueryMultipleAsync(new CommandDefinition(LoadSql, new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
-        // 결과 다섯 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
+        // 결과 여섯 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
         PlayerRow? row = await multi.ReadFirstOrDefaultAsync<PlayerRow>().ConfigureAwait(false);
         IEnumerable<ItemRow> items = await multi.ReadAsync<ItemRow>().ConfigureAwait(false);
         IEnumerable<CurrencyRow> wallet = await multi.ReadAsync<CurrencyRow>().ConfigureAwait(false);
         IEnumerable<SkillRow> skills = await multi.ReadAsync<SkillRow>().ConfigureAwait(false);
         IEnumerable<PetRow> pets = await multi.ReadAsync<PetRow>().ConfigureAwait(false);
+        IEnumerable<ShopBuyRow> buys = await multi.ReadAsync<ShopBuyRow>().ConfigureAwait(false);
         if (row == null)
             return null;
 
@@ -126,6 +135,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             if (pr.Equipped)
                 s.EquippedPet = pr.Tier;
         }
+        foreach (ShopBuyRow b in buys)
+            if (s.ShopBuys.Count < PlayerState.MaxShopLimits && b.ProductId != 0 && b.Count != 0)
+                s.ShopBuys.Add(new ShopBuyRecord(b.ProductId, b.Day, b.Count));
         return s;
     }
 
@@ -137,6 +149,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     private static readonly string[] WalletCols = { "char_id", "currency_id", "amount" };
     private static readonly string[] SkillCols = { "char_id", "skill_id", "slot" };
     private static readonly string[] ItemCols = { "char_id", "slot", "item_id", "item_cnt" };
+    private static readonly string[] ShopBuyCols = { "char_id", "product_id", "buy_day", "cnt" };
     private static readonly string[] PetCols = { "char_id", "tier", "level", "exp", "equipped" };
 
     // 마지막으로 커밋한 표별 지문. 바뀐 표만 쓰고, 아무것도 안 바뀐 플레이어는 건너뛴다(변경 없는 주기 저장과 로그아웃 저장이 DB 를 건드리지 않는다).
@@ -146,7 +159,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     /// <summary>바뀐 것이 없어 건너뛴 플레이어 저장 수(누적).</summary>
     public long SkippedSaves => Interlocked.Read(ref _skipped);
 
-    /// <summary>저장 배치마다 실제로 쓴 표 수의 합(누적, 최대 5개/배치).</summary>
+    /// <summary>저장 배치마다 실제로 쓴 표 수의 합(누적, 최대 6개/배치).</summary>
     public long TablesWritten => Interlocked.Read(ref _tablesWritten);
 
     /// <summary>DB 를 이 프로세스 밖에서 고쳤을 때 부른다. 다음 저장은 모든 플레이어의 모든 표를 다시 쓴다.</summary>
@@ -171,8 +184,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
 
         List<object?[]> players = new List<object?[]>();
-        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>();
-        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>();
+        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>();
+        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>();
         List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
         foreach (PlayerState s in ordered)
         {
@@ -210,6 +223,12 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
                 foreach (PetRecord r in s.Pets)
                     pets.Add(new object?[] { s.CharId, r.Tier, r.Level, r.Exp, r.Tier == s.EquippedPet });
             }
+            if ((changed & PlayerStateFingerprint.ShopBuysBit) != 0)
+            {
+                shopBuyKeys.Add(s.CharId);
+                foreach (ShopBuyRecord r in s.ShopBuys)
+                    shopBuys.Add(new object?[] { s.CharId, r.ProductId, r.Day, r.Count });
+            }
         }
         if (toCommit.Count == 0)
             return;
@@ -219,16 +238,17 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             SqlBatch b = new SqlBatch();
             if (players.Count != 0)
                 b.AddUpsertRows("players", PlayerCols, PlayerKey, players);
-            // 재화/스킬/가방/펫은 바뀐 표만 통째로 갈아 끼운다(칸 수가 작아 변경분 비교보다 단순하고, 같은 트랜잭션이라 중간 상태는 보이지 않는다).
+            // 재화/스킬/가방/펫/구매 기록은 바뀐 표만 통째로 갈아 끼운다(칸 수가 작아 변경분 비교보다 단순하고, 같은 트랜잭션이라 중간 상태는 보이지 않는다).
             b.AddReplaceRows("player_currency", "char_id", walletKeys, WalletCols, wallet);
             b.AddReplaceRows("player_skill", "char_id", skillKeys, SkillCols, skills);
             b.AddReplaceRows("player_items", "char_id", itemKeys, ItemCols, items);
             b.AddReplaceRows("player_pet", "char_id", petKeys, PetCols, pets);
+            b.AddReplaceRows("player_shop_buy", "char_id", shopBuyKeys, ShopBuyCols, shopBuys);
             await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
 
         foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
             _saved.Commit(c.Key, c.Value);
-        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0));
+        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0));
     }
 }

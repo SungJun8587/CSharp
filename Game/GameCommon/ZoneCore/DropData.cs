@@ -100,6 +100,8 @@ public sealed class DropData
 public sealed class GroundItem : ZoneEntity
 {
     internal ulong _expireTimerId;      // 소멸 타이머 ID (0이면 없음)
+    /// <summary>추적 목록(DropSystem.Tracked)을 훑는 쪽이 "이 시각 전에는 다시 검사하지 않는다"로 쓰는 값(자동 줍기/먹이 등). 훑는 쪽 한 곳만 쓴다.</summary>
+    public ulong NextCheckMs { get; set; }
     internal int _trackIndex = -1;      // DropSystem.Tracked 목록 안의 위치 (-1이면 추적 대상이 아님)
 
     public GroundItem(ulong id, uint itemId, uint count, ulong ownerId, ulong ownerUntilMs)

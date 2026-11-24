@@ -22,5 +22,6 @@
   "MonsterThinkIntervalMs": 100,
   "MaxMonsterCount": 20000,
   "MetricsIntervalMs": 30000,
-  "RequestGuardEnabled": true
+  "RequestGuardEnabled": true,
+  "AdminCommands": true
 }

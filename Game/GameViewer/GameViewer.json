@@ -8,6 +8,7 @@
   "HeroId": 1,
   "DataDir": "GameData",
   "Auto": true,
+  "AdminTool": false,
   "SkipHeroSelect": false,
   "PixelsPerUnit": 24,
   "Renderer": "gdi",

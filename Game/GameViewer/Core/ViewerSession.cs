@@ -113,6 +113,14 @@ namespace GameViewer.Core
         public bool Pickup(ulong entityId) { return CanAct && Send(Build.ZcPickupReq(entityId)); }
 
         /// <summary>스킬 구매를 요청한다. 검증과 결제는 서버가 하고 결과는 ZcSkillOpResNotify 로 온다.</summary>
+        public bool BuyPet(byte tier) { return State == SessionState.InZone && tier >= 1 && tier <= ZcPetNotify.MaxEntries && Send(ZcPetBuyReq.ToBytes(tier)); }
+
+        /// <summary>판다 장착을 요청한다(tier 0 = 해제).</summary>
+        public bool EquipPet(byte tier) { return State == SessionState.InZone && tier <= ZcPetNotify.MaxEntries && Send(ZcPetEquipReq.ToBytes(tier)); }
+
+        /// <summary>관리(치트) 명령을 요청한다. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. set 이면 value 로 지정하고 아니면 더한다.</summary>
+        public bool SendAdmin(AdminOp op, bool set, uint arg, long value) { return State == SessionState.InZone && Send(ZcAdminReq.ToBytes(op, set, arg, value)); }
+
         public bool BuySkill(uint skillId) { return State == SessionState.InZone && Send(ZcSkillBuyReq.ToBytes(skillId)); }
 
         /// <summary>스킬 장착을 요청한다(slot 0 = 해제). 그 칸에 다른 스킬이 있으면 서버가 자리를 바꾼다.</summary>
@@ -271,10 +279,11 @@ namespace GameViewer.Core
                     case GatewayPacketType.GwEnterZoneRes:
                     {
                         GwEnterZoneRes r = GwEnterZoneRes.Parse(f.Data);
-                        if (!r.Success) { Fail(now, "입장 실패: " + r.Reason); break; }
+                        if (!r.Success) { Fail(now, "입장 실패: " + (r.Reason == GatewayResult.LevelTooLow ? "레벨이 부족합니다 (존 " + r.ZoneId + ")" : r.Reason.ToString())); break; }
                         bool again = _wasInZone;
                         World.Clear();
                         World.InitSelf(r.SpawnX, r.SpawnY, Data.ResolveHeroId(Config.HeroId), now);
+                        World.PetEnabled = PetView.ShownIn(r.ZoneId);                 // 판다는 모든 존에서 보여 준다
                         World.Ping.Reset();
                         State = SessionState.InZone; StatusText = "존 " + r.ZoneId + " 입장 완료";
                         _wasInZone = true; InZoneSinceMs = now;

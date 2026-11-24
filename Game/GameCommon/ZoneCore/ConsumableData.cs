@@ -6,7 +6,7 @@ namespace Game.ZoneCore;
 
 /// <summary>
 /// 소모품 한 종류의 효과. 기획 데이터의 Consumable 시트에 대응한다.
-/// 사용하면 체력/MP를 즉시 회복하고, 상태 효과(StatusId)가 있으면 사용자 본인에게 건다.
+/// 사용하면 체력/MP를 즉시 회복하고, 상태 효과(StatusId)가 있으면 사용자 본인에게 걸고, 경험치(HeroExp/PetExp)가 있으면 영웅/장착한 판다에게 준다.
 /// 같은 CooldownGroup(0이면 그룹 없음)의 소모품은 재사용 대기를 공유한다.
 /// </summary>
 public sealed class ConsumableTemplate
@@ -17,6 +17,8 @@ public sealed class ConsumableTemplate
     public int MpHeal;              // 즉시 MP 회복량 (0 이상)
     public uint StatusId;           // 사용자에게 거는 상태 효과 (Status 표, 0이면 없음)
     public uint HotStatusId;        // 즉시 회복에 더해 거는 지속 체력 회복(Status 표의 Hot, 0이면 없음)
+    public uint HeroExp;            // 사용하면 영웅이 얻는 경험치 (0이면 없음)
+    public uint PetExp;             // 사용하면 장착한 판다가 얻는 경험치 (0이면 없음)
     public uint CooldownMs;         // 사용 뒤 재사용 대기 (0이면 없음)
     public uint CooldownGroup;      // 재사용 대기를 나누는 묶음 (0이면 이 아이템만)
 
@@ -49,7 +51,7 @@ public sealed class ConsumableData
                 error = $"consumable {t.ItemId}: hpHeal/mpHeal must be >= 0";
                 return false;
             }
-            if (t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0)
+            if (t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0 && t.HeroExp == 0 && t.PetExp == 0)
             {
                 error = $"consumable {t.ItemId}: has no effect";
                 return false;

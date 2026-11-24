@@ -93,16 +93,24 @@ public static class SkillRules
     public const float PullStopDistance = 1.0f;                     // 끌어당기기가 시전 기준점에 이만큼 이상 가까이 끌어오지 않는다 (겹침 방지)
     public const int MaxSpeedBuffPercent = 100;                     // 이동속도 보정 상한(%). AOI 시야 검증이 이 값을 전제로 한다
 
-    /// <summary>스킬 피해량 공식. 64비트로 계산해 오버플로를 막는다. 결과는 minDamage 이상, int.MaxValue 이하.</summary>
-    public static int CalcSkillDamage(SkillTemplate skill, int attack, int defense, int minDamage)
+    /// <summary>
+    /// 방어 적용: 피해 = 원피해 × K / (K + 방어), K = GameConsts.DefenseConstant. 방어가 높을수록 감쇠 비율이 커지되 100%에 이르지 않는다.
+    /// 결과는 minDamage 이상, int.MaxValue 이하. 64비트로 계산해 오버플로를 막는다.
+    /// </summary>
+    public static int Mitigate(long raw, int defense, int minDamage)
     {
-        long damage = (long)attack * skill.DamagePercent / 100 + skill.FlatDamage - defense;
+        if (raw > int.MaxValue)
+            raw = int.MaxValue;
+        long k = GameConsts.DefenseConstant;
+        long damage = raw > 0 ? raw * k / (k + Math.Max(0, defense)) : 0;
         if (damage < minDamage)
             damage = minDamage;
-        if (damage > int.MaxValue)
-            damage = int.MaxValue;
         return (int)damage;
     }
+
+    /// <summary>스킬 피해량 공식: (공격 × DamagePercent / 100 + FlatDamage)에 방어를 적용한다(Mitigate).</summary>
+    public static int CalcSkillDamage(SkillTemplate skill, int attack, int defense, int minDamage)
+        => Mitigate((long)attack * skill.DamagePercent / 100 + skill.FlatDamage, defense, minDamage);
 
     /// <summary>스킬이 직접 피해를 주는지. 피해가 없는 스킬은 상태 효과만 건다.</summary>
     public static bool SkillHasDamage(SkillTemplate skill) => skill.DamagePercent != 0 || skill.FlatDamage != 0;

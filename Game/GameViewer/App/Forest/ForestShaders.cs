@@ -113,6 +113,7 @@ out vec2 vUv;
 out float vMat;
 out float vTint;
 out float vLy;
+out float vThin;
 void main()
 {
     float c = cos(iA.w), s = sin(iA.w);
@@ -123,7 +124,7 @@ void main()
     float sway = uWind * clamp(r.y * 0.1, 0.0, 1.5);
     wp.x += sin(uTime * 1.1 + iA.x * 0.37 + r.y * 0.7) * 0.06 * sway;
     wp.z += cos(uTime * 0.9 + iA.z * 0.41 + r.y * 0.6) * 0.06 * sway;
-    vWp = wp; vN = rn; vUv = aUv; vMat = aMat; vTint = iB.y; vLy = aPos.y * iB.x;
+    vWp = wp; vN = rn; vUv = aUv; vMat = aMat; vTint = iB.y; vLy = aPos.y * iB.x; vThin = iB.w;
     gl_Position = uVP * vec4(wp, 1.0);
 }
 ";
@@ -135,6 +136,7 @@ in vec2 vUv;
 in float vMat;
 in float vTint;
 in float vLy;
+in float vThin;                 // 잎 솎기(0..1): vMat 가 이보다 작은 잎 조각은 버린다(판다가 앉은 나무를 성기게)
 out vec4 oColor;
 uniform int uMode;              // 0 줄기, 1 잎, 2 바위
 uniform sampler2D uLeafTex;
@@ -147,6 +149,7 @@ void main()
     float alpha = 1.0, trans = 0.0, soft = 0.0;
     if (uMode == 1)
     {
+        if (vMat < vThin) discard;
         vec4 t = texture(uLeafTex, vUv);
         if (uA2C > 0.5) { alpha = clamp((t.a - 0.5) / max(fwidth(t.a), 0.001) + 0.5, 0.0, 1.0); if (alpha <= 0.0) discard; }
         else if (t.a < 0.5) discard;
@@ -207,26 +210,32 @@ void main()
         public const string ShadowVs = Ver + @"
 layout(location = 0) in vec3 aPos;
 layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aMat;
 layout(location = 4) in vec4 iA;
 layout(location = 5) in vec4 iB;
 uniform mat4 uLightVP;
 out vec2 vUv;
+out float vMat;
+out float vThin;
 void main()
 {
     float c = cos(iA.w), s = sin(iA.w);
     vec3 p = aPos * iB.x;
     vec3 wp = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + iA.xyz;
-    vUv = aUv;
+    vUv = aUv; vMat = aMat; vThin = iB.w;
     gl_Position = uLightVP * vec4(wp, 1.0);
 }
 ";
 
         public const string ShadowFs = Ver + @"
 in vec2 vUv;
+in float vMat;
+in float vThin;
 uniform int uMode;
 uniform sampler2D uLeafTex;
 void main()
 {
+    if (uMode == 1 && vMat < vThin) discard;
     if (uMode == 1 && texture(uLeafTex, vUv).a < 0.5) discard;
 }
 ";

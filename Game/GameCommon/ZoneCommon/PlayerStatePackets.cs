@@ -24,6 +24,7 @@ public sealed class PlayerState
     public const int MaxCurrencies = 4; // 한 캐릭터가 가질 수 있는 재화 종류 수
     public const int MaxSkills = 32;    // 한 캐릭터가 가질 수 있는 스킬 수(영웅 4종 x 8)
     public const int MaxEquipped = 8;   // 장착 칸 수(1~6 고정 칸, 7~8 상점 칸)
+    public const int MaxShopLimits = 8; // 일일 구매 제한을 추적하는 상품 수(오늘 산 기록만 남는다)
     public const int MaxPets = 5;       // 판다 펫 단계 수(PetRules.MaxTier 와 같아야 한다). 캐릭터는 단계마다 한 마리까지 가진다
 
     public ulong CharId;
@@ -41,6 +42,7 @@ public sealed class PlayerState
     public readonly List<KeyValuePair<uint, uint>> Items = new List<KeyValuePair<uint, uint>>();
     public readonly List<KeyValuePair<uint, byte>> Skills = new List<KeyValuePair<uint, byte>>();   // 보유 스킬 (스킬 ID, 장착 칸 1~MaxEquipped, 0 이면 장착 안 함). 칸 번호는 영웅별로 센다
     public readonly List<PetRecord> Pets = new List<PetRecord>();       // 보유 판다 펫(단계마다 한 마리, 단계 순). 캐릭터 단위로 저장한다
+    public readonly List<ShopBuyRecord> ShopBuys = new List<ShopBuyRecord>();   // 일일 구매 한도가 있는 상품의 오늘 구매 수. 날짜가 지난 기록은 쓰지 않는다
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
 }
 
@@ -56,6 +58,21 @@ public struct PetRecord
         Tier = tier;
         Level = level;
         Exp = exp;
+    }
+}
+
+/// <summary>상점 일일 구매 기록: 상품 ID, 날짜(KST 기준 일 번호), 그 날 산 횟수.</summary>
+public struct ShopBuyRecord
+{
+    public uint ProductId;
+    public uint Day;
+    public uint Count;
+
+    public ShopBuyRecord(uint productId, uint day, uint count)
+    {
+        ProductId = productId;
+        Day = day;
+        Count = count;
     }
 }
 
@@ -96,11 +113,13 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8;      // 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12;      // 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
     private const int PetOffset = SkillOffset + 4 + PlayerState.MaxSkills * 4;              // 펫 블록: [equipped u8][count u8][pad 2][(tier u8, level u8, pad u16, exp u32) x MaxPets]
+
+    private const int ShopOffset = PetOffset + 4 + PlayerState.MaxPets * 8;             // 구매 기록 블록: [count u8][pad 3][(productId u32, day u32, count u32) x MaxShopLimits]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -152,6 +171,19 @@ internal static class PlayerStateWire
             BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 4), r.Exp);
             ++pn;
         }
+        int bn = 0;
+        for (int i = 0; i < s.ShopBuys.Count && bn < PlayerState.MaxShopLimits; ++i)
+        {
+            ShopBuyRecord r = s.ShopBuys[i];
+            if (r.ProductId == 0 || r.Count == 0)
+                continue;
+            int o = ShopOffset + 4 + bn * 12;
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o), r.ProductId);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 4), r.Day);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 8), r.Count);
+            ++bn;
+        }
+        p[ShopOffset] = (byte)bn;
         p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
         p[PetOffset + 1] = (byte)pn;
         return Size;
@@ -164,7 +196,7 @@ internal static class PlayerStateWire
             return false;
         int n = p[25];
         if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills
-            || p[PetOffset] > PlayerState.MaxPets || p[PetOffset + 1] > PlayerState.MaxPets)
+            || p[PetOffset] > PlayerState.MaxPets || p[PetOffset + 1] > PlayerState.MaxPets || p[ShopOffset] > PlayerState.MaxShopLimits)
             return false;
         for (int i = 0; i < p[PetOffset + 1]; ++i)
         {
@@ -199,6 +231,11 @@ internal static class PlayerStateWire
         v.EquippedPet = p[PetOffset];
         for (int i = 0; i < p[PetOffset + 1]; ++i)
             v.Pets.Add(new PetRecord(p[PetOffset + 4 + i * 8], p[PetOffset + 5 + i * 8], BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(PetOffset + 8 + i * 8))));
+        for (int i = 0; i < p[ShopOffset]; ++i)
+        {
+            int o = ShopOffset + 4 + i * 12;
+            v.ShopBuys.Add(new ShopBuyRecord(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 4)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 8))));
+        }
         s = v;
         return true;
     }

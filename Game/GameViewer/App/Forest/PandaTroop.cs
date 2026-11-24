@@ -123,7 +123,11 @@ namespace GameViewer.App.Forest
         }
 
         /// <summary>나무 위 판다가 앉는 높이 범위(m): 낮으면 올려다보지 않아도 줄기 위에 걸리고, 너무 높으면 잎에 가린다.</summary>
-        public const float TreeMinY = 4.2f, TreeMaxY = 8.0f, TreeStep = 3.2f, TreeSideMin = 3.2f, TreeSideMax = 9.0f;
+        public const float TreeMinY = 2.2f, TreeMaxY = 4.0f, TreeStep = 16.0f, TreeSideMin = 2.4f, TreeSideMax = 5.2f;
+        /// <summary>나무 위 판다를 땅 판다보다 크게 그리는 배율(멀리서도 알아볼 수 있게).</summary>
+        public const float TreeScale = 1.5f;
+        /// <summary>판다가 앉는 작은 나무의 크기 배율(큰 나무는 0.85 이상). ForestWorld.Generate 가 이 크기로 길가에 심고, 여기서는 이보다 작은 나무만 고른다.</summary>
+        public const float SmallTreeMin = 0.5f, SmallTreeMax = 0.62f, SmallTreeLimit = 0.7f;
 
         void AddTreePandas(ForestWorld w, ForestLayout layout, List<ForestMeshes.TreePerch>[] perches)
         {
@@ -133,7 +137,7 @@ namespace GameViewer.App.Forest
             {
                 float px, pz, tx, tz; PathPoint(w, s, 0f, out px, out pz, out tx, out tz);
                 float bestScore = float.MaxValue; int bv = -1, bi = -1, bp = -1; float bX = 0, bY = 0, bZ = 0, bYaw = 0;
-                for (int v = 0; v < ForestLayout.TreeVariants; ++v)
+                for (int v = ForestMeshes.PerchVariant; v <= ForestMeshes.PerchVariant; ++v)         // 판다 전용 나무에만 앉는다
                 {
                     List<Inst> list = layout.Trees[v]; List<ForestMeshes.TreePerch> pl = perches[v];
                     for (int i = 0; i < list.Count; ++i)
@@ -141,7 +145,7 @@ namespace GameViewer.App.Forest
                         Inst t = list[i];
                         float dx = t.X - px, dz = t.Z - pz, along = dx * tx + dz * tz, side = Math.Abs(-dx * tz + dz * tx);
                         if (Math.Abs(along) > 3.2f || side < TreeSideMin || side > TreeSideMax) continue;
-                        if (used.Contains(v * 100000 + i)) continue;
+                        if (t.Scale >= SmallTreeLimit || used.Contains(v * 100000 + i)) continue;       // 작은 나무에만 앉는다
                         float c = (float)Math.Cos(t.Rot), sn = (float)Math.Sin(t.Rot);
                         float tpx = -dx, tpz = -dz, tl = (float)Math.Sqrt(tpx * tpx + tpz * tpz); tpx /= tl; tpz /= tl;      // 나무에서 길 쪽
                         for (int k = 0; k < pl.Count; ++k)
@@ -150,7 +154,7 @@ namespace GameViewer.App.Forest
                             float y = t.Y + pc.Y * t.Scale; if (y < TreeMinY || y > TreeMaxY) continue;
                             float ox = (c * pc.Dx + sn * pc.Dz), oz = (-sn * pc.Dx + c * pc.Dz);                              // 바깥 방향(월드)
                             float face = ox * tpx + oz * tpz; if (face < 0.35f) continue;                                    // 길(카메라) 쪽을 보는 가지만
-                            float score = Math.Abs(y - 5.6f) + (1f - face) * 3f + side * 0.15f;
+                            float score = Math.Abs(y - 3.0f) + (1f - face) * 3f + side * 0.15f;
                             if (score < bestScore)
                             {
                                 bestScore = score; bv = v; bi = i; bp = k;
@@ -192,7 +196,7 @@ namespace GameViewer.App.Forest
                 Panda p = _pandas[i];
                 if (cull && !Visible(p.X, p.Z, eye, fwd)) continue;
                 PandaMesh mesh = _a.Of(p.Kind);
-                float h = p.Kind == Eat ? EatHeight : PlayHeight;
+                float h = (p.Kind == Eat ? EatHeight : PlayHeight) * (p.Tree ? TreeScale : 1f);
                 Pose q;
                 switch (p.Role)
                 {

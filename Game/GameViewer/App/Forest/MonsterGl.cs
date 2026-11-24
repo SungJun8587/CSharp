@@ -22,7 +22,7 @@ using Core.Gfx;
 
 namespace GameViewer.App.Forest
 {
-    internal static class MonsterGl
+    internal static partial class MonsterGl
     {
         private const int MaxCell = 1024, MinCell = 64, FrameMs = 33, MaxPerFrame = 24, KeepMs = 4000;
         private const float TurnRate = 14f;                  // 돌아보는 속도(rad/s)
@@ -331,7 +331,12 @@ namespace GameViewer.App.Forest
                 Gl.DrawElements(Gl.TRIANGLES, parts[i].IndexCount, Gl.UNSIGNED_INT, (IntPtr)(parts[i].IndexStart * 4));
             }
             Gl.BindVertexArray(0);
+            Resolve(cell, dst);
+        }
 
+        /// <summary>그려 둔 FBO 를 해상(다중표본이면)하고 읽어 비트맵으로 옮긴다. 몬스터/영웅과 펫이 같이 쓴다.</summary>
+        private static void Resolve(int cell, Bitmap dst)
+        {
             if (_samples > 1)
             {
                 Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _msFbo); Gl.BindFramebuffer(Gl.DRAW_FRAMEBUFFER, _resFbo);
@@ -422,11 +427,13 @@ namespace GameViewer.App.Forest
             Insts.Clear();
             foreach (Bitmap b in Spare.Values) b.Dispose();
             Spare.Clear();
+            if (Pet.Bmp != null) { Pet.Bmp.Dispose(); Pet.Bmp = null; }
             try
             {
                 if (_ctx != null)
                 {
                     _ctx.EnsureCurrent();
+                    ReleasePet();
                     lock (Models)
                         foreach (GpuModel gm in Models.Values) { Gl.DeleteVao(gm.Vao); Gl.DeleteBuf(gm.Vbo); Gl.DeleteBuf(gm.Ibo); if (gm.Tex != null) foreach (uint t in gm.Tex) Gl.DeleteTex(t); }
                     Gl.DeleteFbo(_msFbo); Gl.DeleteFbo(_resFbo); Gl.DeleteRbo(_msColor); Gl.DeleteRbo(_msDepth); Gl.DeleteRbo(_resDepth); Gl.DeleteTex(_resTex);

@@ -11,6 +11,8 @@ using GameViewer.Core.Data;
 using GameViewer.Core.Protocol;
 using GameViewer.Core.Logic;
 using GameViewer.Core.World;
+using GameViewer.Core.Model3D;
+using GameViewer.App.Forest;
 
 namespace GameViewer.App.Render
 {
@@ -21,6 +23,7 @@ namespace GameViewer.App.Render
         private readonly CreatureRenderer _creatures;
         private readonly Decor _decor;
         private readonly EffectRenderer _fx;
+        private readonly PetAttackFx _petFx;                 // 판다 공격 장면 연출(마법진/궤적/충격/별)
         private readonly GateRenderer _gates;
         private readonly MonsterFx _monFx;
         public readonly TreeRenderer Trees;
@@ -34,7 +37,7 @@ namespace GameViewer.App.Render
         private struct Drawable
         {
             public float X, Y, WY;       // WY = 지역 투영에 쓰는 실제 월드 y (Y 는 정렬용)
-            public int Kind;        // 0 나무, 1 엔티티, 2 장식
+            public int Kind;        // 0 나무, 1 엔티티, 2 장식, 3 내 판다 펫
             public int Index;
             public Entity Ent;
         }
@@ -46,6 +49,7 @@ namespace GameViewer.App.Render
             _creatures = new CreatureRenderer(_sprites);
             _decor = new Decor(res);
             _fx = new EffectRenderer(res);
+            _petFx = new PetAttackFx(res, _fx);
             _gates = new GateRenderer(res, _fx);
             Trees = new TreeRenderer(res);
             Props = new DesertProps(res);
@@ -110,6 +114,7 @@ namespace GameViewer.App.Render
             Sub(0);
             _gates.Draw(g, d, v, now);
             _fx.DrawGround(g, w, v, now);
+            if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Ground(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
             Sub(1);
 
             // 나무 + 엔티티를 Y 순서로 (아래쪽일수록 앞). 화면 밖은 넣지 않는다.
@@ -129,6 +134,11 @@ namespace GameViewer.App.Render
                 float x, y; e.PosAt(now, out x, out y);
                 if (x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
                 Drawable dr = new Drawable(); dr.X = x; dr.WY = y; dr.Y = e.Dead ? y - 1000f : y; dr.Kind = 1; dr.Ent = e; _sorted.Add(dr);      // 시체는 항상 살아있는 것 뒤
+            }
+            PetFollow pet = w.Pet;
+            if (w.PetEnabled && pet.Active && PetView.ShownIn(ZoneTheme.CurrentZoneId) && pet.X >= wx0 && pet.X <= wx1 && pet.Y >= wy0 && pet.Y <= wy1)
+            {
+                Drawable dr = new Drawable(); dr.X = pet.X; dr.WY = pet.Y; dr.Y = pet.Y; dr.Kind = 3; _sorted.Add(dr);
             }
             _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
             int df, dl; _decor.Range(wy0, wy1, out df, out dl);
@@ -154,15 +164,74 @@ namespace GameViewer.App.Render
                     Sub(3);
                 }
                 else if (dr.Kind == 2) { _decor.Draw(g, v, _decor.Item(dr.Index)); Sub(4); }
+                else if (dr.Kind == 3) { DrawPet(g, w, v, now); Sub(5); }
                 else { DrawEntity(g, s, dr.Ent, v, now); Sub(5); }
                 if (local) v.EndLocal();
             }
 
             DrawItemFlies(g, s, v, now);
             _fx.DrawAir(g, s, v, now);
+            if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Air(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
             Sub(6);
             DrawOverheads(g, s, v, now);
             Sub(7);
+        }
+
+        // ------------------------------------------------------------------ 내 판다 펫
+
+        /// <summary>
+        /// 영웅을 따라다니는 판다. 3D 로 그려 비트맵으로 받아 찍고(몬스터와 같은 방식), 못 그리면(모델 읽는 중/GL 불가/파일 없음) 평면 그림으로 대신한다.
+        /// 어떤 오류도 화면 전체 그리기를 막지 않는다.
+        /// </summary>
+        private void DrawPet(IGfx g, WorldModel w, ViewState v, long now)
+        {
+            try
+            {
+                PetLook l = w.Pet.Look;
+                if (float.IsNaN(l.X) || float.IsNaN(l.Y)) return;
+                float sx = v.ToScreenX(l.X), sy = v.ToScreenY(l.Y);
+                int tier = w.MyPets != null ? w.MyPets.Equipped : 1;
+                DrawGroundShadow(g, sx, sy, l.Rolling ? 0.93f : 1.11f, l.Hop, v, 0.6f);
+                if (l.Rolling) DrawPetDust(g, w.Pet, l, v, sx, sy, now);
+                Bitmap bmp = MonsterGl.PetFrame(l, tier, false, v.Scale, now);
+                if (bmp != null)
+                {
+                    float cw = MonsterCamera.CellWorld(PetView.Height) * (float)v.Scale;
+                    g.DrawImage(bmp, new RectangleF(sx - cw / 2f, sy - cw * MonsterCamera.FootRowFrac, cw, cw), new RectangleF(0, 0, bmp.Width, bmp.Height), GraphicsUnit.Pixel);
+                }
+                else DrawPetFlat(g, l, v, sx, sy, now);
+            }
+            catch (Exception) { /* 펫 그림 오류는 무시한다 */ }
+        }
+
+        /// <summary>3D 를 쓸 수 없을 때의 판다: 흰 몸 + 검은 귀/눈 둘레/팔다리 타원. 구를 때는 몸이 납작해지고 굴러간 만큼 무늬가 돈다.</summary>
+        private void DrawPetFlat(IGfx g, PetLook l, ViewState v, float sx, float sy, long now)
+        {
+            float r = v.Px(0.76f), hop = v.Px(l.Hop), sq = 1f - l.Squash * 0.6f;
+            float cx = sx, cy = sy - r * sq - hop;
+            g.FillEllipse(_res.Brush(255, 20, 20, 20), cx - r * 0.95f, cy + r * 0.25f * sq, r * 0.55f, r * 0.7f * sq);
+            g.FillEllipse(_res.Brush(255, 20, 20, 20), cx + r * 0.40f, cy + r * 0.25f * sq, r * 0.55f, r * 0.7f * sq);
+            g.FillEllipse(_res.Brush(255, 250, 250, 246), cx - r, cy - r * sq, r * 2f, r * 2f * sq);
+            if (l.Rolling) { float a = l.Pitch; g.FillEllipse(_res.Brush(255, 20, 20, 20), cx - r * 0.35f + (float)Math.Sin(a) * r * 0.5f, cy - r * 0.35f * sq + (float)Math.Cos(a) * r * 0.4f, r * 0.7f, r * 0.5f * sq); }
+            else
+            {
+                g.FillEllipse(_res.Brush(255, 20, 20, 20), cx - r * 0.85f, cy - r * 1.05f * sq, r * 0.5f, r * 0.5f * sq);
+                g.FillEllipse(_res.Brush(255, 20, 20, 20), cx + r * 0.35f, cy - r * 1.05f * sq, r * 0.5f, r * 0.5f * sq);
+                g.FillEllipse(_res.Brush(255, 20, 20, 20), cx - r * 0.62f, cy - r * 0.35f * sq, r * 0.42f, r * 0.34f * sq);
+                g.FillEllipse(_res.Brush(255, 20, 20, 20), cx + r * 0.20f, cy - r * 0.35f * sq, r * 0.42f, r * 0.34f * sq);
+            }
+        }
+
+        /// <summary>구르는 동안 뒤로 흩어지는 먼지와, 부딪히는 순간 퍼지는 충격 고리.</summary>
+        private void DrawPetDust(IGfx g, PetFollow pet, PetLook l, ViewState v, float sx, float sy, long now)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                float ph = (float)(((now / 5.0 + i * 61) % 240.0) / 240.0);                // 0..1 로 반복
+                float back = v.Px(0.76f + ph * 1.95f), rr = v.Px(0.22f + ph * 0.34f);
+                float dx = -(float)Math.Sin(l.Yaw) * back, dy = -(float)Math.Cos(l.Yaw) * back * 0.55f;
+                g.FillEllipse(_res.Brush((int)(70 * (1f - ph)), 200, 190, 160), sx + dx - rr, sy + dy - rr * 0.6f, rr * 2f, rr * 1.2f);
+            }
         }
 
         // ------------------------------------------------------------------ 바위
@@ -299,6 +368,13 @@ namespace GameViewer.App.Render
                 else
                     ItemGlyph.Draw(g, _res, f.ItemId, info, grade, sx, cy0, r);       // 결과를 기다리는 동안은 그 자리에 그대로 둔다
             }
+        }
+
+        /// <summary>바닥 아이템 이름을 늘 보여줄 등급(고급 = 1) 이상인가.</summary>
+        private static bool DropNameAlways(Entity e)
+        {
+            GameViewer.Core.Ui.ItemInfo i = WorldModel.ItemInfoOf(e.TemplateId);
+            return i != null && i.Grade >= 1;
         }
 
         private static Color ItemNameColor(Entity e)
@@ -742,6 +818,27 @@ namespace GameViewer.App.Render
             }
         }
 
+        /// <summary>내 닉네임: 어두운 유리판 + 금테 + 양끝 마름모 장식 위에 굵은 글씨. 죽으면 장식 없이 흐리게.</summary>
+        private void DrawNickname(IGfx g, string nick, Color c, float cx, float cy, bool dead, bool self = true)
+        {
+            Font font = self ? _res.Bold : _res.Small;
+            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + (self ? 30f : 24f)), h = self ? 20f : 16f, x = cx - w / 2f, y = cy - h / 2f;
+            if (!dead)
+            {
+                using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
+                {
+                    using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y - 1, w, h + 2), Color.FromArgb(170, 34, 30, 22), Color.FromArgb(185, 8, 8, 14), 90f))
+                        g.FillPath(bg, pl);
+                    g.DrawPath(_res.Pen(210, 214, 184, 112, 1.2f), pl);
+                }
+                g.FillRectangle(_res.Brush(40, 255, 255, 255), x + h / 2f, y + 1.5f, w - h, 2f);                                  // 윗면 광택
+                float dy = cy, dl = x + 7f, dr = x + w - 7f;
+                g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dl - 4, dy), new PointF(dl, dy - 4), new PointF(dl + 4, dy), new PointF(dl, dy + 4) });
+                g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dr - 4, dy), new PointF(dr, dy - 4), new PointF(dr + 4, dy), new PointF(dr, dy + 4) });
+            }
+            _res.OutlinedText(g, nick, font, c, cx, cy, _res.Center);
+        }
+
         private void DrawOverheads(IGfx g, ViewerSession s, ViewState v, long now)
         {
             WorldModel w = s.World;
@@ -757,6 +854,7 @@ namespace GameViewer.App.Render
                 if (sx < -100 || sy < -60 || sx > v.Width + 100 || sy > v.Height + 200) continue;
                 bool self0 = e.Id == w.SelfId, selected0 = e.Id == v.SelectedId;
                 if (e.Dead && (e.IsMonster ? now - e.DeadAtMs > AttackPose.DeathGoneMs(e) : now - e.DeadAtMs > 2500) && !selected0) continue;
+                if (e.IsItem && !selected0 && v.HoverId != e.Id && !DropNameAlways(e)) continue;        // 드랍 이름: 고급 이상은 늘, 일반은 마우스를 올리거나 선택했을 때만
 
                 float bw = e.IsBoss ? Math.Max(80f, v.Px(5f)) : Math.Max(34f, v.Px(2.6f));
                 Plate pt = new Plate();
@@ -784,7 +882,9 @@ namespace GameViewer.App.Render
                 if (e.Dead) nameColor = Color.FromArgb(160, 170, 170, 170);
 
                 float barW = e.IsBoss ? Math.Max(80f, v.Px(5f)) : (self ? Math.Max(64f, v.Px(3.6f)) : Math.Max(34f, v.Px(2.6f))), barH = e.IsBoss ? 8f : (self ? 12f : 7f);
-                _res.OutlinedText(g, name, e.IsBoss ? _res.Bold : _res.Small, nameColor, sx, sy - 12, _res.Center);
+                if (self) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead);
+                else if (e.IsPlayer) DrawNickname(g, name, nameColor, sx, sy - 12, e.Dead, false);
+                else _res.OutlinedText(g, name, e.IsBoss ? _res.Bold : _res.Small, nameColor, sx, sy - 12, _res.Center);
 
                 if (e.MaxHp > 0 && !e.Dead && !e.IsBoss && !e.IsItem)       // 보스는 화면 위쪽의 큰 체력바가 대신한다
                 {

@@ -44,7 +44,7 @@ namespace GameViewer.App.Forest
             float yaw = 0.30f * (float)Math.Sin(t * 0.23f) + 0.12f * (float)Math.Sin(t * 0.61f + 1.3f);
             float cy = (float)Math.Cos(yaw), sy = (float)Math.Sin(yaw);
             float dx = hx * cy - hz * sy, dz = hx * sy + hz * cy;                 // 길 방향에서 yaw 만큼 돌린 수평 방향
-            float pitch = -0.03f + 0.025f * (float)Math.Sin(t * 0.37f) + up * 0.95f;
+            float pitch = 0.05f + 0.03f * (float)Math.Sin(t * 0.37f) + up * 0.95f;
             float cp = (float)Math.Cos(pitch), sp = (float)Math.Sin(pitch);
 
             CamPose p = new CamPose();

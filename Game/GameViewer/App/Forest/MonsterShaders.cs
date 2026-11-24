@@ -30,6 +30,48 @@ void main()
 }
 ";
 
+        /// <summary>판다 펫: 판다 메시(몸 행렬 + 머리 행렬을 정점 가중치로 섞는다)를 몬스터와 같은 조명으로 그린다.</summary>
+        public const string PetVs = @"#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aW;
+uniform mat4 uBody;
+uniform mat4 uHead;
+uniform mat4 uMvp;
+uniform mat4 uRot;
+out vec3 vN;
+out vec2 vUv;
+void main()
+{
+    vec3 p = mix(aPos, (uHead * vec4(aPos, 1.0)).xyz, aW);
+    vec3 n = mix(aNrm, mat3(uHead) * aNrm, aW);
+    vec4 wp = uBody * vec4(p, 1.0);
+    vN = mat3(uRot) * (mat3(uBody) * n);
+    vUv = aUv;
+    gl_Position = uMvp * wp;
+}
+";
+
+        public const string PetFs = @"#version 330 core
+in vec3 vN;
+in vec2 vUv;
+out vec4 oC;
+uniform sampler2D uTex;
+uniform vec3 uTint;
+uniform float uFlash;
+void main()
+{
+    vec3 n = normalize(vN);
+    if (!gl_FrontFacing) n = -n;
+    float lam = clamp(dot(n, vec3(-0.43553, 0.72590, 0.53233)), 0.0, 1.0);
+    float rim = pow(clamp(1.0 - n.z, 0.0, 1.0), 3.0) * 0.10;
+    vec3 c = texture(uTex, vUv).rgb * uTint * (0.62 + 0.50 * lam + rim) * 1.15;
+    c = mix(c, vec3(1.0), uFlash * 0.45);
+    oC = vec4(min(c, vec3(1.0)), 1.0);
+}
+";
+
         public const string Fs = @"#version 330 core
 in vec3 vN;
 in vec2 vUv;

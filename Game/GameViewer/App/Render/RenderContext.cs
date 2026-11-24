@@ -21,6 +21,7 @@ namespace GameViewer.App.Render
         public bool ShowInfo = false;       // 경험치바 아래 정보 창(입장 상태/위치/전투 기록)은 기본으로 꺼 두고 단축키(기본 I)로 연다
         public int BagFlashSeq, BagFlashArgb;             // 아이템이 가방 단추에 닿을 때마다 오르는 번호와 반짝일 색(GameCanvas 가 위쪽 단추를 반짝이게 한다)
         public PointF BagTarget = new PointF(-1f, -1f);   // 위쪽 단추 줄의 가방 단추 가운데(획득 아이템이 날아가 들어가는 곳). x < 0 이면 모름
+        public float DockLeft;              // 오른쪽 위 창 단추 줄의 왼쪽 끝 x(GameCanvas 가 채움). 재화 알약은 이보다 오른쪽으로 나가지 않는다. 0 이면 모름
         public RectangleF HelpChip;         // 마지막으로 그린 도움말 칩(F1) 영역 - 마우스 클릭 판정용
         public bool ShowHelp = false;      // 도움말(F1)은 기본으로 꺼 두고, 오른쪽 위 안내 칩으로 단축키를 알려 준다
         public int LogMode;                     // 0 떠오르는 줄, 1 탭 로그 창, 2 끔 (L 키로 돈다)
@@ -46,6 +47,7 @@ namespace GameViewer.App.Render
         public ulong HoverId;                   // 마우스가 올라가 있는 엔티티
         public bool HeroSelectOpen;             // 영웅 선택 창이 열려 있는가 (열려 있으면 게임 입력은 막는다)
         public bool ZoneSelectOpen;             // 존 변경 창이 열려 있는가 (열려 있으면 게임 입력은 막는다)
+        public bool EnforceZoneLevel;           // 존 입장 최소 레벨을 적용하는가(서버에 붙은 실행만. 데모는 레벨 제한이 없다)
         public bool ZoneTerrainPick;            // 존 변경 창이 시험장의 지형(1~10) 고르기 단계인가
         public int ZoneSelectIndex;             // 존 변경 창에서 가리키는 줄
         public int HeroSelectIndex;             // 영웅 선택 창에서 가리키는 줄

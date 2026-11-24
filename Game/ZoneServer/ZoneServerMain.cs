@@ -128,6 +128,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         ConsumableData? consumableData = null;
         CombatPowerData? combatPowerData = null;
         PetData? petData = null;
+        ShopData? shopData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -147,7 +148,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             combatPowerData = GameDataLoader.LoadCombatPower(options.GameDataDir);
             if (currencyData != null)
                 petData = GameDataLoader.LoadPets(options.GameDataDir, currencyData);
-            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null)
+            if (currencyData != null && consumableData != null)
+                shopData = GameDataLoader.LoadShop(options.GameDataDir, currencyData, consumableData);
+            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
                 return false;
@@ -167,9 +170,13 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         BattleZone zone;
         try
         {
-            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData);
+            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData, shopData);
             zone.Capacity = options.Capacity;
+            zone.EntryMinLevel = zoneRule != null ? zoneRule.MinLevel : 0;
             zone.GuardEnabled = options.RequestGuardEnabled;
+            zone.AdminEnabled = options.AdminCommands;
+            if (zone.AdminEnabled)
+                LogManager.Warning("[ZoneServer] AdminCommands 가 켜져 있습니다: 접속한 누구나 재화/아이템/레벨을 바꿀 수 있습니다. 운영 서버에서는 꺼야 합니다.");
             zone.SetRules(allowPvp, allowDuel);
             // 시험장(존 0)만 지형 치트를 켠다: 클라이언트가 고른 존 번호의 장애물(Block.json)로 바꾼다.
             if (options.ZoneId == 0 && options.GameDataDir.Length != 0)
@@ -379,6 +386,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             case ZoneServerPacketType.ZoneLeaveReq: return HandleLeaveReq(packet);
             case ZoneServerPacketType.ZoneRelayToZone: return HandleRelayToZone(packet);
             case (ZoneServerPacketType)PlayerStatePacketType.Restore: return HandleStateRestore(packet);
+            case (ZoneServerPacketType)PlayerNamePacketType.CharName: return HandleCharName(packet);
             default:
                 LogThrottle.Error("zone.unknown-packet", 5000, "[ZoneServerMain] unknown packet type from gateway: {0}", PacketIO.ReadType(packet));
                 return false;
@@ -474,6 +482,20 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         BattleZone? zone = _zone;
         if (zone == null || !zone.PostControl(z => ((BattleZone)z).HandleRestore(state)))
             LogThrottle.Warning("zoneserver.restore-dropped", 1000, "[ZoneServerMain] state restore dropped (zone stopped). charId={0}", state.CharId);
+        return true;
+    }
+
+    /// <summary>Gateway가 보낸 입장 캐릭터 이름을 존 입력 큐로 넘긴다. 바로 뒤의 입장 요청에서 ZonePlayer 에 담긴다.</summary>
+    private bool HandleCharName(ReadOnlySpan<byte> packet)
+    {
+        if (!ZoneCharName.TryRead(packet, out ZoneCharName req) || req.CharId == 0)
+            return false;
+
+        ulong charId = req.CharId;
+        string name = req.Name;
+        BattleZone? zone = _zone;
+        if (zone == null || !zone.PostControl(z => ((BattleZone)z).HandleCharName(charId, name)))
+            LogThrottle.Warning("zoneserver.charname-dropped", 1000, "[ZoneServerMain] char name dropped (zone stopped). charId={0}", charId);
         return true;
     }
 

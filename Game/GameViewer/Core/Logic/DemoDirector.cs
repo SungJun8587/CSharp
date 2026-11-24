@@ -404,7 +404,9 @@ namespace GameViewer.Core.Logic
 
         private int RollDamage(int attackPercentTimes100, Sim target, long now)
         {
-            double raw = attackPercentTimes100 / 100.0 * (0.85 + _rnd.NextDouble() * 0.3) - target.Defense;
+            // 서버(SkillRules.Mitigate)와 같은 방어 공식: 피해 = 공격 × K / (K + 방어)
+            const double DefenseK = 200.0;
+            double raw = attackPercentTimes100 / 100.0 * (0.85 + _rnd.NextDouble() * 0.3) * DefenseK / (DefenseK + Math.Max(0, target.Defense));
             return raw < 1 ? 1 : (int)raw;
         }
 

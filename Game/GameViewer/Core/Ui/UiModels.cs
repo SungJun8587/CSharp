@@ -60,12 +60,12 @@ namespace GameViewer.Core.Ui
         }
     }
 
-    /// <summary>재화 보유량. 순서는 처음 넣은 순서를 지킨다(골드, 블루 다이아).</summary>
+    /// <summary>재화 보유량. 순서는 처음 넣은 순서를 지킨다(골드, 블루 다이아, 레드 다이아).</summary>
     public sealed class UiWallet
     {
         private readonly List<KeyValuePair<uint, ulong>> _list = new List<KeyValuePair<uint, ulong>>();
         public IList<KeyValuePair<uint, ulong>> List { get { return _list.AsReadOnly(); } }
-        public static string Name(uint id) { return id == 1 ? "골드" : (id == 2 ? "블루 다이아" : "재화 " + id.ToString(CultureInfo.InvariantCulture)); }
+        public static string Name(uint id) { return id == 1 ? "골드" : (id == 2 ? "블루 다이아" : (id == 3 ? "레드 다이아" : "재화 " + id.ToString(CultureInfo.InvariantCulture))); }
 
         public ulong Get(uint id) { for (int i = 0; i < _list.Count; ++i) if (_list[i].Key == id) return _list[i].Value; return 0; }
         public void Set(uint id, ulong v)

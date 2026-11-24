@@ -13,6 +13,7 @@ namespace GameViewer.Core.Protocol
         public const ushort Type = 2033;
         public const int Size = 16;
         public const uint BlueDiamond = 2;  // 유료 재화 블루 다이아의 ID(샘플 데이터 기준). 항상 표시한다
+        public const uint RedDiamond = 3;   // 레드 다이아: 업적/출석 등으로 얻는 일반(무료) 재화. 존 서버가 직접 차감한다. 항상 표시한다
         public const uint Gold = 1;         // Currency 표에서 골드의 ID(샘플 데이터 기준). 이름은 클라이언트가 모른다
 
         public uint CurrencyId, Amount, Gained;

@@ -48,8 +48,12 @@ namespace GameViewer.App.Forest
         public static void BuildTree(int variant, out MeshData trunk, out MeshData leaves) { BuildTree(variant, out trunk, out leaves, null); }
 
         /// <summary>perches 가 null 이 아니면 가지마다 앉을 자리를 채운다(모양은 그대로, 난수도 건드리지 않는다).</summary>
+        public const int PerchVariant = 4;
+
+        /// <summary>variant 4(PerchVariant)는 판다가 앉는 전용 나무: 줄기에서 굵은 앉을 가지 여섯이 사방으로 뻗고 잎은 가지 끝과 꼭대기에 풍성하게 모여 있고 판다 자리 둘레는 비어 있다.</summary>
         public static void BuildTree(int variant, out MeshData trunk, out MeshData leaves, List<TreePerch> perches)
         {
+            if (variant == PerchVariant) { BuildPerchTree(out trunk, out leaves, perches); return; }
             bool birch = variant == 3;
             Rng rng = new Rng((uint)(1000 + variant * 977));
             MeshBuilder tb = new MeshBuilder(), lb = new MeshBuilder();
@@ -95,20 +99,70 @@ namespace GameViewer.App.Forest
                     dir.Y += 0.12f; dir = dir.Normalized();
                 }
                 AddTube(tb, bc, br, 5, 0.5f);
-                AddLeafCluster(lb, bc[bn - 1], rng.Range(2.6f, 3.4f), 4, rng);
-                if (rng.Float() < 0.7f) AddLeafCluster(lb, bc[2], rng.Range(1.9f, 2.5f), 3, rng);
+                AddLeafCluster(lb, bc[bn - 1], rng.Range(2.6f, 3.4f), 3, rng);
+                if (rng.Float() < 0.7f) AddLeafCluster(lb, bc[2], rng.Range(1.9f, 2.5f), 2, rng);
             }
 
             // 가지 사이를 메우는 잎 뭉치(수관)
             V3 top = c[rings - 1];
-            AddLeafCluster(lb, top + new V3(0, 0.8f, 0), 3.4f, 4, rng);
+            AddLeafCluster(lb, top + new V3(0, 0.8f, 0), 3.4f, 3, rng);
             int puffs = 6 + rng.Int(4);
             float spread = birch ? 0.6f : 1f;
             for (int k = 0; k < puffs; ++k)
             {
                 float a = rng.Float() * 6.2831853f, rad = rng.Range(0.8f, 2.6f) * spread, hy = H * rng.Range(0.55f, 1.0f) + 0.5f;
                 float t = Math.Min(1f, hy / H); int ii = Math.Min(rings - 2, (int)(t * (rings - 1))); V3 axis = V3.Lerp(c[ii], c[ii + 1], t * (rings - 1) - ii);
-                AddLeafCluster(lb, new V3(axis.X + (float)Math.Cos(a) * rad, hy, axis.Z + (float)Math.Sin(a) * rad), rng.Range(2.4f, 3.4f), 4, rng);
+                AddLeafCluster(lb, new V3(axis.X + (float)Math.Cos(a) * rad, hy, axis.Z + (float)Math.Sin(a) * rad), rng.Range(2.4f, 3.4f), 3, rng);
+            }
+            trunk = tb.ToMesh(); leaves = lb.ToMesh();
+        }
+
+        private static void BuildPerchTree(out MeshData trunk, out MeshData leaves, List<TreePerch> perches)
+        {
+            Rng rng = new Rng(7919u);
+            MeshBuilder tb = new MeshBuilder(), lb = new MeshBuilder();
+            const float H = 10.5f, r0 = 0.34f; const int rings = 12;
+            float leanX = 0.35f, leanZ = -0.25f;
+            V3[] c = new V3[rings]; float[] r = new float[rings];
+            for (int i = 0; i < rings; ++i)
+            {
+                float t = i / (float)(rings - 1), y = H * t;
+                c[i] = new V3(leanX * t * t, y, leanZ * t * t);
+                r[i] = Math.Max(0.05f, r0 * (1f - 0.8f * (float)Math.Pow(t, 0.8)) * (1f + 0.3f * (float)Math.Exp(-y * 2f)));
+            }
+            AddTube(tb, c, r, 8, 0.35f);
+            // 앉을 가지: 높이를 달리해 사방(황금각)으로. 거의 수평으로 뻗고 끝이 가늘어지며, 판다는 가지 윗면에 앉는다. 끝에만 작은 잎뭉치.
+            const int seats = 6; const float rise = 0.14f, seatR = 0.27f, seatLen = 3.4f;
+            for (int k = 0; k < seats; ++k)
+            {
+                float t0 = 0.36f + 0.08f * k, fi = t0 * (rings - 1); int i0 = Math.Min(rings - 2, (int)fi); float ff = fi - i0;
+                V3 start = V3.Lerp(c[i0], c[i0 + 1], ff);
+                float phi = k * 2.399f + rng.Range(-0.25f, 0.25f), dx = (float)Math.Cos(phi), dz = (float)Math.Sin(phi);
+                const int bn = 5; V3[] bc = new V3[bn]; float[] br = new float[bn];
+                for (int i = 0; i < bn; ++i)
+                {
+                    float d = seatLen * i / (bn - 1);
+                    bc[i] = new V3(start.X + dx * d, start.Y + rise * d + 0.06f * (float)Math.Sin(d * 1.3f), start.Z + dz * d);
+                    br[i] = seatR * (1f - 0.55f * i / (bn - 1));
+                }
+                AddTube(tb, bc, br, 6, 0.5f);
+                if (perches != null)
+                {
+                    float rt = r[i0] + (r[i0 + 1] - r[i0]) * ff, off = rt + 1.05f, fr = off / seatLen;
+                    TreePerch pc; pc.Dx = dx; pc.Dz = dz;
+                    pc.X = start.X + dx * off; pc.Z = start.Z + dz * off; pc.Y = start.Y + rise * off + seatR * (1f - 0.55f * fr) * 0.95f;
+                    perches.Add(pc);
+                }
+                AddLeafCluster(lb, new V3(bc[bn - 1].X, bc[bn - 1].Y + 0.6f, bc[bn - 1].Z), rng.Range(2.2f, 2.8f), 3, rng);                    // 가지 끝(판다 자리보다 바깥)
+                AddLeafCluster(lb, new V3(bc[bn - 2].X, bc[bn - 2].Y + 0.9f, bc[bn - 2].Z), rng.Range(1.8f, 2.3f), 2, rng);                    // 그 안쪽 위(판다 머리 위로는 올리지 않는다)
+            }
+            // 꼭대기 수관과 윗가지
+            V3 top = c[rings - 1];
+            AddLeafCluster(lb, top + new V3(0f, 0.9f, 0f), 4f, 4, rng);
+            for (int k = 0; k < 9; ++k)
+            {
+                float a = k * 2.399f + 0.6f, rad = rng.Range(1.0f, 2.2f), hy = H * rng.Range(0.8f, 1.0f) + 0.3f;
+                AddLeafCluster(lb, new V3(top.X + (float)Math.Cos(a) * rad, hy, top.Z + (float)Math.Sin(a) * rad), rng.Range(2.6f, 3.4f), 3, rng);
             }
             trunk = tb.ToMesh(); leaves = lb.ToMesh();
         }

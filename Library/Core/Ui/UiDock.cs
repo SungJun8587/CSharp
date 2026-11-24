@@ -131,7 +131,14 @@ namespace Core.Ui
                 float sc = 1f + 0.10f * hv - (down ? 0.10f : 0f) + 0.16f * fl;
                 float bob = 0f;
                 if (badge > 0) { float ph = (nowMs % 2600) / 2600f; if (ph < 0.22f) bob = -(float)Math.Abs(Math.Sin(ph / 0.22f * Math.PI * 2)) * 2.6f; }
-                UiRect ir = r.Inset(6, 4, 6, 9).Offset(0, bob + (down ? 1f : 0f));
+                bool hasHk = it.Hotkey != null && !string.IsNullOrEmpty(it.Hotkey());
+                // 아이콘 받침: 포인트 색이 은은하게 도는 원형 메달리온(호버/열림에서 밝아진다)
+                UiRect mr = r.Inset(4.5f, 4.5f, 4.5f, hasHk ? 9f : 4.5f); float md = Math.Min(mr.W, mr.H); mr = new UiRect(mr.CenterX - md / 2, mr.CenterY - md / 2, md, md);
+                float mg = 0.45f + 0.55f * hv + (open ? 0.4f : 0f); if (mg > 1f) mg = 1f;
+                c.Gradient(mr, UiTheme.WithAlpha(acc, (int)(74 * mg)), UiTheme.WithAlpha(acc, (int)(8 * mg)), md / 2);
+                c.Stroke(mr, UiTheme.WithAlpha(acc, (int)(70 + 120 * mg)), 1f, md / 2);
+                c.Stroke(mr.Inset(1.5f, 1.5f, 1.5f, 1.5f), unchecked((int)0x1EFFFFFF), 1f, md / 2);
+                UiRect ir = (hasHk ? r.Inset(6, 4, 6, 9) : r.Inset(5, 5, 5, 5)).Offset(0, bob + (down ? 1f : 0f));
                 c.PushScale(sc, ir.CenterX, ir.CenterY);
                 c.Icon(it.Icon, it.IconId, ir, 0);
                 c.PopScale();

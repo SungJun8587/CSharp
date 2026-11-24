@@ -16,7 +16,7 @@ namespace GameViewer.App.Forest
 
     public sealed class ForestLayout
     {
-        public const int TreeVariants = 4, RockVariants = 2;
+        public const int TreeVariants = 5, RockVariants = 2;
         public readonly List<Inst>[] Trees = new List<Inst>[TreeVariants];
         public readonly List<Inst>[] Rocks = new List<Inst>[RockVariants];
         public readonly List<Inst> Grass = new List<Inst>();
@@ -137,6 +137,9 @@ namespace GameViewer.App.Forest
             return false;
         }
 
+        /// <summary>큰 나무를 심을 수 있는 길에서의 최소 거리(m). 작은 나무(판다가 앉는 나무)는 이보다 가깝다.</summary>
+        public const float BigTreeMinPath = 4.6f;
+
         public ForestLayout Generate()
         {
             Clearings = PandaTroop.Clearings(this);
@@ -145,11 +148,31 @@ namespace GameViewer.App.Forest
 
             // 나무: 길에서 2m 이상, 서로 2.3m 이상 떨어지게 무작위로 심는다.
             List<float> tx = new List<float>(), tz = new List<float>();
-            for (int tries = 0; tries < 9000 && tx.Count < 650; ++tries)
+
+            // 판다가 올라앉는 작은 나무: 길가에 어린나무(큰 나무의 절반 크기)를 먼저 심는다. 가지가 낮아 올려다보지 않아도 판다가 보인다.
+            // 큰 나무는 이 나무들을 피해 심어진다. 판다가 앉을 가지는 PandaTroop.AddTreePandas 가 고른다.
+            Rng prng = new Rng((uint)(Seed * 104729 + 31));
+            int sideSign = 1;
+            for (float s = PandaTroop.FirstS + 3f; s < PathLength - 5f; s += PandaTroop.TreeStep, sideSign = -sideSign)
+            {
+                float lat = sideSign * prng.Range(2.9f, 4.1f), along = prng.Range(-0.6f, 0.6f);
+                float px, pz, ptx, ptz; PandaTroop.PathPoint(this, s + along, lat, out px, out pz, out ptx, out ptz);
+                if (InClearing(px, pz, 0.8f) || PathDistance(px, pz) < 2.4f) continue;
+                bool free = true;
+                for (int i = 0; i < tx.Count && free; ++i) { float dx = tx[i] - px, dz = tz[i] - pz; if (dx * dx + dz * dz < 2.3f * 2.3f) free = false; }
+                if (!free) continue;
+                tx.Add(px); tz.Add(pz);
+                Inst st = new Inst();
+                st.X = px; st.Z = pz; st.Y = Height(px, pz) - 0.05f;
+                st.Rot = prng.Float() * 6.2831853f; st.Scale = prng.Range(PandaTroop.SmallTreeMin, PandaTroop.SmallTreeMax); st.Tint = prng.Range(0.95f, 1.1f);
+                L.Trees[ForestMeshes.PerchVariant].Add(st);
+            }
+
+            for (int tries = 0; tries < 9000 && tx.Count < 430; ++tries)
             {
                 float r = TreeRadius * (float)Math.Sqrt(rng.Float()), a = rng.Float() * 6.2831853f;
                 float x = (float)Math.Cos(a) * r, z = (float)Math.Sin(a) * r;
-                if (PathDistance(x, z) < 2.0f) continue;
+                if (PathDistance(x, z) < BigTreeMinPath) continue;                       // 큰 나무는 길에서 멀리: 길가 작은 나무 위 판다가 잎에 가리지 않는다
                 if (InClearing(x, z, 0.4f)) continue;
                 bool ok = true;
                 for (int i = 0; i < tx.Count && ok; ++i) { float dx = tx[i] - x, dz = tz[i] - z; if (dx * dx + dz * dz < 2.3f * 2.3f) ok = false; }

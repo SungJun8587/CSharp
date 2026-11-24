@@ -87,7 +87,7 @@ public enum StatusEndReason : byte
 /// <item>MinMoveIntervalMs : 엔티티별 이동 요청 최소 간격(존 논리 시간 기준). 이보다 짧은 요청은 무시한다. 요청 한 건이 주변 전원에게 브로드캐스트되므로 증폭 공격을 막는 장치다. 0이면 제한 없음</item>
 /// <item>RespawnDelayMs : 플레이어 사망 후 자동 리스폰까지의 시간(ms). NoRespawn이면 자동 리스폰 안 함</item>
 /// <item>AllowPvp : 플레이어끼리 공격 가능 여부</item>
-/// <item>MinDamage : 최소 피해량(1 이상). 방어력이 공격력 이상이어도 이 값만큼은 들어간다</item>
+/// <item>MinDamage : 최소 피해량(1 이상). 방어로 줄어든 피해가 이보다 작아도 이 값만큼은 들어간다</item>
 /// <item>RespawnInvulnMs : 리스폰 직후 무적 시간(ms). 스폰 캠핑 방지. 본인이 공격하면 즉시 해제된다. 0이면 없음</item>
 /// <item>BlockMap : 장애물 차단 맵(null이면 장애물 없음). 존 영역과 같은 범위로 구성해야 하며 존 생성 후 바꾸지 않는다</item>
 /// </list>
@@ -154,6 +154,8 @@ public abstract partial class FieldZoneBase : Zone
     private readonly Action<ZoneEntity> _collectFn;
     private readonly Action<ZoneEntity> _liveVisitFn;
     private Action<ZoneEntity>? _liveFn;
+    private readonly Action<ZoneEntity> _playerVisitFn;
+    private Action<ZoneEntity>? _playerFn;
     private readonly List<ulong> _statusScratch = new List<ulong>();                // UpdateStatuses 작업 공간 (순회 중 목록이 바뀌어도 안전하게 ID로 돈다)
     private uint _nextProjectileId;                                                 // 투사체 ID 발급기 (0은 쓰지 않는다)
     private readonly List<ZoneEntity> _regenHolders = new List<ZoneEntity>(64);     // 자연 회복 대상 목록 (HpRegen/MpRegen이 있는 엔티티만. 매 회복 주기에 이 목록만 순회)
@@ -166,6 +168,7 @@ public abstract partial class FieldZoneBase : Zone
         _nearestFn = NearestVisit;
         _collectFn = CollectVisit;
         _liveVisitFn = LiveVisit;
+        _playerVisitFn = PlayerVisit;
         _fieldConfig = config.Clone();
         if (_fieldConfig.MinDamage < 1)
             _fieldConfig.MinDamage = 1;
@@ -585,6 +588,30 @@ public abstract partial class FieldZoneBase : Zone
         }
     }
 
+    /// <summary>
+    /// 원형 범위 안의 살아 있는 플레이어를 무적 여부와 상관없이 순회한다. 전투 대상이 아니라 "그 자리에 있는 사람"을 찾는 용도(예: 판다 먹이)다.
+    /// 콜백이 다시 이 메서드를 불러도 되도록 이전 값을 복원한다.
+    /// </summary>
+    public void ForEachPlayerInRadius(Vec2 center, float radius, Action<ZoneEntity> fn)
+    {
+        Action<ZoneEntity>? prev = _playerFn;
+        _playerFn = fn;
+        try
+        {
+            _aoi.ForEachWatcherInRadius(center, radius, _playerVisitFn);
+        }
+        finally
+        {
+            _playerFn = prev;
+        }
+    }
+
+    private void PlayerVisit(ZoneEntity e)
+    {
+        if (e.Type == EntityType.Player && e.IsAlive)
+            _playerFn!(e);
+    }
+
     private void LiveVisit(ZoneEntity e)
     {
         if (e.Type == EntityType.Player && e.IsAlive && !IsInvulnerable(e))
@@ -725,19 +752,11 @@ public abstract partial class FieldZoneBase : Zone
     }
 
     /// <summary>
-    /// 기본 공격의 피해량 공식. max(minDamage, 공격력 - 방어력)이며 64비트로 계산해 오버플로를 막는다.
+    /// 기본 공격의 피해량 공식. 공격력에 방어를 퍼센트로 적용한다(SkillRules.Mitigate: 공격 × K / (K + 방어), 최소 MinDamage).
     /// 재정의하여 관통/치명타/속성 보정 등을 추가한다.
     /// </summary>
     protected virtual int CalcDamage(ZoneEntity attacker, ZoneEntity victim)
-    {
-        long damage = (long)attacker.Attack - (long)victim.Defense;
-        if (damage < _fieldConfig.MinDamage)
-            damage = _fieldConfig.MinDamage;
-        if (damage > int.MaxValue)
-            damage = int.MaxValue;
-
-        return (int)damage;
-    }
+        => SkillRules.Mitigate(attacker.Attack, victim.Defense, _fieldConfig.MinDamage);
 
     /// <summary>부활 위치를 정하는 기본 정책. SetSpawnPos()로 정한 위치를 그대로 쓴다. 영역 밖 좌표를 돌려주면 제자리에서 부활한다.</summary>
     protected virtual Vec2 GetRespawnPos(ZoneEntity entity) => entity._spawnPos;

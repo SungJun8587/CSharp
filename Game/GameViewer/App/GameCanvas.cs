@@ -66,6 +66,7 @@ namespace GameViewer.App
         public GameCanvas(ViewerConfig cfg, StartupLoader loader, bool demoMode)
         {
             _cfg = cfg; _loader = loader; _demoMode = demoMode;
+            _view.EnforceZoneLevel = !demoMode;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque | ControlStyles.Selectable, true);
             DoubleBuffered = true;
             TabStop = true;
@@ -100,16 +101,20 @@ namespace GameViewer.App
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
             UiDock d = _ui.Dock;
-            d.Add("영웅", UiIconKind.Hero, delegate { _ui.Toggle(HeroWindow.WindowId); }, hk(BindAction.Hero), delegate { return _ui.IsOpen(HeroWindow.WindowId); }).Accent = unchecked((int)0xFFD2A24A);
-            d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, hk(BindAction.Inventory), delegate { return _ui.IsOpen(InventoryWindow.WindowId); }).Accent = unchecked((int)0xFFE8A458);
-            d.Add("스킬", UiIconKind.Book, delegate { _ui.Toggle(SkillBookWindow.WindowId); }, hk(BindAction.SkillBook), delegate { return _ui.IsOpen(SkillBookWindow.WindowId); }).Accent = unchecked((int)0xFFB985FF);
-            d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, hk(BindAction.Mail), delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; }).Accent = unchecked((int)0xFFF4DC96);
-            d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, hk(BindAction.Shop), delegate { return _ui.IsOpen(ShopWindow.WindowId); }).Accent = unchecked((int)0xFFEE6A5E);
+            d.Add("영웅", UiIconKind.Hero, delegate { _ui.Toggle(HeroWindow.WindowId); }, null, delegate { return _ui.IsOpen(HeroWindow.WindowId); }).Accent = unchecked((int)0xFFD2A24A);
+            d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, null, delegate { return _ui.IsOpen(InventoryWindow.WindowId); }).Accent = unchecked((int)0xFFE8A458);
+            d.Add("스킬", UiIconKind.Book, delegate { _ui.Toggle(SkillBookWindow.WindowId); }, null, delegate { return _ui.IsOpen(SkillBookWindow.WindowId); }).Accent = unchecked((int)0xFFB985FF);
+            d.Add("판다", UiIconKind.Pet, delegate { _ui.Toggle(PetWindow.WindowId); }, null, delegate { return _ui.IsOpen(PetWindow.WindowId); }).Accent = unchecked((int)0xFF7FC8A0);
+            d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, null, delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; }).Accent = unchecked((int)0xFFF4DC96);
+            d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, null, delegate { return _ui.IsOpen(ShopWindow.WindowId); }).Accent = unchecked((int)0xFFEE6A5E);
+            if (_cfg.AdminTool) d.Add("관리", UiIconKind.Cheat, delegate { _ui.Toggle(AdminWindow.WindowId); }, null, delegate { return _ui.IsOpen(AdminWindow.WindowId); }).Accent = unchecked((int)0xFFE06A6A);
             d.Add("환경설정", UiIconKind.Gear, delegate { _ui.Toggle(SettingsWindow.WindowId); }, null, delegate { return _ui.IsOpen(SettingsWindow.WindowId); }).Accent = unchecked((int)0xFF9DB6D8);
         }
 
         public long Now { get { return _clock.ElapsedMilliseconds + 1000; } }
         public ViewerSession Session { get { return _session; } }
+
+        private bool _logoutRequested;
 
         public void StartSession() { StartSession(float.NaN, float.NaN); }
 
@@ -119,7 +124,8 @@ namespace GameViewer.App
             ViewerSession prev = _session;
             if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
-            if (!_demoMode) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다
+            if (!_demoMode && !_logoutRequested) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다(로그아웃이면 이어받지 않는다)
+            if (_logoutRequested) _session.SuppressAutoLogin();
             _pilot = new AutoPilot(_session);
             _rush = new BossRush(_session); _view.Rush = _rush;
             _autoPotion = new AutoPotion(_session);
@@ -431,6 +437,7 @@ namespace GameViewer.App
             SyncAccountUi();
             if (_gl == null && !AccountBackdrop) TryEnableGl();
             if (AccountBackdrop) { ApplyBgm(); _bgm.Update(); }
+            if (_session.State != SessionState.InZone && _ui.IsOpen(PetWindow.WindowId)) _ui.Close(PetWindow.WindowId);
             if (_session.State != SessionState.InZone && _ui.IsOpen(SkillBookWindow.WindowId)) _ui.Close(SkillBookWindow.WindowId);       // 연결이 끊기면 스킬 창을 닫는다
             if (_demo != null) _demo.Update(now);
             ApplyServerTerrain(now);
@@ -493,6 +500,7 @@ namespace GameViewer.App
             {
                 UiRect r = _ui.Dock.RectOf(0, _view.Width);
                 _view.BagTarget = new PointF(r.CenterX, r.CenterY);
+                _view.DockLeft = r.X;
             }
         }
 
@@ -897,12 +905,7 @@ namespace GameViewer.App
         /// <summary>키 설정에 묶인 동작을 실행한다.</summary>
         private void DoAction(BindAction a, KeyEventArgs e, long now)
         {
-            if (a == BindAction.SkillBook) { if (_session.State == SessionState.InZone) _ui.Toggle(SkillBookWindow.WindowId); return; }
             if (a == BindAction.InfoPanel) { _view.ShowInfo = !_view.ShowInfo; return; }
-            if (a == BindAction.Hero) { _ui.Toggle(HeroWindow.WindowId); return; }
-            if (a == BindAction.Inventory) { _ui.Toggle(InventoryWindow.WindowId); return; }         // 새 창 3종은 스킬 칸 번호 판정보다 먼저 처리한다
-            if (a == BindAction.Mail) { _ui.Toggle(MailWindow.WindowId); return; }
-            if (a == BindAction.Shop) { _ui.Toggle(ShopWindow.WindowId); return; }
             if (a == BindAction.PotionHp) { UsePotion(true, now); return; }
             if (a == BindAction.PotionMp) { UsePotion(false, now); return; }
             if ((int)a >= KeyBindings.FirstSkill) { UseSkillSlot((int)a - KeyBindings.FirstSkill, now); return; }
@@ -1253,6 +1256,12 @@ namespace GameViewer.App
             {
                 _view.ZoneTerrainPick = true;
                 _view.ZoneSelectIndex = (int)ZoneTheme.TestTerrain - 1;
+                return;
+            }
+            uint need = _data.MinLevelOf(id);
+            if (_view.EnforceZoneLevel && need != 0 && _session.World.MyLevel < need)
+            {
+                _session.World.AddLog(Now, 1, "존 " + id + "은(는) 레벨 " + need + " 이상만 들어갈 수 있습니다 (현재 Lv " + _session.World.MyLevel + ")");
                 return;
             }
             ApplyZone(id);

@@ -14,6 +14,10 @@ namespace GameViewer.Core.Data
     public sealed class HeroRow { public uint Id; public string Name; public int MaxHp; public int Attack, Defense; public double AttackRange; public uint AttackIntervalMs; public double Speed; public int MaxMp; }
     /// <summary>스킬 개방 조건(HeroSkill 표의 한 행). Price 0이면 UnlockLevel 에 이르면 고정 칸 Slot(1~6)으로 자동 지급, 아니면 PriceCurrencyId 재화로 사서 상점 칸(7·8)에 장착한다.</summary>
     public sealed class SkillUnlockRow { public uint UnlockLevel = 1, PriceCurrencyId, Price, Slot; public bool IsFree { get { return Price == 0; } } }
+    /// <summary>판다 단계 표(PetTier). Price 0 이면 UnlockLevel 에 이르면 자동 지급, 아니면 PriceCurrencyId 재화로 산다(1 = 골드, 3 = 레드 다이아는 존에서 사고, 2 = 블루 다이아는 결제 서버로만 산다).</summary>
+    /// <summary>재화 표(Currency). 관리 도구가 있는 재화를 모두 늘어놓는 데 쓴다.</summary>
+    public sealed class CurrencyRow { public uint Id; public string Name = ""; }
+    public sealed class PetTierRow { public uint Tier, UnlockLevel, PriceCurrencyId, Price, Attack, AttackIntervalMs, HpBonusPermille, DefenseBonusPermille; public string Name = ""; public bool IsFree { get { return Price == 0; } } }
     public sealed class MonsterRow { public uint Id; public string Name; public int MaxHp, Attack, Defense; public double AttackRange, Speed, AggroRange; public uint AttackIntervalMs; }
     public sealed class SkillRow
     {
@@ -59,12 +63,20 @@ namespace GameViewer.Core.Data
         public readonly Dictionary<uint, HeroRow> Heroes = new Dictionary<uint, HeroRow>();
         public readonly Dictionary<uint, MonsterRow> Monsters = new Dictionary<uint, MonsterRow>();
         public readonly Dictionary<uint, SkillRow> Skills = new Dictionary<uint, SkillRow>();
+        public readonly SortedDictionary<uint, CurrencyRow> Currencies = new SortedDictionary<uint, CurrencyRow>();      // Currency 표(없으면 비어 있다)
+        public readonly List<uint> HeroExpToNext = new List<uint>();       // 레벨 n 의 다음 레벨까지 필요 경험치(인덱스 n-1)
+        public uint HeroMaxLevel;                                           // Level 표의 가장 높은 레벨(없으면 0)
+        public readonly List<uint> PetExpToNext = new List<uint>();        // 판다 레벨 n 의 다음 레벨까지 필요 경험치(인덱스 n-1)
+        public uint PetMaxLevel;                                            // PetLevel 표의 가장 높은 레벨(없으면 0)
+        public readonly SortedDictionary<uint, PetTierRow> PetTiers = new SortedDictionary<uint, PetTierRow>();      // PetTier 표(없으면 비어 있다)
         public readonly Dictionary<uint, StatusRow> Statuses = new Dictionary<uint, StatusRow>();
         public readonly Dictionary<uint, List<uint>> HeroSkills = new Dictionary<uint, List<uint>>();
         public readonly Dictionary<ulong, SkillUnlockRow> SkillUnlocks = new Dictionary<ulong, SkillUnlockRow>();     // (영웅 ID << 32 | 스킬 ID) -> 개방 조건
         public uint Terrain;                                                // 지형(장애물/배경)을 가져오는 존 번호. 보통 자기 번호, 시험장(0)은 ZoneRule 의 Terrain 이나 고른 값
         public readonly List<BlockRow> Blocks = new List<BlockRow>();      // 선택한 존(의 지형)의 것만
         public readonly List<SpawnRow> Spawns = new List<SpawnRow>();      // 선택한 존의 것만
+        public readonly Dictionary<uint, uint> ZoneMinLevels = new Dictionary<uint, uint>();      // ZoneRule 의 입장 최소 레벨(모든 존)
+        public uint MinLevelOf(uint zoneId) { uint v; return ZoneMinLevels.TryGetValue(zoneId, out v) ? v : 0u; }
         public readonly List<GameViewer.Core.Logic.ZoneGate> Gates = new List<GameViewer.Core.Logic.ZoneGate>();   // 선택한 존의 관문(ZoneLink 표, 선택 사항)
         public readonly Dictionary<uint, BossRow> Bosses = new Dictionary<uint, BossRow>();       // 몬스터 ID -> 보스 (Boss/BossPhase 시트. 없으면 비어 있음)
         public readonly List<string> Warnings = new List<string>();
@@ -101,11 +113,14 @@ namespace GameViewer.Core.Data
             d.Terrain = zoneId;
             uint allMonsters = 0, allBosses = 0;          // ZoneRule: 모든 일반 몬스터/보스를 이 마릿수씩 세운다(서버 AllSpawnLayout 과 같은 칸)
             foreach (Dictionary<string, object> o in Rows(d, readTable, "ZoneRule", true))
+            {
+                if (U(o, "MinLevel") != 0) d.ZoneMinLevels[U(o, "ZoneId")] = U(o, "MinLevel");
                 if (U(o, "ZoneId") == zoneId)
                 {
                     if (U(o, "Terrain") != 0) d.Terrain = U(o, "Terrain");
                     allMonsters = U(o, "AllMonsterCount"); allBosses = U(o, "AllBossCount");
                 }
+            }
             if (zoneId == GameViewer.Core.Logic.ZoneTheme.TestZone)
             {
                 if (terrainOverride != 0) d.Terrain = terrainOverride;
@@ -128,6 +143,31 @@ namespace GameViewer.Core.Data
                 r.MaxHp = (int)MiniJson.Num(o, "MaxHp", 0); r.Attack = (int)MiniJson.Num(o, "Attack", 0); r.Defense = (int)MiniJson.Num(o, "Defense", 0); r.AttackRange = MiniJson.Num(o, "AttackRange", 2);
                 r.AttackIntervalMs = U(o, "AttackIntervalMs"); r.Speed = MiniJson.Num(o, "Speed", 3); r.AggroRange = MiniJson.Num(o, "AggroRange", 8);
                 d.Monsters[r.Id] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "PetTier", true))
+            {
+                PetTierRow r = new PetTierRow();
+                r.Tier = U(o, "Tier"); if (r.Tier == 0 || r.Tier > 5) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Tier); r.UnlockLevel = U(o, "UnlockLevel"); r.PriceCurrencyId = U(o, "PriceCurrencyId"); r.Price = U(o, "Price");
+                r.Attack = U(o, "Attack"); r.AttackIntervalMs = U(o, "AttackIntervalMs"); r.HpBonusPermille = U(o, "HpBonusPermille"); r.DefenseBonusPermille = U(o, "DefenseBonusPermille");
+                d.PetTiers[r.Tier] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Currency", true))
+            {
+                CurrencyRow r = new CurrencyRow { Id = U(o, "Id") };
+                if (r.Id == 0) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id);
+                d.Currencies[r.Id] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Level", true))
+            {
+                uint lv = U(o, "Level"); if (lv > d.HeroMaxLevel) d.HeroMaxLevel = lv;
+                if (lv >= 1) { while (d.HeroExpToNext.Count < lv) d.HeroExpToNext.Add(0); d.HeroExpToNext[(int)lv - 1] = U(o, "ExpToNext"); }
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "PetLevel", true))
+            {
+                uint lv = U(o, "Level"); if (lv > d.PetMaxLevel) d.PetMaxLevel = lv;
+                if (lv >= 1) { while (d.PetExpToNext.Count < lv) d.PetExpToNext.Add(0); d.PetExpToNext[(int)lv - 1] = U(o, "ExpToNext"); }
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Skill"))
             {

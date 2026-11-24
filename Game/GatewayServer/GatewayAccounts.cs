@@ -226,7 +226,7 @@ public sealed partial class GatewayServerMain
             if (failed)
                 SendLoginRes(client, GatewayResult.ZoneError);       // 저장소 오류: 소유를 확인하지 못했으니 입장시키지 않는다
             else
-                FinishLogin(client, charId, ch != null, ch?.HeroId ?? 0);
+                FinishLogin(client, charId, ch != null, ch?.HeroId ?? 0, ch?.Name);
         });
     }
 

@@ -456,7 +456,7 @@ public static class GameDataLoader
                 ConsumableTemplate t = new ConsumableTemplate
                 {
                     ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
-                    StatusId = r.StatusId, HotStatusId = r.HotStatusId, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
+                    StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
                 };
                 if (!Registered(data.Add(t), "consumable", r.Id))
                     return null;
@@ -470,6 +470,35 @@ public static class GameDataLoader
         }
 
         LogManager.Info("[GameData] loaded. consumables={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>
+    /// Shop.json(상점 상품)을 읽는다. 선택이며 없으면 빈 상점을 돌려준다. 가격 재화는 재화 표에 있는 유료가 아닌 재화, 지급 아이템은 소모품 표에 있어야 한다.
+    /// 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static ShopData? LoadShop(string dir, CurrencyData currencies, ConsumableData consumables)
+    {
+        ShopData data = new ShopData();
+        ReadResult read = ReadOptional(dir, ShopRow.FileName, out ShopTable? table, (t, e) => { });
+        if (read == ReadResult.Failed)
+            return null;
+        if (read == ReadResult.Ok)
+        {
+            foreach (ShopRow r in table!.Shop)
+            {
+                if (!Registered(data.Add(new ShopData.Product { Id = r.Id, ItemId = r.ItemId, Count = r.Count == 0 ? 1u : r.Count, CurrencyId = r.CurrencyId, Price = r.Price, DailyLimit = r.DailyLimit }), "shop product", r.Id))
+                    return null;
+            }
+        }
+
+        if (!data.Validate(currencies, consumables, GameConsts.MaxItemStack, Game.ZoneCommon.PlayerState.MaxShopLimits, out string error))
+        {
+            LogManager.Error("[GameData] shop validation failed. {0}", error);
+            return null;
+        }
+
+        LogManager.Info("[GameData] loaded. shopProducts={0}", data.Count);
         return data;
     }
 

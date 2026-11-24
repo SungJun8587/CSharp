@@ -365,6 +365,7 @@ Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSi
 | `AllowPvp` | 켜진 존은 누구나 서로 공격할 수 있다(자유 PvP). 꺼진 존은 결투로만 싸운다 |
 | `AllowDuel` | 꺼진 존은 결투 신청을 `RejectNotAllowed`로 거부한다 |
 | `Terrain` | 0이 아니면 그 존 번호의 장애물(Block)을 쓴다 |
+| `MinLevel` | 입장할 수 있는 최소 영웅 레벨(0이면 제한 없음). 7-20 참고 |
 | `AllMonsterCount`, `AllBossCount` | 0이 아니면 Monster 표의 일반 몬스터/Boss 표의 보스를 모두 그 마릿수씩 칸을 나눠 세운다. 시험장(존 0)은 3과 1이라 Spawn 표에 행이 없다. 칸 배치는 `ZoneServer/AllSpawnLayout.cs`와 뷰어 `GameData`가 같은 규칙으로 계산한다 |
 
 - 행이 없는 존은 `zoneserver_config.json`의 `AllowPvp`(기본 꺼짐)/`AllowDuel`(기본 켜짐)을 쓴다. 형식이 틀리거나 같은 존의 행이 둘이면 그 존 서버는 구동하지 않는다.
@@ -531,6 +532,41 @@ Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSi
 - 수신, 송신, 중계, 팬아웃, 버린 요청, 비정상, 추방, 줍기 수
 
 ---
+
+### 7-17. 레드 다이아와 상점
+
+- 레드 다이아(`Currency` ID 3)는 결제와 무관한 일반 재화다. 얻는 곳은 업적, 출석 이벤트, 특정 단계 상품 같은 콘텐츠 보상이며 존 서버가 직접 더하고 뺀다(블루 다이아와 달리 결제 서버를 거치지 않는다).
+- 판다 단계 구매(`PetTier`의 `PriceCurrencyId`/`Price`)는 골드(1)와 레드 다이아(3)를 존에서 받고, 블루 다이아(2)는 `PaidOnly`로 거절한다.
+- 상점 상품은 `Shop` 표(`ShopData`)가 정한다: 아이템, 수량, 재화, 가격, 하루 구매 한도(0 = 무제한). 한도는 한국 표준시(KST) 날짜 기준으로 날이 바뀌면 다시 차고, 구매 기록은 `player_shop_buy`에 저장된다(`PlayerState` 상점 구매 블록).
+- 구매 요청 `ZcShopBuyReq`(2051)는 가방 자리 확인 -> 재화 차감 -> 구매 기록 -> 알림 -> 저장 순으로 처리하고 결과를 `ZcShopBuyRes`(2052)로 돌려준다.
+- 경험치 물약: 영웅 경험치 물약(1101, `HeroExp`), 판다 경험치 물약(1102, `PetExp`). 최대 레벨이거나 장착한 판다가 없으면 `NoEffect`로 소모하지 않으며 재사용 대기 그룹 3을 함께 쓴다.
+- 뷰어의 전투 화면은 골드, 블루 다이아, 레드 다이아를 0이어도 항상 지갑 알약으로 보여 준다.
+
+### 7-18. 관리 도구 (치트)
+
+재화/아이템 지급, 영웅·판다 레벨 변경, 상점 구매 초기화 같은 운영·시험용 기능이다. 서버 코드는 `BattleZone.Admin.cs` 한 파일에 모여 있다.
+
+- 패킷: `ZcAdminReq`(2053, op/set/arg/value)와 `ZcAdminRes`(2054, op/result/value). `AdminPackets.cs`(서버)와 `AdminPacket.cs`(뷰어)는 손으로 쓴 파일이고 두 쪽 시험이 enum 값을 같이 고정한다.
+- 캐릭터 이름(닉네임): 계정 저장소가 정한 이름을 Gateway가 로그인 때 기억했다가 존 입장마다 `ZoneCharName`(1102, charId + 이름 32바이트)으로 입장 요청 바로 앞에 존 서버에 보낸다(상태 복원 패킷과 같은 순서 규칙). 존 서버는 `ZonePlayer.Name`에 담고, 다른 플레이어가 그 플레이어를 보게 될 때(스폰 통지 바로 뒤) `ZcPlayerNameNotify`(2055, entityId + 이름 32바이트)를 보낸다. 이름은 서버가 정하므로 클라이언트가 속일 수 없다. 두 패킷은 `PlayerNamePackets.cs`(서버)와 `PlayerNamePacket.cs`(뷰어)에 손으로 쓴 파일이다.
+- 서버 설정 `AdminCommands`(`zoneserver_config.json`)가 켜져 있을 때만 동작한다. 기본값은 꺼짐이며, 꺼져 있으면 모든 요청이 `Disabled`로 거절된다. 실행한 명령은 Warning 로그로 남는다.
+- 명령: 재화(더하기/빼기/지정), 아이템, 영웅 레벨·경험치, 판다 지급·레벨·경험치(`arg` = 단계, 0이면 장착한 판다), 상점 구매 초기화. 값은 재화 최대치/아이템 최대 스택으로 잘리고(아주 큰 더하기도 넘치지 않는다), `set`은 0 이상만 받는다.
+- 능력치를 다시 계산하며 체력을 채우는 명령(영웅 레벨·경험치, 판다)은 사망 중에는 `Dead`로 거절한다. 재화/아이템/상점 초기화는 사망 중에도 된다. 저장은 성공한 명령마다 한 번이다.
+- 아이템 ID는 가방이 ID만 담으므로 존재 여부를 검사하지 않는다(모르는 ID는 가방 칸을 차지한다).
+- 뷰어는 `AdminTool`(`GameViewer.json` 또는 `--admin`)이 켜져 있을 때만 오른쪽 위 단추 줄에 '관리' 단추를 보이고, 관리 창(영웅/재화/아이템/판다/기타 탭)에서 값을 단추로 정해 요청을 보낸다. 재화/판다 탭은 데이터 표(Currency, PetTier, PetLevel)에 있는 재화/단계/레벨을 모두 단추(아이콘)로 늘어놓고, 고른 것에만 실행 단추가 켜진다. 결과는 창 아래에 글로 나온다.
+
+### 7-19. 방어와 몬스터 스탯 설계
+- **방어는 퍼센트다**: 피해 = 공격 × K / (K + 방어), `K = GameConsts.DefenseConstant`(Definitions.xlsx `Const` 시트, 200). 방어가 K와 같으면 피해가 절반이고, 아무리 높아도 피해가 0이 되지는 않는다(최소 `MinDamage`). 기본 공격(`FieldZoneBase.CalcDamage`), 스킬(`SkillRules.CalcSkillDamage`), 판다 공격이 모두 `SkillRules.Mitigate` 하나를 쓴다. 상태 효과의 Dot 피해는 방어를 받지 않는다. 뷰어 데모(`DemoDirector`)도 같은 식이다.
+- 감산식이 아니므로 클래스 방어 차이가 피해를 0으로 만들지 못한다(레벨 50에서 전사 약 37%, 마법사 약 9% 감소).
+- 몬스터마다 레벨 구간(존 z의 일반 몬스터 = 5z-4~5z, 보스는 존 평균+1)을 두고, 같은 레벨 영웅 스탯(기본 × Level.json StatPercent)을 기준으로 값을 산출한다.
+- 방어 = 피해 감소율 5~25%(보스 30%)에 해당하는 값, HP = 영웅 평균 공격력 × (1-감소율) × 처치 타수(4.5+2.0r, 보스 70), 공격력 = 영웅 평균 HP / 영웅 사망 타수(21-3r, 보스 20; 레벨 8 미만은 완화) / (1-영웅 평균 감소율). r은 존 안에서의 순서(0~1).
+- 경험치 = 해당 레벨 필요 경험치 / (10+5L) 마리 × (0.85+0.35r), 보스 ×8. 골드·드랍·리스폰·이동 속도는 그대로다.
+
+### 7-20. 존 입장 최소 레벨
+- `ZoneRule`의 `MinLevel`(World.xlsx `ZoneRule` 시트, 0이면 제한 없음). 시험장(존 0)과 존 1은 0이고, 존 z(≥2)는 5(z-1)이다.
+- **Gateway가 먼저 거른다**: 입장 요청에서 보관 상태(`_states`, 저장소에서 읽은 것 포함)의 레벨을 보고 모자라면 `GatewayResult.LevelTooLow`로 거부한다. 보관 상태가 없는 새 캐릭터는 1레벨로 본다. 거부해도 보관 상태는 꺼내지 않으므로 잃지 않고, 존 점유도 잡지 않는다.
+- **존 서버도 한 번 더 거른다**: `BattleZone.EntryMinLevel`보다 낮으면 `ZoneEnterResult.LevelTooLow`로 거부하며, 받아 둔 상태는 `ZoneStateSave`로 Gateway에 돌려보낸다(Gateway가 규칙 파일을 못 읽은 경우의 안전장치).
+- Gateway는 `GameDataDir`의 `ZoneRule.json`을 시작할 때 한 번 읽고(`ZoneRuleFile`, 존 서버와 같은 읽기 코드), 바꾸면 다시 시작한다. 읽지 못하면 경고만 남기고 존 서버가 거른다.
+- 뷰어: 존 변경 창에 존마다 필요 레벨을 보여 주고(모자라면 빨간 "Lv N 필요"), 서버에 붙은 실행은 모자라는 존을 고르면 이동하지 않고 로그를 남긴다. 서버가 거부하면 "레벨이 부족합니다"로 알린다. 데모(서버 없음)는 제한이 없다.
 
 ## 8. GameData 검증
 

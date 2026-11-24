@@ -143,9 +143,18 @@ namespace GameViewer.App
             _session.ClearAccountMessage();
         }
 
+        /// <summary>뒤로: 로그아웃하고 로그인 화면으로. 연결과 토큰을 버리고 새 세션으로 다시 접속한다(자동 로그인은 하지 않는다).</summary>
+        private void Logout()
+        {
+            _logoutRequested = true;
+            try { StartSession(); } finally { _logoutRequested = false; }
+            _acct.View = AccountView.Login; _acct.SelChar = 0; _acct.ShowPass = false;
+            _acctPass.UseSystemPasswordChar = true; _acctPass.Text = ""; _charName.Text = "";
+        }
+
         private void CancelCreate()
         {
-            if (_session.Chars.Count == 0) return;                           // 캐릭터가 하나도 없으면 만들기 화면에서 나갈 수 없다
+            if (_session.Chars.Count == 0) { Logout(); return; }             // 캐릭터가 하나도 없으면 돌아갈 목록이 없다: 로그인 화면으로
             _acct.View = AccountView.List; _session.ClearAccountMessage();
         }
 
@@ -191,6 +200,7 @@ namespace GameViewer.App
                 else if (k >= Keys.D1 && k <= Keys.D9 && k - Keys.D1 < n) _acct.SelChar = k - Keys.D1;
                 else if (k == Keys.Enter || k == Keys.Return || k == Keys.Space) EnterGame();
                 else if (k == Keys.N) EnterCreate();
+                else if (k == Keys.Escape) Logout();
             }
             else if (_acct.View == AccountView.Create)
             {
@@ -230,6 +240,7 @@ namespace GameViewer.App
                 case AccountScreen.BtnEye: _acct.ShowPass = !_acct.ShowPass; _acctPass.UseSystemPasswordChar = !_acct.ShowPass; _acctPass.Focus(); break;
                 case AccountScreen.BtnEnter: EnterGame(); break;
                 case AccountScreen.BtnNew: EnterCreate(); break;
+                case AccountScreen.BtnBack: Logout(); break;
                 case AccountScreen.BtnCreate: SubmitCreate(); break;
                 case AccountScreen.BtnCancel: CancelCreate(); break;
             }

@@ -13,6 +13,8 @@ namespace Game.AccountTests;
 
 internal static class PetTests
 {
+    private static ulong TargetOf(ZonePlayer p) => (ulong)typeof(ZonePlayer).GetProperty("PetTargetId", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(p)!;
+
     private sealed class RecordingLink : IZoneLink
     {
         public readonly List<(ulong Sid, ushort Type, byte[] Data)> Sent = new List<(ulong, ushort, byte[])>();
@@ -102,12 +104,12 @@ internal static class PetTests
         st.Pets.Add(new PetRecord { Tier = 1, Level = 3, Exp = 40 });
         st.Pets.Add(new PetRecord { Tier = 2, Level = 1, Exp = 0 });
         byte[] buf = new byte[ZoneStateSave.PacketSize];
-        Program.Check("판다 저장: 크기 448", ZoneStateSave.PacketSize == 448);
+        Program.Check("판다 저장: 크기 548", ZoneStateSave.PacketSize == 548);
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         PlayerState back = got.State;
         Program.Check("판다 저장: 와이어 왕복", ok && back.EquippedPet == 2 && back.Pets.Count == 2 && back.Pets[0].Tier == 1 && back.Pets[0].Level == 3 && back.Pets[0].Exp == 40);
-        int petCountPos = buf.Length - 4 - PlayerState.MaxPets * 8 + 1;
+        int petCountPos = buf.Length - (4 + PlayerState.MaxShopLimits * 12) - 4 - PlayerState.MaxPets * 8 + 1;       // 펫 블록은 구매 기록 블록 앞이다
         buf[petCountPos] = 9;     // count > MaxPets
         Program.Check("판다 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         ZcPetFeedNotify f = new ZcPetFeedNotify { FoodEntityId = 5, ItemId = 5001, Tier = 1, Level = 2, Gained = 4, Exp = 2, ExpToNext = 20, X = 1, Y = 2, ArriveMs = 300 };
@@ -167,20 +169,40 @@ internal static class PetTests
             int hp0 = foe.Hp;
             zone.DealDamage(foe, p3, 1);                  // 영웅이 한 대 때려 싸움이 시작된다
             int afterHero = foe.Hp;
-            for (int i = 0; i < 3; ++i) tick.Invoke(zone, null);
+            tick.Invoke(zone, null);
             int attacks = link.Count(S3, PetPacketType.AttackNotify);
-            Program.Check("판다 공격: 첫 틱에 공격하고 통지 1회, 피해는 영웅 출처", attacks == 1 && foe.Hp < afterHero && afterHero == hp0 - 1);
-            for (int i = 0; i < 20; ++i) tick.Invoke(zone, null);      // 1초: 간격(3000ms) 안이라 더 공격하지 않는다
+            Program.Check("판다 공격: 첫 틱에 통지를 보내지만 피해는 아직 적용하지 않는다(연출이 닿은 뒤)", attacks == 1 && foe.Hp == afterHero && afterHero == hp0 - 1);
+            for (int i = 0; i < 25; ++i) tick.Invoke(zone, null);
+            Program.Check("판다 공격: 지연이 지나면 피해가 적용된다(영웅 출처)", link.Count(S3, PetPacketType.AttackNotify) == 1 && foe.Hp < afterHero);
+            Program.Check("판다 공격: 통지는 주인에게만 보낸다", link.Count(S1, PetPacketType.AttackNotify) == 0);
+            for (int i = 0; i < 6; ++i) tick.Invoke(zone, null);      // 간격(3000ms) 안이라 더 공격하지 않는다
             Program.Check("판다 공격: 공격 간격 안에서는 쉰다", link.Count(S3, PetPacketType.AttackNotify) == 1);
             for (int i = 0; i < 50; ++i) tick.Invoke(zone, null);      // 3초 넘김
             Program.Check("판다 공격: 간격이 지나면 다시 공격", link.Count(S3, PetPacketType.AttackNotify) >= 2 || !foe.IsAlive);
             // 판다를 해제하면 공격하지 않는다.
+            Monster? target = foe.IsAlive ? foe : (Monster?)summon.Invoke(monsterSys, new object[] { 1u, p3.Pos, 0.0f, 0UL, 0UL });       // 공격을 받다가 죽었을 수 있다
             p3.Pets.Equip(0);
             int n = link.Count(S3, PetPacketType.AttackNotify);
-            zone.DealDamage(foe, p3, 1);
+            zone.DealDamage(target!, p3, 1);
             for (int i = 0; i < 80; ++i) tick.Invoke(zone, null);
             Program.Check("판다 공격: 장착 해제하면 공격하지 않는다", link.Count(S3, PetPacketType.AttackNotify) == n);
         }
+        // 타깃 고정: 영웅이 때린 몬스터를 노리다가 다른 몬스터에게 맞아도 노리는 대상이 바뀌지 않는다.
+        Monster? foeA = (Monster?)summon.Invoke(monsterSys, new object[] { 1u, p3.Pos, 0.0f, 0UL, 0UL });
+        Monster? foeB = (Monster?)summon.Invoke(monsterSys, new object[] { 1u, p3.Pos, 0.0f, 0UL, 0UL });
+        if (foeA != null && foeB != null)
+        {
+            p3.Pets.Equip(1);
+            zone.DealDamage(foeA, p3, 1);
+            ulong first = TargetOf(p3);
+            zone.DealDamage(p3, foeB, 1);
+            Program.Check("판다 타깃: 영웅이 때린 대상을 노린다", first == foeA.Id);
+            Program.Check("판다 타깃: 다른 몬스터에게 맞아도 노리는 대상을 바꾸지 않는다", TargetOf(p3) == foeA.Id);
+            zone.DealDamage(foeB, p3, 1);
+            Program.Check("판다 타깃: 영웅이 새 대상을 때리면 바뀐다", TargetOf(p3) == foeB.Id);
+        }
+        Program.Check("판다 상수: 단계 수가 저장 상태/패킷과 같다", PetRules.MaxTier == PlayerState.MaxPets && ZcPetNotify.MaxEntries == PlayerState.MaxPets);
+        Program.Check("판다 결과 코드: 값 고정(뷰어와 같은 표)", (int)PetOpResult.Ok == 0 && (int)PetOpResult.Unknown == 1 && (int)PetOpResult.NotOwned == 2 && (int)PetOpResult.AlreadyOwned == 3 && (int)PetOpResult.LevelTooLow == 4 && (int)PetOpResult.NotEnough == 5 && (int)PetOpResult.NotForSale == 6 && (int)PetOpResult.PaidOnly == 7 && (int)PetOpResult.Dead == 8);
         Program.Check("판다 공격 패킷: 왕복", ZcPetAttackNotify.TryRead(Write(new ZcPetAttackNotify { OwnerId = 1, TargetId = 2, Tier = 3, Damage = 44 }), out ZcPetAttackNotify an) && an.OwnerId == 1 && an.TargetId == 2 && an.Tier == 3 && an.Damage == 44);
 
         // 먹이: 소유 시간에는 처치자의 판다가 먹고 경험치를 얻는다.
@@ -218,13 +240,13 @@ internal static class PetTests
 
         const ulong S2 = 9202, C2 = 990402;
         PlayerState rich = new PlayerState { CharId = C2, HeroId = 1, Level = 25 };
-        rich.Wallet.Add(new KeyValuePair<uint, uint>(1, 100000));
+        rich.Wallet.Add(new KeyValuePair<uint, uint>(3, 1000));       // 레드 다이아
         zone.HandleRestore(rich);
         zone.HandleEnter(S2, C2, 1);
         ZonePlayer p2 = (ZonePlayer)zone.FindEntityBase(C2)!;
         zone.HandleClientPacket(S2, buy2);
         List<byte> r2 = link.Results(S2);
-        Program.Check("판다 존: 재화로 2단계를 사면 소유, 재화 차감", r2.Count == 1 && r2[0] == (byte)PetOpResult.Ok && p2.Pets.Owns(2));
+        Program.Check("판다 존: 재화로 2단계를 사면 소유, 재화 차감", r2.Count == 1 && r2[0] == (byte)PetOpResult.Ok && p2.Pets.Owns(2) && p2.Wallet[3] == 800);
         zone.HandleClientPacket(S2, buy2);
         Program.Check("판다 존: 이미 보유는 AlreadyOwned", link.Results(S2)[1] == (byte)PetOpResult.AlreadyOwned);
 

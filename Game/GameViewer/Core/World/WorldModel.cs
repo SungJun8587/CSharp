@@ -34,11 +34,21 @@ namespace GameViewer.Core.World
         public uint MyCombatPower;                                         // 서버가 알려 준 내 전투력(0이면 아직 못 받음)
         public long CombatPowerRaisedMs;                                   // 전투력이 오른 시각(HUD 반짝임용, 처음 받은 값은 제외)
         public ZcHeroStatsNotify MyStats;                                  // 서버가 알려 준 내 영웅 능력치(레벨 배율 적용, 버프 제외). null 이면 아직 못 받음
+        public ZcPetNotify MyPets;                                         // 서버가 알려 준 내 판다 펫 보유 현황. null 이면 아직 못 받음
+        private PetPhase _petPhasePrev;                                    // 지난 프레임의 판다 공격 단계(부딪히는 순간을 한 번만 잡으려고)
+        public readonly PetFollow Pet = new PetFollow();                   // 영웅을 따라다니는 내 판다의 자리와 자세
+        public readonly System.Collections.Generic.Dictionary<ulong, string> PlayerNames = new System.Collections.Generic.Dictionary<ulong, string>();     // 서버가 알려 준 플레이어 이름(엔티티 ID -> 닉네임)
+        public string SelfName = "";                                        // 내 캐릭터 이름(닉네임). 로그인한 세션이 정하고 존 입장(Clear)으로 지워지지 않는다. 비면 영웅 이름을 쓴다
+        public bool PetEnabled;                                            // 이 존에서 판다를 보여 주는지(PetView.ShownIn). 입장 때 세션이 정한다
+        public long PetLevelUpMs = -100000, PetGainMs = -100000;           // 내 판다가 마지막으로 레벨이 오른/경험치를 얻은 시각(경험치 막대 효과)
+        public long PetAttackMs = -100000;                                 // 내 판다가 마지막으로 공격한 시각
         public int MyMp, MyMaxMp;                                          // 내 MP/최대 MP (MaxMp 0 이면 MP를 쓰지 않는 영웅이라 화면에 그리지 않는다)
         public readonly Dictionary<uint, uint> Wallet = new Dictionary<uint, uint>();      // 재화 ID -> 보유량
         /// <summary>서버가 알려 준 내 영웅의 보유 스킬(스킬 ID -> 장착 칸 1~6, 0이면 장착 안 함). SkillBookKnown 이 false 면 서버가 알려 준 적이 없다(데모 등).</summary>
         public readonly Dictionary<uint, byte> SkillSlots = new Dictionary<uint, byte>();
         public bool SkillBookKnown;
+        public byte LastAdminOp, LastAdminResult; public long LastAdminValue, LastAdminMs; public int AdminSeq;      // 마지막 관리 명령 결과(관리 창이 보여 준다). AdminSeq 는 결과를 받을 때마다 오른다
+        public byte LastPetOp, LastPetResult; public long LastPetOpMs;      // 마지막 판다 구매/장착 결과(창에 사유를 보여 준다)
         /// <summary>서버가 알려 준 내 가방(아이템 ID -> 수량). 입장 때 전체를, 줍거나 쓸 때마다 그 아이템을 갱신한다. ItemsKnown 이 false 면 받은 적이 없다.</summary>
         public readonly Dictionary<uint, uint> Items = new Dictionary<uint, uint>();
         public bool ItemsKnown;
@@ -105,8 +115,8 @@ namespace GameViewer.Core.World
 
         public void Clear()
         {
-            Entities.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0;
+            Entities.Clear(); PlayerNames.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -190,7 +200,11 @@ namespace GameViewer.Core.World
         {
             if (e == null) return "?";
             if (e.IsMonster) return Data.MonsterName(e.TemplateId);
-            if (e.IsPlayer) return e.Id == SelfId ? "나(" + Data.HeroName(e.TemplateId) + ")" : Data.HeroName(e.TemplateId) + "#" + e.Id;
+            if (e.IsPlayer)
+            {
+                if (e.Id == SelfId) return "나(" + Data.HeroName(e.TemplateId) + ")";
+                string nick; return PlayerNames.TryGetValue(e.Id, out nick) && nick.Length != 0 ? nick : Data.HeroName(e.TemplateId) + "#" + e.Id;
+            }
             if (e.IsItem) return ItemName(e.TemplateId) + (e.MaxHp > 1 ? " x" + e.MaxHp : "");      // 지면 아이템: templateId=아이템 ID, MaxHp=수량
             return "#" + e.Id;
         }
@@ -198,6 +212,7 @@ namespace GameViewer.Core.World
         /// <summary>시간 경과에 따른 정리(만료 연출 제거, 지난 상태 효과 제거). 매 프레임 호출.</summary>
         public void Update(long now)
         {
+            UpdatePet(now);
             Toasts.Update(now);
             for (int i = ItemFlies.Count - 1; i >= 0; --i) if (now - ItemFlies[i].StartMs > GameViewer.Core.Logic.ItemFly.LifeMs) ItemFlies.RemoveAt(i);
             foreach (KeyValuePair<ulong, Entity> kv in Entities)
@@ -242,11 +257,17 @@ namespace GameViewer.Core.World
             ++PacketCount;
             try
             {
+                if (f.Type == ZcPlayerNameNotify.Type) { ZcPlayerNameNotify nn = ZcPlayerNameNotify.Parse(f.Data); PlayerNames[nn.EntityId] = nn.Name; return; }
                 if (f.Type == ZcExpNotify.Type) { OnExp(ZcExpNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcCurrencyNotify.Type) { OnCurrency(ZcCurrencyNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillBookNotify.Type) { OnSkillBook(ZcSkillBookNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcCombatPowerNotify.Type) { uint cp = ZcCombatPowerNotify.Parse(f.Data).CombatPower; if (MyCombatPower != 0 && cp > MyCombatPower) CombatPowerRaisedMs = now; MyCombatPower = cp; return; }
                 if (f.Type == ZcHeroStatsNotify.Type) { MyStats = ZcHeroStatsNotify.Parse(f.Data); return; }
+                if (f.Type == ZcPetResNotify.Type) { ZcPetResNotify pr = ZcPetResNotify.Parse(f.Data); LastPetOp = pr.Op; LastPetResult = pr.Result; LastPetOpMs = now; if (pr.Result != 0) AddLog(now, 1, (pr.Op == ZcPetResNotify.OpBuy ? "판다 구매 실패: " : "판다 장착 실패: ") + ZcPetResNotify.Text(pr.Result)); return; }
+                if (f.Type == ZcAdminRes.Type) { ZcAdminRes ar = ZcAdminRes.Parse(f.Data); LastAdminOp = ar.Op; LastAdminResult = ar.Result; LastAdminValue = ar.Value; LastAdminMs = now; ++AdminSeq; return; }
+                if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); return; }
+                if (f.Type == ZcPetAttackNotify.Type) { OnPetAttack(ZcPetAttackNotify.Parse(f.Data), now); return; }
+                if (f.Type == ZcPetFeedNotify.Type) { OnPetFeed(ZcPetFeedNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillOpResNotify.Type) { OnSkillOp(ZcSkillOpResNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcInventoryNotify.Type) { OnInventory(ZcInventoryNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcItemUseResNotify.Type) { OnItemUse(ZcItemUseResNotify.Parse(f.Data), now); return; }
@@ -281,6 +302,39 @@ namespace GameViewer.Core.World
             {
                 ++MalformedPacketCount;
             }
+        }
+
+        /// <summary>판다를 이 프레임의 영웅 상태로 갱신한다. 이 존에서 보이지 않거나, 장착한 판다가 없거나, 영웅이 없으면 판다를 치운다.</summary>
+        private void UpdatePet(long now)
+        {
+            if (!PetEnabled || Self == null || MyPets == null || MyPets.Equipped == 0) { if (Pet.Active) Pet.Reset(); return; }
+            float x, y; Self.PosAt(now, out x, out y);
+            float walked;
+            Pet.Update(now, x, y, Self.FaceX, Self.FaceY, Self.WalkingAt(now, out walked) ? Self.Speed : 0f, Self.Dead);
+            PetPhase ph = Pet.Look.Phase;
+            if (ph == PetPhase.Bump && _petPhasePrev != PetPhase.Bump) Shake(now, 220, 3.2f);       // 쿵: 부딪히는 순간 화면이 짧게 흔들린다(설정의 흔들림 줄이기를 따른다)
+            _petPhasePrev = ph;
+        }
+
+        /// <summary>내 판다의 공격 연출. 다른 플레이어의 판다는 그리지 않으므로(이 버전은 내 판다만) 무시한다. 대상이 이미 사라졌어도 무시한다.</summary>
+        private void OnPetAttack(ZcPetAttackNotify p, long now)
+        {
+            if (p.OwnerId != SelfId || !PetEnabled) return;
+            Entity t = Find(p.TargetId);
+            if (t == null) return;
+            float x, y; t.PosAt(now, out x, out y);
+            if (Pet.OnAttack(now, x, y)) PetAttackMs = now;
+        }
+
+        /// <summary>판다가 대나무를 먹어 경험치를 얻었다: 레벨이 오르면 알리고, 보유 현황의 경험치를 맞춘다(다음 ZcPetNotify 가 오면 서버 값으로 덮인다).</summary>
+        private void OnPetFeed(ZcPetFeedNotify p, long now)
+        {
+            if (MyPets != null)
+                for (int i = 0; i < MyPets.Count; ++i)
+                    if (MyPets.Tiers[i] == p.Tier) { MyPets.Levels[i] = (byte)Math.Min(255, (int)p.Level); MyPets.Exps[i] = p.Exp; MyPets.ExpToNexts[i] = p.ExpToNext; break; }
+            PetGainMs = now; if (p.LevelUp) PetLevelUpMs = now;
+            if (p.LevelUp) AddLog(now, 1, "판다 레벨 업! Lv " + p.Level);
+            else AddLog(now, 0, "판다 경험치 +" + p.Gained);
         }
 
         private void OnExp(ZcExpNotify p, long now)
@@ -386,7 +440,7 @@ namespace GameViewer.Core.World
                 case PickupRejectReason.Dead: return;
                 case PickupRejectReason.NotOwner: _pickupBlock[p.EntityId] = now + 3000; text = "처치한 사람이 먼저 주울 수 있는 아이템입니다"; break;
                 case PickupRejectReason.InventoryFull: _pickupBlock[p.EntityId] = now + 8000; text = "가방이 가득 차서 주울 수 없습니다"; break;
-                default: _pickupBlock[p.EntityId] = now + 5000; break;           // 이미 누가 주웠거나 사라짐: 조용히 넘어간다
+                default: _pickupBlock[p.EntityId] = long.MaxValue; break;        // 이미 누가 주웠거나, 줍지 못하는 아이템(판다 먹이): 그 아이템이 사라질 때까지 다시 요청하지 않는다. 조용히 넘어간다
             }
             if (text != null && now - _pickupLogMs > 2500) { _pickupLogMs = now; AddLog(now, 1, text); }
         }
@@ -501,6 +555,7 @@ namespace GameViewer.Core.World
                     ItemFlies.Add(new ItemFly { ItemId = gone.TemplateId, Count = (uint)System.Math.Max(0, gone.MaxHp), X = ix, Y = iy, StartMs = now });
             }
             Entities.Remove(p.EntityId);
+            _pickupBlock.Remove(p.EntityId);            // 사라진 아이템의 거부 기록을 비운다(쌓이지 않게)
             DropTelegraphs(p.EntityId);
             if (p.EntityId == SelfId) Self = null;
         }

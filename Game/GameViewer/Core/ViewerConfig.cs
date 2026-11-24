@@ -27,6 +27,7 @@ namespace GameViewer.Core
         public uint ZoneId = 1;
         public uint HeroId = 1;             // 0 = 서버 기본 영웅
         public string DataDir = "GameData"; // XlsxConverter 출력(Hero/Monster/Skill/Status/HeroSkill/Block/Spawn .json) 폴더
+        public bool AdminTool = false;      // 관리(치트) 창을 독에 보인다. 서버의 AdminCommands 도 켜져 있어야 동작한다(GameViewer.json 의 "AdminTool": true, 또는 --admin)
         public bool Auto = true;            // 입장하면 자동 전투(기본 켬. 끄려면 GameViewer.json 의 "Auto": false)
         public bool SkipHeroSelect = false; // true 면 시작 화면의 영웅 선택을 건너뛰고 HeroId 로 바로 접속한다
         public double PixelsPerUnit = 24;   // 화면 배율(월드 1 unit = N 픽셀)
@@ -65,6 +66,7 @@ namespace GameViewer.Core
   --account             계정 로그인 화면을 거쳐 접속(캐릭터 목록/만들기). 서버가 RequireAccountAuth 면 필요
   --user <name>         계정 이름(--account 포함). 로그인 화면에 미리 채운다
   --password <pw>       계정 비밀번호. --user 와 함께 주면 로그인 화면 없이 바로 로그인한다
+  --admin               관리(치트) 창을 독에 보인다(서버 AdminCommands 도 켜져 있어야 함)
   --skip-select         시작 화면의 영웅 선택을 건너뛰고 --hero 영웅으로 바로 시작
   --scale <n>           화면 배율 px/unit (기본 24)
   --renderer <gdi|skia> 그리기 구현 (기본 gdi, skia 는 UseSkia 빌드에서만)
@@ -76,7 +78,7 @@ namespace GameViewer.Core
         {
             error = null; exitNow = false;
             ViewerConfig c = new ViewerConfig();
-            CommandLine cl = new CommandLine(args, new string[] { "auto", "no-auto", "skip-select", "single", "help", "h" });
+            CommandLine cl = new CommandLine(args, new string[] { "auto", "no-auto", "skip-select", "admin", "single", "help", "h" });
 
             if (cl.Has("help") || cl.Has("h") || System.Linq.Enumerable.Contains(cl.Positional, "/?")) { Console.WriteLine(Usage); exitNow = true; return c; }
             foreach (string p in cl.Positional) { error = "unknown option: " + p; return null; }
@@ -105,6 +107,7 @@ namespace GameViewer.Core
                 if (cl.GetBool("skip-select")) c.SkipHeroSelect = true;
                 if (cl.GetBool("single")) c.MultiInstance = false;
                 if (cl.GetBool("account")) c.UseAccount = true;
+                if (cl.GetBool("admin")) c.AdminTool = true;
             }
             catch (FormatException e) { error = e.Message; return null; }
 
@@ -172,7 +175,7 @@ namespace GameViewer.Core
                 if (f.WindowWidth < 320 || f.WindowHeight < 240) return path + ": window too small";
 
                 Host = f.Host; Port = f.Port; CharId = f.CharId; MultiInstance = f.MultiInstance; UseAccount = f.UseAccount;
-                ZoneId = f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; SkipHeroSelect = f.SkipHeroSelect;
+                ZoneId = f.ZoneId; HeroId = f.HeroId; DataDir = f.DataDir ?? DataDir; Auto = f.Auto; AdminTool = f.AdminTool; SkipHeroSelect = f.SkipHeroSelect;
                 Renderer = string.Equals(f.Renderer, "skia", StringComparison.OrdinalIgnoreCase) ? "skia" : "gdi";
                 PixelsPerUnit = f.PixelsPerUnit; EntityScale = f.EntityScale; WindowWidth = f.WindowWidth; WindowHeight = f.WindowHeight;
                 ConnectTimeoutMs = f.ConnectTimeoutMs; MoveIntervalMs = f.MoveIntervalMs; Servers = servers;

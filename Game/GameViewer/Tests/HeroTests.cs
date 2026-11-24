@@ -106,7 +106,7 @@ namespace GameViewer.Tests
             m.Update(1000);
             UiDemoData data = new UiDemoData();
             data.Register(m, new GameViewer.Core.Logic.ViewSettings(), delegate { });
-            string[] tall = { InventoryWindow.WindowId, HeroWindow.WindowId, SkillBookWindow.WindowId };
+            string[] tall = { InventoryWindow.WindowId, HeroWindow.WindowId, SkillBookWindow.WindowId, PetWindow.WindowId };
             string[] wide = { MailWindow.WindowId, ShopWindow.WindowId };
             string[] dialog = { SettingsWindow.WindowId };
             string[][] tiers = { tall, wide, dialog };
@@ -213,13 +213,11 @@ namespace GameViewer.Tests
         public static void Keys()
         {
             KeyBindings k = new KeyBindings();
-            T.Eq(67, k.Get(BindAction.Hero), "default hero key is C");
-            T.Eq("영웅 정보", KeyBindings.ActionName(BindAction.Hero), "hero action name");
+            T.Eq(27, KeyBindings.ActionCount, "window-opening actions have no hotkeys");
             HashSet<int> seen = new HashSet<int>();
             bool unique = true;
             for (int i = 0; i < KeyBindings.ActionCount; ++i) if (!seen.Add(k.Get((BindAction)i))) unique = false;
             T.Check(unique, "default keys are unique");
-            T.Eq(KeyBindings.ActionCount - 1, (int)BindAction.Hero, "hero is the last action");
         }
     }
 }

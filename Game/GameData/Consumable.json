@@ -31,6 +31,20 @@
       "StatusId": 17,
       "CooldownMs": 1000,
       "CooldownGroup": 2
+    },
+    {
+      "Id": 1101,
+      "Name": "영웅 경험치 물약",
+      "CooldownMs": 1000,
+      "CooldownGroup": 3,
+      "HeroExp": 1000
+    },
+    {
+      "Id": 1102,
+      "Name": "판다 경험치 물약",
+      "CooldownMs": 1000,
+      "CooldownGroup": 3,
+      "PetExp": 100
     }
   ]
 }

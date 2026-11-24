@@ -13,13 +13,15 @@ public static class PlayerStateFingerprint
     public const int Skills = 2;      // player_skill
     public const int Items = 3;       // player_items
     public const int Pets = 4;        // player_pet (판다 펫: 단계별 레벨/경험치, 장착 여부)
-    public const int SectionCount = 5;
+    public const int ShopBuys = 5;    // player_shop_buy (상점 일일 구매 기록)
+    public const int SectionCount = 6;
 
     public const uint PlayerBit = 1u << Player;
     public const uint WalletBit = 1u << Wallet;
     public const uint SkillsBit = 1u << Skills;
     public const uint ItemsBit = 1u << Items;
     public const uint PetsBit = 1u << Pets;
+    public const uint ShopBuysBit = 1u << ShopBuys;
 
     /// <summary>구역별 지문. 저장 대상이 되는 모든 값(순서 포함)이 들어간다. CharId 는 키라서 넣지 않는다.</summary>
     public static ulong[] Compute(PlayerState s)
@@ -50,6 +52,11 @@ public static class PlayerStateFingerprint
         e.Add(s.EquippedPet); e.Add(s.Pets.Count);
         for (int n = 0; n < s.Pets.Count; ++n) { e.Add((uint)s.Pets[n].Tier); e.Add((uint)s.Pets[n].Level); e.Add(s.Pets[n].Exp); }
         h[Pets] = e.Value;
+
+        Hash64 b = Hash64.Create();
+        b.Add(s.ShopBuys.Count);
+        for (int n = 0; n < s.ShopBuys.Count; ++n) { b.Add(s.ShopBuys[n].ProductId); b.Add(s.ShopBuys[n].Day); b.Add(s.ShopBuys[n].Count); }
+        h[ShopBuys] = b.Value;
 
         return h;
     }

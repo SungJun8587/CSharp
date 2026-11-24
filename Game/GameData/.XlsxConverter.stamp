@@ -1,10 +1,10 @@
-XlsxConverter stamp v4 exe=639310234021883524/639310234021883524
+XlsxConverter stamp v4 exe=639311078793987821/639311078793987821
 xlsx=K:\GitHub\CSharp\Game\GameData
 out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Definitions.xlsx=639309262901952828/10084;Hero.xlsx=639309403841761527/19203;Monster.xlsx=639310218332853106/22241;Packet.xlsx=639309262902092935/22377;Pet.xlsx=639310227710206609/7991;World.xlsx=639309389502465676/15042;
+src=Definitions.xlsx=639310985989741468/10184;Hero.xlsx=639310970742731213/20294;Monster.xlsx=639310985989585269/22317;Packet.xlsx=639310985989822749/22483;Pet.xlsx=639310970742824335/8000;World.xlsx=639310985989438493/15092;
 K:\GitHub\CSharp\Game\GameData\Hero.json
 K:\GitHub\CSharp\Game\GameData\Skill.json
 K:\GitHub\CSharp\Game\GameData\Status.json
@@ -12,6 +12,7 @@ K:\GitHub\CSharp\Game\GameData\HeroSkill.json
 K:\GitHub\CSharp\Game\GameData\Level.json
 K:\GitHub\CSharp\Game\GameData\Currency.json
 K:\GitHub\CSharp\Game\GameData\Consumable.json
+K:\GitHub\CSharp\Game\GameData\Shop.json
 K:\GitHub\CSharp\Game\GameData\Monster.json
 K:\GitHub\CSharp\Game\GameData\Boss.json
 K:\GitHub\CSharp\Game\GameData\BossPhase.json
@@ -34,6 +35,7 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\HeroSkill.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Level.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Currency.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Consumable.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Shop.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Monster.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Boss.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\BossPhase.gen.cs

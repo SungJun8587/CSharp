@@ -83,6 +83,7 @@ namespace GameViewer.Core
         private bool LoginChar(ulong charId, uint heroId, long now)
         {
             _selectedChar = charId;
+            for (int i = 0; i < Chars.Count; ++i) if (Chars[i].CharId == charId && !string.IsNullOrEmpty(Chars[i].Name)) { World.SelfName = Chars[i].Name; break; }
             Config.CharId = charId; Config.HeroId = heroId;         // 영웅은 캐릭터에 묶여 있다(서버도 요청 영웅을 무시한다)
             World.SelfId = charId;
             State = SessionState.LoggingIn; StatusText = "로그인 중...";
@@ -108,8 +109,11 @@ namespace GameViewer.Core
         public void AdoptLogin(ViewerSession prev)
         {
             if (prev == null || prev == this) return;
-            _token = prev._token; AccountId = prev.AccountId; _selectedChar = prev._selectedChar; _autoLoginTried = prev._autoLoginTried;
+            _token = prev._token; AccountId = prev.AccountId; _selectedChar = prev._selectedChar; World.SelfName = prev.World.SelfName; _autoLoginTried = prev._autoLoginTried;
         }
+
+        /// <summary>--user/--password 자동 로그인을 이 세션에서는 하지 않는다(로그아웃 뒤에 곧바로 다시 로그인되지 않게).</summary>
+        public void SuppressAutoLogin() { _autoLoginTried = true; }
 
         public ulong TakeNewChar() { ulong id = NewCharId; NewCharId = 0; return id; }
 

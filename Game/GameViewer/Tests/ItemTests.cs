@@ -194,6 +194,15 @@ namespace GameViewer.Tests
             pk.Update(cfg, now + 9100); T.Eq(3, picked.Count, "it is requested again once the block ends");
             s.World.Entities.Remove(900001);
 
+            // 줍지 못하는 아이템(판다 먹이 등)은 사라질 때까지 다시 요청하지 않고, 사라지면 기록을 비운다
+            drop(900007, 1.0f, 0f);
+            Apply(s.World, new ZcPickupRejectNotify { EntityId = 900007, Reason = PickupRejectReason.NotFound }.ToBytes(), now + 6000);
+            T.Check(s.World.PickupBlocked(900007, now + 6000 + 3600000), "a refused food item stays blocked while it lies there");
+            int pre = picked.Count; pk.Update(cfg, now + 30000);
+            T.Check(picked.Count == pre || picked[picked.Count - 1] != 900007, "it is not requested again");
+            Apply(s.World, new ZcDespawnNotify { EntityId = 900007 }.ToBytes(), now + 31000);
+            T.Check(!s.World.PickupBlocked(900007, now + 31000), "the block is dropped when the item disappears");
+
             // 눌러서 줍기: 멀면 걸어가고, 닿으면 줍기를 요청한다
             cfg.AutoPickup = false;
             int before = moves;

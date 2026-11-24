@@ -25,7 +25,7 @@ public sealed class GatewayClientSession : PacketSession
     private int _enterConfirmed;
     private long _zoneSeq;
     private GatewayZoneSession? _zoneSession;       // 입장한 존 서버 연결 세션 (입장 처리 후 중계 경로에서 읽는다)
-    internal readonly object ZoneLock = new object();   // 입장(점유/슬롯/경로 기록/요청 송신)과 퇴장(해제/슬롯 반환/퇴장 통지)을 서로 직렬화한다. 락 안에서 다른 락을 잡지 않는다
+    internal readonly object ZoneLock = new object();   // 입장(점유/슬롯/경로 기록/요청 송신)과 퇴장(해제/슬롯 반환/퇴장 통지)을 서로 직렬화한다. 안에서 잡는 다른 락은 Gateway 의 _travelLock 하나뿐이고 그 반대 순서는 없다
     private SlidingWindowCounter? _pktLimiter;         // 수신 속도 제한 (수신 처리 전용, 처음 필요할 때 만든다)
 
     public GatewayClientSession(GatewayServerMain server) : base(RecvUnitBytes)
@@ -65,6 +65,13 @@ public sealed class GatewayClientSession : PacketSession
     public uint CharHeroId => (uint)Volatile.Read(ref _charHeroId);
 
     internal void SetCharHero(uint heroId) => Volatile.Write(ref _charHeroId, (int)heroId);
+
+    private volatile string _charName = "";
+
+    /// <summary>계정 인증으로 로그인한 캐릭터의 이름(닉네임). 옛 방식 로그인이면 빈 문자열. 입장할 때 존 서버에 알린다.</summary>
+    public string CharName => _charName;
+
+    internal void SetCharName(string? name) => _charName = name ?? "";
 
     private string? _remoteKey;
 

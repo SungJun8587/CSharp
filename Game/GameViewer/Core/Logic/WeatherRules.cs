@@ -3,13 +3,15 @@ using Core.Gfx;
 
 namespace GameViewer.Core.Logic
 {
-    public enum WeatherKind { Clear, Fog, Rain, Storm }
+    public enum WeatherKind { Clear, Fog, Rain, Storm, Snow, Dust }
 
     /// <summary>한 순간의 날씨/시간대 강도. 모두 0..1.</summary>
     public struct WeatherState
     {
         public float Rain, Fog, Storm, Night, Dusk;
-        public bool Any { get { return Rain > 0.01f || Fog > 0.01f || Night > 0.01f || Dusk > 0.01f; } }
+        public float Snow;      // 눈(설원). 1 에 가까우면 눈보라
+        public float Dust;      // 모래바람(사막). 1 에 가까우면 모래 폭풍
+        public bool Any { get { return Rain > 0.01f || Fog > 0.01f || Snow > 0.01f || Dust > 0.01f || Night > 0.01f || Dusk > 0.01f; } }
     }
 
     /// <summary>
@@ -30,8 +32,8 @@ namespace GameViewer.Core.Logic
             {
                 case MapKind.Forest: case MapKind.Swamp: case MapKind.Coast: return true;
                 case MapKind.Ruins: return true;
-                case MapKind.Snow: return w == WeatherKind.Fog;
-                case MapKind.Desert: return w == WeatherKind.Fog;           // 모래 먼지로 그린다
+                case MapKind.Snow: return w == WeatherKind.Fog || w == WeatherKind.Snow;
+                case MapKind.Desert: return w == WeatherKind.Fog || w == WeatherKind.Dust;     // 안개는 옅은 모래 아지랑이로 그린다
                 case MapKind.Sky: return w == WeatherKind.Fog || w == WeatherKind.Rain;
                 default: return false;                                       // 화산/수정 동굴/어둠 지역은 날씨 없음
             }
@@ -65,14 +67,22 @@ namespace GameViewer.Core.Logic
         {
             float r = H(zone, slot, 1);
             WeatherKind w = r < 0.50f ? WeatherKind.Clear : (r < 0.72f ? WeatherKind.Fog : (r < 0.92f ? WeatherKind.Rain : WeatherKind.Storm));
+            // 설원은 비 대신 눈(폭풍은 눈보라), 사막은 비 대신 모래바람(폭풍은 모래 폭풍)이 온다.
+            if (k == MapKind.Snow && (w == WeatherKind.Rain || w == WeatherKind.Storm)) w = WeatherKind.Snow;
+            if (k == MapKind.Desert && (w == WeatherKind.Rain || w == WeatherKind.Storm)) w = WeatherKind.Dust;
             return Allows(k, w) ? w : WeatherKind.Clear;
         }
 
         private static float Smooth(float t) { return Mx.Smooth(0f, 1f, t); }
 
-        private static void Add(ref WeatherState s, WeatherKind w, float amt)
+        /// <summary>눈/모래바람의 세기(0.55~1). 구간마다 다르다(약한 눈과 눈보라가 번갈아 온다).</summary>
+        private static float Heavy(uint zone, long slot) { return 0.55f + 0.45f * H(zone, slot, 2); }
+
+        private static void Add(ref WeatherState s, WeatherKind w, float amt, float heavy)
         {
-            if (w == WeatherKind.Fog) s.Fog += amt;
+            if (w == WeatherKind.Snow) s.Snow += amt * heavy;
+            else if (w == WeatherKind.Dust) s.Dust += amt * heavy;
+            else if (w == WeatherKind.Fog) s.Fog += amt;
             else if (w == WeatherKind.Rain) s.Rain += amt;
             else if (w == WeatherKind.Storm) { s.Rain += amt; s.Storm += amt; }
         }
@@ -83,9 +93,9 @@ namespace GameViewer.Core.Logic
             long t = nowMs + StartOffsetMs;
             long slot = t / SlotMs; long into = t % SlotMs;
             float cur = Smooth(into / (float)BlendMs);
-            Add(ref s, Pick(k, zone, slot), cur);
-            if (cur < 1f) Add(ref s, Pick(k, zone, slot - 1), 1f - cur);
-            s.Rain = Math.Min(1f, s.Rain); s.Fog = Math.Min(1f, s.Fog); s.Storm = Math.Min(1f, s.Storm);
+            Add(ref s, Pick(k, zone, slot), cur, Heavy(zone, slot));
+            if (cur < 1f) Add(ref s, Pick(k, zone, slot - 1), 1f - cur, Heavy(zone, slot - 1));
+            s.Rain = Math.Min(1f, s.Rain); s.Fog = Math.Min(1f, s.Fog); s.Storm = Math.Min(1f, s.Storm); s.Snow = Math.Min(1f, s.Snow); s.Dust = Math.Min(1f, s.Dust);
             s.Fog = Math.Min(1f, s.Fog * 0.85f);
 
             float amt = NightAmount(k);
@@ -111,7 +121,7 @@ namespace GameViewer.Core.Logic
         public static string Label(WeatherState s)
         {
             string tod = s.Night > 0.5f ? "밤" : (s.Dusk > 0.35f ? "해질녘" : null);
-            string wx = s.Storm > 0.5f ? "폭풍" : (s.Rain > 0.5f ? "비" : (s.Fog > 0.5f ? "안개" : null));
+            string wx = s.Storm > 0.5f ? "폭풍" : (s.Rain > 0.5f ? "비" : (s.Snow > 0.85f ? "눈보라" : (s.Snow > 0.5f ? "눈" : (s.Dust > 0.85f ? "모래 폭풍" : (s.Dust > 0.5f ? "모래바람" : (s.Fog > 0.5f ? "안개" : null))))));
             if (tod == null) return wx;
             return wx == null ? tod : tod + " · " + wx;
         }

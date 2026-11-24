@@ -172,7 +172,7 @@ namespace GameViewer.Tests
                 int paren = 0; foreach (char c in s) { if (c == '(') ++paren; else if (c == ')') --paren; }
                 T.Eq(0, paren, f.Name + ": parentheses balance");
             }
-            T.Eq(17, n, "all seventeen shader stages are present");
+            T.Eq(20, n, "all twenty shader stages are present");
         }
 
         public static void Assets()

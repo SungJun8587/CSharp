@@ -57,6 +57,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     }
     private GatewayOptions _options = new GatewayOptions();
     private byte[]? _zoneAuthKey;       // 존 서버 연결 인증 키(null이면 인증 안 함). Start()에서 정한다
+    private ZoneRuleFile? _zoneRules;               // 존별 입장 최소 레벨(ZoneRule.json). 파일이 없거나 읽지 못하면 null(Gateway는 거르지 않고 존 서버가 거른다)
     private AccountService? _accounts;               // 계정 인증을 켰을 때만 있다(RequireAccountAuth)
     private ServerService? _clientService;
     private ServerService? _zoneService;
@@ -98,6 +99,9 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             return false;
         }
         _zoneAuthKey = ZoneAuth.KeyFrom(options.ZoneAuthSecret);
+        _zoneRules = null;
+        if (!string.IsNullOrEmpty(options.GameDataDir) && !ZoneRuleFile.TryLoad(options.GameDataDir, out _zoneRules))
+            LogManager.Warning("[GatewayServerMain] reading ZoneRule.json failed: zone entry levels are enforced by the zone servers only.");
         if (_zoneAuthKey == null && !(IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zb) && IPAddress.IsLoopback(zb)))
             LogManager.Warning("[GatewayServerMain] ZoneAuthSecret is empty while the zone port is bound to {0}: any host that can reach it may register as a zone server.", options.ZoneBindIp);
 
@@ -370,7 +374,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     }
 
     /// <summary>로그인을 마친다. authenticated 가 false 면 인증 실패다. 캐릭터 중복 로그인은 여기서 막는다.</summary>
-    private void FinishLogin(GatewayClientSession client, ulong charId, bool authenticated, uint heroId)
+    private void FinishLogin(GatewayClientSession client, ulong charId, bool authenticated, uint heroId, string? charName = null)
     {
         GatewayResult result = GatewayResult.Ok;
         if (client.IsLoginClaimed)
@@ -395,6 +399,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (result == GatewayResult.Ok)
         {
             client.SetCharHero(heroId);
+            client.SetCharName(charName);
             client.MarkLoggedIn(charId);
             // 연결 종료(OnClientDisconnected)는 레지스트리에서 자신을 먼저 빼고 IsLoggedIn을 본다. 그래서 여기서 이미 빠져 있으면
             // 끊긴 쪽이 이 캐릭터를 못 풀었을 수 있으니 직접 푼다(빠져 있지 않았다면 끊긴 쪽이 IsLoggedIn을 보고 푼다).
@@ -502,6 +507,20 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (!_clients.TryGetValue(client.ClientSessionId, out GatewayClientSession? alive) || !ReferenceEquals(alive, client))
             return GatewayResult.NotLoggedIn;
 
+        // 입장 레벨 제한: 보관 상태를 꺼내기(복원 패킷 송신) 전에 거른다. 거부해도 상태는 그대로 남는다.
+        // 보관 상태가 없는 캐릭터(새 캐릭터)는 1레벨로 본다. 존 서버도 자기 규칙으로 한 번 더 거른다.
+        ZoneRuleFile? rules = _zoneRules;
+        if (rules != null)
+        {
+            uint minLevel = rules.MinLevelOf(ZoneIds.ToWire(zoneId));
+            if (minLevel != 0)
+            {
+                uint level = _states.TryGetValue(client.CharId, out StoredState? held) && held.State.Level != 0 ? held.State.Level : 1u;
+                if (level < minLevel)
+                    return GatewayResult.LevelTooLow;
+            }
+        }
+
         if (!client.TryAssignZone(zoneId))
             return GatewayResult.AlreadyInZone;
 
@@ -525,6 +544,9 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         // 보관해 둔 상태는 입장 요청보다 먼저 보낸다(같은 연결이라 존에도 이 순서로 도착한다).
         if (_states.TryRemove(client.CharId, out StoredState? stored) && stored.ExpireMs > TimeUtil.MonotonicNowMillis())
             zoneSession.SendPacket(new ZoneStateRestore { State = stored.State });
+
+        if (client.CharName.Length != 0)
+            zoneSession.SendPacket(new ZoneCharName { CharId = client.CharId, Name = client.CharName });       // 이름도 입장 요청보다 먼저(같은 연결이라 이 순서로 도착한다)
 
         ZoneEnterReq enter = new ZoneEnterReq { ClientSessionId = client.ClientSessionId, CharId = client.CharId, HeroId = heroId };
         if (!zoneSession.SendPacket(enter))
@@ -680,6 +702,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         ZoneEnterResult.InvalidCharId => GatewayResult.InvalidCharId,
         ZoneEnterResult.InvalidHero => GatewayResult.InvalidHero,
         ZoneEnterResult.ZoneFull => GatewayResult.ZoneFull,
+        ZoneEnterResult.LevelTooLow => GatewayResult.LevelTooLow,
         _ => GatewayResult.ZoneError,
     };
 
@@ -830,7 +853,6 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     private uint DetachFromZone(GatewayClientSession client)
     {
         uint zoneId;
-        bool left = false;
         lock (client.ZoneLock)      // 입장 처리와 직렬화: 입장 요청이 이미 나갔다면 그 뒤에, 아직이면 입장 시작 전에 끝난다
         {
             ulong seq = client.ZoneSeq;                 // ClearZone()이 지우기 전에 읽는다
@@ -849,15 +871,19 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
             ZoneRouter.ReleaseSlot(node);
 
-            ZoneLeaveReq leave = new ZoneLeaveReq { ClientSessionId = client.ClientSessionId, CharId = client.CharId };
-            left = node.Session.SendPacket(leave);
-        }
-
-        if (left && client.IsLoggedIn)
-        {
             // 존이 떠나는 플레이어의 상태를 ZoneStateSave로 보내 준다. 도착하기 전의 다음 입장은 보류한다.
-            lock (_travelLock)
-                _savePending[client.CharId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
+            // 대기는 퇴장 요청을 보내기 전에 건다: 존의 응답(상태)이 이 스레드의 다음 문장보다 먼저 도착해도 대기가 남지 않는다.
+            // 락 순서는 ZoneLock -> _travelLock 한 방향뿐이다(_travelLock 안에서 ZoneLock 을 잡는 경로는 없다).
+            bool track = client.IsLoggedIn;
+            ulong charId = client.CharId;
+            if (track)
+                lock (_travelLock)
+                    _savePending[charId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
+
+            ZoneLeaveReq leave = new ZoneLeaveReq { ClientSessionId = client.ClientSessionId, CharId = charId };
+            if (!node.Session.SendPacket(leave) && track)
+                lock (_travelLock)
+                    _savePending.Remove(charId);        // 퇴장 요청이 가지 못했으니 기다릴 상태도 없다
         }
         return zoneId;
     }

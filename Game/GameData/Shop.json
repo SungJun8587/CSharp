@@ -1,0 +1,18 @@
+{
+  "Shop": [
+    {
+      "Id": 1,
+      "ItemId": 1101,
+      "CurrencyId": 3,
+      "Price": 20,
+      "DailyLimit": 5
+    },
+    {
+      "Id": 2,
+      "ItemId": 1102,
+      "CurrencyId": 3,
+      "Price": 10,
+      "DailyLimit": 5
+    }
+  ]
+}

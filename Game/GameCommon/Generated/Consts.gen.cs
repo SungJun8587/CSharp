@@ -20,5 +20,6 @@ namespace Game.Generated
 		public const uint MaxItemStack = 9999;	// 아이템 한 종류의 최대 보유 수량
 		public const double MaxKnockbackDistance = 20.0;	// 스킬 한 번의 밀치기/끌어당기기 거리 상한(units)
 		public const uint ChatZoneCooldownMs = 5000;	// 존 전체 채팅(Zone 채널) 재사용 대기(ms). 플레이어마다 따로 센다
+		public const uint DefenseConstant = 200;	// 방어 계수 K. 피해 = 공격 × K / (K + 방어). 방어가 K와 같으면 피해 절반
 	}
 }

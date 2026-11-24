@@ -442,11 +442,67 @@ public static class Program
         }
     }
 
+    /// <summary>1번 영웅의 기본 체력(Hero.json). 레벨 1 능력치다.</summary>
+    static int HeroBaseHp(string data)
+    {
+        foreach (var r in System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(data, "Hero.json"))).RootElement.GetProperty("Hero").EnumerateArray())
+            if (r.GetProperty("Id").GetUInt32() == 1) return r.GetProperty("MaxHp").GetInt32();
+        throw new Exception("hero 1 not found");
+    }
+
     static PlayerState PS(ulong id, int hp) { PlayerState p = new PlayerState { CharId = id, HeroId = 1, HasVitals = true, Hp = hp, Mp = 1 }; p.Items.Add(new KeyValuePair<uint, uint>(1001, 3)); return p; }
 
     static bool WaitFor(Func<bool> f, int ms = 5000) { long end = Environment.TickCount64 + ms; while (Environment.TickCount64 < end) { if (f()) return true; Thread.Sleep(10); } return f(); }
 
     // 경험치/레벨: 표 검사, 저장된 레벨 복원, 처치 경험치, 레벨 업(능력치 재계산 + 완전 회복), 퇴장 시 저장.
+    // 존 입장 최소 레벨(ZoneRule.MinLevel): Gateway가 보관/저장된 레벨로 먼저 거르고(복원 패킷도 보내지 않는다), 존 서버도 한 번 더 거른다.
+    static void TestEntryLevel()
+    {
+        string data = FindData();
+        Game.Persistence.InMemoryPlayerStore store = new Game.Persistence.InMemoryPlayerStore();
+        const ulong Low = 880601, High = 880602;
+        PlayerState lo = PS(Low, 100); lo.Level = 4; lo.Items.Clear();
+        PlayerState hi = PS(High, 100); hi.Level = 5; hi.Items.Clear();
+        store.SaveAsync(lo, CancellationToken.None).GetAwaiter().GetResult();
+        store.SaveAsync(hi, CancellationToken.None).GetAwaiter().GetResult();
+
+        // 1) Gateway가 GameDataDir로 규칙을 읽는 경우
+        using (GatewayServerMain gw = new GatewayServerMain())
+        using (ZoneServerMain z2 = new ZoneServerMain())
+        {
+            Check(gw.Start(new GatewayOptions { ClientBindIp = "127.0.0.1", ClientPort = 0, ZoneBindIp = "127.0.0.1", ZonePort = 0, PlayerStore = store, SaveFlushIntervalMs = 50, GameDataDir = data }), "entry level: gateway starts");
+            Check(z2.Start(new ZoneServerOptions { ZoneId = 2, Capacity = 50, TickIntervalMs = 50, GatewayIp = "127.0.0.1", GatewayPort = (ushort)gw.ZoneEndPoint!.Port, GameDataDir = data, MetricsIntervalMs = 0 }), "entry level: zone 2 starts");
+            for (int i = 0; i < 200 && !z2.IsRegistered; ++i) Thread.Sleep(25);
+            using ClientService svc = new ClientService(gw.ClientEndPoint!, () => new Client(), new NetServiceOptions { MaxSessionCount = 4 });
+            Client a = Connect(svc);
+            Check(Login(a, Low), "entry level: login (low)");
+            GwEnterZoneRes? r = Enter(a, 2, 1);
+            Check(r != null && r.Value.Success == 0 && r.Value.Reason == (byte)GatewayResult.LevelTooLow, "level 4 is refused by the gateway for zone 2 (min 5)");
+            Check(OnZone(z2, zz => zz.PlayerCount) == 0, "the refused player never reached the zone");
+            r = Enter(a, 2, 1);
+            Check(r != null && r.Value.Reason == (byte)GatewayResult.LevelTooLow, "asking again is refused again (no stuck zone claim)");
+            Client b = Connect(svc);
+            Check(Login(b, High), "entry level: login (high)");
+            r = Enter(b, 2, 1);
+            Check(r != null && r.Value.Success == 1, "level 5 enters zone 2");
+        }
+
+        // 2) Gateway가 규칙을 모르는 경우(GameDataDir 없음): 존 서버가 거르고, 받아 둔 상태는 Gateway로 돌아온다
+        using (GatewayServerMain gw = new GatewayServerMain())
+        using (ZoneServerMain z3 = new ZoneServerMain())
+        {
+            Check(gw.Start(new GatewayOptions { ClientBindIp = "127.0.0.1", ClientPort = 0, ZoneBindIp = "127.0.0.1", ZonePort = 0, PlayerStore = store, SaveFlushIntervalMs = 50, GameDataDir = "" }), "entry level: gateway without rules starts");
+            Check(z3.Start(new ZoneServerOptions { ZoneId = 3, Capacity = 50, TickIntervalMs = 50, GatewayIp = "127.0.0.1", GatewayPort = (ushort)gw.ZoneEndPoint!.Port, GameDataDir = data, MetricsIntervalMs = 0 }), "entry level: zone 3 starts");
+            for (int i = 0; i < 200 && !z3.IsRegistered; ++i) Thread.Sleep(25);
+            using ClientService svc = new ClientService(gw.ClientEndPoint!, () => new Client(), new NetServiceOptions { MaxSessionCount = 4 });
+            Client a = Connect(svc);
+            Check(Login(a, High), "entry level: login (level 5)");
+            GwEnterZoneRes? r = Enter(a, 3, 1);
+            Check(r != null && r.Value.Success == 0 && r.Value.Reason == (byte)GatewayResult.LevelTooLow, "level 5 is refused by zone 3 (min 10) even without gateway rules");
+            Check(OnZone(z3, zz => zz.PlayerCount) == 0, "nobody is in zone 3");
+        }
+    }
+
     static void TestLevel()
     {
         string data = FindData();
@@ -532,7 +588,7 @@ public static class Program
             Check(Login(c, Id), "level: login");
             GwEnterZoneRes? r = Enter(c, 1, 1);
             Check(r != null && r.Value.Success == 1, "level: enter");
-            int baseHp = 4500;
+            int baseHp = HeroBaseHp(data);
             Check(OnZone(z1, zz => (int)((ZonePlayer)zz.FindEntityBase(Id)!).Level) == 3, "the saved level is restored");
             Check(OnZone(z1, zz => zz.FindEntityBase(Id)!.CombatStats.MaxHp) == baseHp * (int)doc[2].GetProperty("StatPercent").GetUInt32() / 100, "max hp follows the level");
 
@@ -590,7 +646,7 @@ public static class Program
         PlayerState seed = PS(Id, 50);
         seed.Items.Clear();
         seed.Items.Add(new KeyValuePair<uint, uint>(1001, 3)); seed.Items.Add(new KeyValuePair<uint, uint>(1002, 1)); seed.Items.Add(new KeyValuePair<uint, uint>(1003, 1)); seed.Items.Add(new KeyValuePair<uint, uint>(1004, 2));
-        seed.Hp = 4500; seed.Mp = 50;       // 체력은 가득, MP는 많이 쓴 상태로 입장한다
+        seed.Hp = HeroBaseHp(data); seed.Mp = 50;       // 체력은 가득, MP는 많이 쓴 상태로 입장한다
         store.SaveAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
 
         using (GatewayServerMain gw = new GatewayServerMain())
@@ -632,12 +688,12 @@ public static class Program
             Check(mpRes.Result == (byte)ItemUseResult.Ok && mpRes.CooldownGroup == 2 && Mp() >= Math.Min(300, mp0 + 200) && Count(1002) == 0, "a mana potion restores mp");
 
             int max = OnZone(z1, zz => zz.FindEntityBase(Id)!.CombatStats.MaxHp);
-            OnZone(z1, zz => { zz.DealDamage(zz.FindEntityBase(Id)!, null, 2500); return 0; });
+            OnZone(z1, zz => { zz.DealDamage(zz.FindEntityBase(Id)!, null, max * 6 / 10); return 0; });
             int before = Hp();
-            Check(before < max - 1000, "the player is hurt");
+            Check(before < max - max / 3, "the player is hurt");
             ZcItemUseResNotify ok = Use(1001);
             Check(ok.Result == (byte)ItemUseResult.Ok && ok.Remaining == 2 && ok.CooldownMs == 1000 && ok.CooldownGroup == 1, "a hp potion is used: count drops and the cooldown is reported");
-            Check(Hp() >= before + 300 && Count(1001) == 2, "hp is restored by the potion's amount");
+            Check(Hp() >= before + 100 && Count(1001) == 2, "hp is restored by the potion's amount");
 
             ZcItemUseResNotify cd = Use(1001);
             Check(cd.Result == (byte)ItemUseResult.Cooldown && cd.CooldownMs > 0 && cd.CooldownMs <= 1000 && Count(1001) == 2, "using it again during the cooldown is refused and not spent");
@@ -1162,6 +1218,7 @@ public static class Program
         TestDbReview2();
         TestSqlScriptAndMetrics();
         TestLevel();
+        TestEntryLevel();
         if (args.Length > 0 && args[0] == "chaos") return Chaos(args.Length > 1 ? int.Parse(args[1]) : 60, args.Length > 2 ? int.Parse(args[2]) : 20);
         if (args.Length > 0 && args[0] == "load") return Load(args.Length > 1 ? int.Parse(args[1]) : 100, args.Length > 2 ? int.Parse(args[2]) : 10);
         string realData = FindData();

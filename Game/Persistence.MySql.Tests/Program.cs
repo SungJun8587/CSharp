@@ -71,6 +71,7 @@ public static class Program
         s.Items.Add(new KeyValuePair<uint, uint>(1002, 1));
         s.Pets.Add(new PetRecord(1, 3, 40));
         s.Pets.Add(new PetRecord(2, 1, 0));
+        s.ShopBuys.Add(new ShopBuyRecord(1, 20000, 3));
         s.EquippedPet = 2;
         return s;
     }
@@ -107,11 +108,12 @@ public static class Program
         Check(back != null && back.HeroId == 3 && back.HasVitals && back.Hp == 500 && back.Mp == 7 && back.ArrivalZone == 2 && back.ArrivalX == 12.5f && back.ArrivalY == 33.25f && back.Level == 9 && back.Exp == 120, "player row round trip");
         Check(back != null && back.Wallet.SequenceEqual(a.Wallet) && back.Skills.SequenceEqual(a.Skills) && back.Items.SequenceEqual(a.Items), "wallet / skills / items round trip");
         Check(back != null && back.Pets.SequenceEqual(a.Pets) && back.EquippedPet == 2, "pets round trip (levels, exp, equipped tier)");
-        Check(store.TablesWritten == 5 && store.SkippedSaves == 0, "first save writes every table");
+        Check(back != null && back.ShopBuys.SequenceEqual(a.ShopBuys), "shop buys round trip");
+        Check(store.TablesWritten == 6 && store.SkippedSaves == 0, "first save writes every table");
 
         // 그대로 다시 저장 -> DB 에 가지 않는다
         await store.SaveAsync(Make(1, 500), CancellationToken.None);
-        Check(store.SkippedSaves == 1 && store.TablesWritten == 5, "unchanged save is skipped");
+        Check(store.SkippedSaves == 1 && store.TablesWritten == 6, "unchanged save is skipped");
 
         // hp 만 바뀜 -> players 한 표만 쓴다. 자식 표는 건드리지 않는다는 것을 DB 를 직접 고쳐 둔 값이 남는 것으로 확인한다.
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
@@ -119,7 +121,7 @@ public static class Program
         await store.SaveAsync(Make(1, 400), CancellationToken.None);
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
         {
-            Check(store.TablesWritten == 6, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
+            Check(store.TablesWritten == 7, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
             Check(await Scalar(c, "SELECT hp FROM players WHERE char_id = 1") == 400, "hp was saved");
             Check(await Scalar(c, "SELECT amount FROM player_currency WHERE char_id = 1 AND currency_id = 1") == 1, "unchanged child table was not rewritten");
         }

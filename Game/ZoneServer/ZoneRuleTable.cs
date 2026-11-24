@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using Core.Util;
+using Game.ZoneCommon;
 
 namespace Game.ZoneServer;
 
@@ -22,54 +23,38 @@ public sealed class ZoneRuleEntry
 
     /// <summary>0 이 아니면 Boss 표의 보스를 모두 이 마릿수씩 세운다.</summary>
     public uint AllBossCount;
+
+    /// <summary>입장할 수 있는 최소 영웅 레벨. 0이면 제한이 없다.</summary>
+    public uint MinLevel;
 }
 
 public static class ZoneRuleTable
 {
-    // 파일 형식. 다른 게임 데이터와 같은 엄격한 읽기(JsonTableLoader)를 쓴다.
-    private sealed class RuleFile
-    {
-        public List<RuleRow> ZoneRule { get; set; } = new List<RuleRow>();
-    }
-
-    private sealed class RuleRow
-    {
-        public uint ZoneId { get; set; }
-        public bool AllowPvp { get; set; }
-        public bool AllowDuel { get; set; }
-        public uint Terrain { get; set; }
-        public uint AllMonsterCount { get; set; }
-        public uint AllBossCount { get; set; }
-    }
-
     /// <summary>
-    /// 이 존의 규칙을 읽는다. 행은 {"ZoneId","AllowPvp","AllowDuel","Terrain","AllMonsterCount","AllBossCount"}이며 ZoneId가 zoneId인 것만 쓴다.
+    /// 이 존의 규칙을 읽는다(ZoneRuleFile). ZoneId가 zoneId인 행만 쓴다.
     /// 파일이 없거나 이 존의 행이 없으면 성공이고 rule은 null(기본값 사용)이다. 형식이 틀리거나 같은 존의 행이 둘 이상이면 false.
     /// </summary>
     public static bool TryLoad(string dir, uint zoneId, out ZoneRuleEntry? rule)
     {
         rule = null;
-        string path = Path.Combine(dir, "ZoneRule.json");
-        GameDataLoader.ReadResult read = GameDataLoader.ReadOptional(dir, "ZoneRule.json", out RuleFile? file, (_, _) => { });
-        if (read == GameDataLoader.ReadResult.Missing)
-            return true;
-        if (read == GameDataLoader.ReadResult.Failed)
+        if (!ZoneRuleFile.TryLoad(dir, out ZoneRuleFile? file))
             return false;
-
-        foreach (RuleRow r in file!.ZoneRule)
+        if (file == null)
         {
-            if (r.ZoneId != zoneId)
-                continue;
-            if (rule != null)
-                return Fail(path, "ZoneId " + zoneId + " 행이 둘 이상이다");
-            rule = new ZoneRuleEntry { AllowPvp = r.AllowPvp, AllowDuel = r.AllowDuel, Terrain = r.Terrain, AllMonsterCount = r.AllMonsterCount, AllBossCount = r.AllBossCount };
+            LogManager.Info("[GameData] {0} not found. treated as empty. dir={1}", ZoneRuleFile.FileName, dir);
+            return true;
         }
+        foreach (ZoneRuleRow r in file.ZoneRule)
+            if (r.ZoneId == zoneId)
+            {
+                if (rule != null)
+                {
+                    LogManager.Error("[ZoneRuleTable] {0}: ZoneId {1} 행이 둘 이상이다", ZoneRuleFile.FileName, zoneId);
+                    rule = null;
+                    return false;
+                }
+                rule = new ZoneRuleEntry { AllowPvp = r.AllowPvp, AllowDuel = r.AllowDuel, Terrain = r.Terrain, AllMonsterCount = r.AllMonsterCount, AllBossCount = r.AllBossCount, MinLevel = r.MinLevel };
+            }
         return true;
-    }
-
-    private static bool Fail(string path, string why)
-    {
-        LogManager.Error("[ZoneRuleTable] {0}: {1}", path, why);
-        return false;
     }
 }

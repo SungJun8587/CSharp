@@ -6,6 +6,13 @@ using Core.Ui;
 
 namespace GameViewer.Core.Ui
 {
+    /// <summary>서버에 연결되지 않은 데모에서 쓰는 관리 창구(아무것도 보내지 못한다).</summary>
+    public sealed class NoAdminSource : IUiAdminSource
+    {
+        public bool Send(Protocol.AdminOp op, bool set, uint arg, long value) { return false; }
+        public string Result(out bool ok) { ok = true; return ""; }
+    }
+
     public sealed class UiDemoData
     {
         public readonly ItemCatalog Catalog = ItemCatalog.Demo();
@@ -15,9 +22,13 @@ namespace GameViewer.Core.Ui
         public readonly List<UiShopEntry> Goods = new List<UiShopEntry>();
         public IInventoryBackend InventoryBackend;
         public IUiSkillBookSource SkillBookSource = new FixedSkillBookSource(new UiSkillBookInfo());
+        public IUiPetSource PetSource = new FixedPetSource(new UiPetInfo());
+        public IUiAdminSource AdminSource = new NoAdminSource();
         public IUiHeroSource HeroSource = new FixedHeroInfo(new UiHeroInfo { Name = "영웅" });
         public readonly IShopBackend ShopBackend;
         public readonly IMailBackend MailBackend;
+
+        private System.Func<ViewerSession> _sessionFn;           // 서버 연동 뒤에 세션을 얻는 길(관리 창이 데이터 표를 읽는다)
 
         public UiDemoData()
         {
@@ -47,9 +58,12 @@ namespace GameViewer.Core.Ui
         /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결되고, 영웅 정보 창은 세션이 아는 값을 읽는다. (상점/우편은 아직 데모다)</summary>
         public void UseServerData(System.Func<ViewerSession> session, System.Func<long> nowMs)
         {
+            _sessionFn = session;
             InventoryBackend = new ServerInventoryBackend(Bag, session);
             HeroSource = new ServerHeroInfo(session);
             SkillBookSource = new ServerSkillBookSource(session, nowMs);
+            PetSource = new ServerPetSource(session, nowMs);
+            AdminSource = new ServerAdminSource(session);
             Bag.Clear();
             Wallet.Clear();
         }
@@ -59,9 +73,11 @@ namespace GameViewer.Core.Ui
         {
             m.Register(HeroWindow.WindowId, () => new HeroWindow(HeroSource));
             m.Register(SkillBookWindow.WindowId, () => new SkillBookWindow(SkillBookSource));
+            m.Register(PetWindow.WindowId, () => new PetWindow(PetSource));
             m.Register(InventoryWindow.WindowId, () => new InventoryWindow(Bag, Wallet, InventoryBackend));
             m.Register(ShopWindow.WindowId, () => new ShopWindow("잡화 상점", Goods, Bag, Wallet, ShopBackend));
             m.Register(MailWindow.WindowId, () => new MailWindow(Mailbox, Catalog, MailBackend));
+            m.Register(AdminWindow.WindowId, () => new AdminWindow(AdminSource, AdminCatalog.From(_sessionFn != null && _sessionFn() != null ? _sessionFn().Data : null)));
             m.Register(SettingsWindow.WindowId, () => new SettingsWindow(settings, settingsChanged));
         }
     }

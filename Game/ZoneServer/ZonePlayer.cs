@@ -27,6 +27,9 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>Gateway 클라이언트 세션 ID (패킷 전송 대상 식별)</summary>
     public ulong ClientSessionId { get; }
 
+    /// <summary>캐릭터 이름(닉네임). 입장 때 Gateway가 알려 준 값이고 없으면 빈 문자열. 존 스레드에서만 바꾼다.</summary>
+    public string Name { get; internal set; } = "";
+
     /// <summary>선택한 영웅 ID</summary>
     public uint HeroId { get; }
 
@@ -48,10 +51,17 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>보유한 판다 펫(단계마다 한 마리)과 장착 상태. 존 스레드에서만 바꾼다.</summary>
     public PlayerPets Pets { get; } = new PlayerPets();
 
+    /// <summary>상점 일일 구매 기록(일일 한도가 있는 상품만). 날짜가 지난 기록은 다음 구매 때 지운다.</summary>
+    public System.Collections.Generic.List<Game.ZoneCommon.ShopBuyRecord> ShopBuys { get; } = new System.Collections.Generic.List<Game.ZoneCommon.ShopBuyRecord>();
+
     /// <summary>판다가 노리는 몬스터와 그 시한, 다음 공격 시각(존 논리 시간). 존 스레드에서만 바꾼다.</summary>
     internal ulong PetTargetId { get; set; }
     internal ulong PetTargetUntilMs { get; set; }
     internal ulong PetNextAttackMs { get; set; }
+    internal bool PetHitPending { get; set; }       // 판다 공격 통지를 보냈고 피해는 PetHitDueMs 에 적용한다(연출의 충돌 순간)
+    internal ulong PetHitTargetId { get; set; }
+    internal uint PetHitTier { get; set; }          // 통지를 보낸 판다 단계(그 사이 바꿔 장착하면 피해를 주지 않는다)
+    internal ulong PetHitDueMs { get; set; }
     internal bool PetFighting { get; set; }        // 존의 판다 전투 목록에 올라 있는지
 
     /// <summary>메모리 인벤토리. 접속 중에만 유지된다.</summary>

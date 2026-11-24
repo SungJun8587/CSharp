@@ -58,6 +58,7 @@ namespace GameViewer.Core.Protocol
 		ZoneFull = 7,	// 존 정원 초과
 		ZoneError = 8,	// 존 서버가 입장을 거부했거나 전달에 실패
 		InvalidHero = 9,	// 선택한 영웅 ID가 존 서버의 영웅 데이터에 없음
+		LevelTooLow = 10,	// 영웅 레벨이 존의 입장 최소 레벨(ZoneRule.MinLevel)보다 낮음
 	}
 
 	// 존 서버의 입장 처리 결과. ZoneEnterResPacket::reason에 설정됩니다.
@@ -69,6 +70,7 @@ namespace GameViewer.Core.Protocol
 		InvalidCharId = 3,	// 캐릭터 ID가 몬스터 전용 대역(최상위 비트)을 침범
 		InvalidHero = 4,	// 선택한 영웅 ID가 영웅 데이터에 없음
 		ZoneFull = 5,	// 존 정원 초과(Capacity 도달)
+		LevelTooLow = 6,	// 영웅 레벨이 존의 입장 최소 레벨보다 낮음
 	}
 
 	// 존 서버가 플레이어를 존에서 내보낸 사유. ZoneKickNotifyPacket::reason에 설정됩니다.

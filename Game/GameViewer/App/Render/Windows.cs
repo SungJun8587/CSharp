@@ -512,14 +512,12 @@ namespace GameViewer.App.Render
         {
             int skills = s.MySkills.Count;
             RectangleF p = LogPanel(v, skills);
-            g.FillRectangle(_res.Brush(170, 8, 12, 10), p);
-            g.DrawRectangle(_res.Pen(130, 200, 220, 190, 1f), p.X, p.Y, p.Width, p.Height);
+            HudRenderer.Card(g, _res, p.X, p.Y, p.Width, p.Height, 190);
             for (int i = 0; i < 4; ++i)
             {
                 RectangleF t = LogTabRect(v, skills, i);
                 bool sel = (int)v.LogTabSel == i;
-                g.FillRectangle(_res.Brush(sel ? Color.FromArgb(200, 70, 110, 80) : Color.FromArgb(120, 30, 36, 34)), t);
-                g.DrawRectangle(_res.Pen(sel ? 230 : 90, 200, 220, 190, 1f), t.X, t.Y, t.Width, t.Height);
+                HudRenderer.Row(g, _res, t, sel);
                 string label = LogFilter.Names[i] + (i == 3 ? "(로컬)" : "");
                 g.DrawString(label, _res.Small, _res.Brush(sel ? Color.White : Color.FromArgb(170, 182, 172)), new RectangleF(t.X, t.Y + 3, t.Width, 16), _center);
             }
