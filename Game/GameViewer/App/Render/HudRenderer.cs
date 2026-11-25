@@ -1240,7 +1240,9 @@ namespace GameViewer.App.Render
             float w = colW * 2f + ColGap + PadX * 2f;
             float leftH = TitleH + sec[0].Length * RowH + SecGap + TitleH + sec[1].Length * RowH;
             float rightH = TitleH + sec[2].Length * RowH + SecGap + TitleH + sec[3].Length * RowH;
-            float h = PadTop + Math.Max(leftH, rightH) + PadBottom;
+            float colsH = Math.Max(leftH, rightH);
+            float strengthH = SecGap + TitleH + RowH * 3f;                        // 맨 아래 가로 묶음: 몬스터 강함(설명 한 줄 + 2열 두 줄)
+            float h = PadTop + colsH + strengthH + PadBottom;
             float x = (v.Width - w) / 2f, y = Math.Max(ExpBarY + UiDock.Size + 12f, (v.Height - h) / 2f - 20f);       // 가운데보다 조금 위, 맨 윗줄(재화/단추)은 가리지 않는다
             g.FillRectangle(_res.Brush(90, 0, 0, 0), 0, 0, v.Width, v.Height);
             Card(g, _res, x, y, w, h, 238);
@@ -1260,6 +1262,22 @@ namespace GameViewer.App.Render
                     float ex = KeyChip(g, sec[i][r].Key, cx, ry + 2f, RowH - 4f);
                     g.DrawString(sec[i][r].Text, _res.Small, _res.Brush(Color.FromArgb(224, 232, 224)), new RectangleF(ex + 8f, ry, cx + colW - ex - 8f, RowH), _leftMid);
                 }
+            }
+
+            // 몬스터 강함: 필드의 이름 앞 ◆ 마크와 이름 색, 월드맵 서식지 색이 무엇을 뜻하는지
+            float sy0 = y + PadTop + colsH + SecGap, sx0 = x + PadX, fullW = w - PadX * 2f;
+            g.DrawString("몬스터 강함", _res.Bold, _res.Brush(Color.FromArgb(255, 226, 130)), sx0, sy0 + 4f);
+            using (LinearGradientBrush dv2 = GfxBrush.Linear(new RectangleF(sx0, sy0 + 24f, fullW, 2f), Color.FromArgb(200, 240, 206, 120), Color.FromArgb(0, 240, 206, 120), 0f))
+                g.FillRectangle(dv2, sx0, sy0 + 25f, fullW, 1.5f);
+            g.DrawString("이름 앞 ◆ 마크와 이름 색 = 내 전투력 대비 몬스터 강함", _res.Small, _res.Brush(Color.FromArgb(224, 232, 224)), new RectangleF(sx0, sy0 + TitleH, fullW, RowH), _leftMid);
+            StrengthTier[] tiers = { StrengthTier.Weak, StrengthTier.Even, StrengthTier.Strong, StrengthTier.Deadly };
+            for (int ti = 0; ti < tiers.Length; ++ti)
+            {
+                float tx0 = sx0 + (ti % 2) * (colW + ColGap), ty0 = sy0 + TitleH + RowH * (1 + ti / 2);
+                StrengthColors.DrawMark(g, _res, tiers[ti], tx0 + 7f, ty0 + RowH / 2f, 11f);
+                string lab = MonsterStrength.Label(tiers[ti]);
+                g.DrawString(lab, _res.Small, _res.Brush(StrengthColors.Of(tiers[ti], Color.White)), new RectangleF(tx0 + 20f, ty0, 80f, RowH), _leftMid);
+                g.DrawString(MonsterStrength.RangeText(tiers[ti]), _res.Small, _res.Brush(Color.FromArgb(160, 172, 164)), new RectangleF(tx0 + 100f, ty0, colW - 100f, RowH), _leftMid);
             }
         }
     }

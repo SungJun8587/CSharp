@@ -1,0 +1,50 @@
+{
+  "Consumable": [
+    {
+      "Id": 1001,
+      "Name": "체력 물약",
+      "HpHeal": 100,
+      "HotStatusId": 18,
+      "CooldownMs": 1000,
+      "CooldownGroup": 1
+    },
+    {
+      "Id": 1002,
+      "Name": "마나 물약",
+      "MpHeal": 200,
+      "CooldownMs": 1000,
+      "CooldownGroup": 2
+    },
+    {
+      "Id": 1003,
+      "Name": "고급 체력 물약",
+      "HpHeal": 400,
+      "StatusId": 16,
+      "HotStatusId": 19,
+      "CooldownMs": 1000,
+      "CooldownGroup": 1
+    },
+    {
+      "Id": 1005,
+      "Name": "고급 마나 물약",
+      "MpHeal": 800,
+      "StatusId": 17,
+      "CooldownMs": 1000,
+      "CooldownGroup": 2
+    },
+    {
+      "Id": 1101,
+      "Name": "영웅 경험치 물약",
+      "HeroExp": 1000,
+      "CooldownMs": 1000,
+      "CooldownGroup": 3
+    },
+    {
+      "Id": 1102,
+      "Name": "판다 경험치 물약",
+      "PetExp": 100,
+      "CooldownMs": 1000,
+      "CooldownGroup": 3
+    }
+  ]
+}

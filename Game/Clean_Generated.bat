@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 rem Place this file in the Game root folder (the one that contains GameData and GameCommon).
-rem   GameData            : keep only *.xlsx, delete every other file and subfolder
+rem   GameData            : keep *.xlsx, the files in KEEP_FILES and the folders in KEEP_DIRS; delete every other file and subfolder
 rem   GameCommon\Generated: keep only Game.Generated.csproj, delete everything else
 rem The window stays open (pause) and every failure is printed and written to Clean_Generated.log.
 
@@ -9,6 +9,10 @@ set "ROOT=%~dp0"
 set "DATA_DIR=%ROOT%GameData"
 set "GEN_DIR=%ROOT%GameCommon\Generated"
 set "LOG=%ROOT%Clean_Generated.log"
+rem Hand-made data that XlsxConverter cannot regenerate (space separated names):
+rem   Maps (map files, atlas), CombatPower.json (combat power weights), ZoneLink.json (gates between zones)
+set "KEEP_FILES=CombatPower.json ZoneLink.json"
+set "KEEP_DIRS=Maps"
 set "FAILED=0"
 set "SHUT="
 echo Clean_Generated %DATE% %TIME% > "%LOG%"
@@ -32,7 +36,7 @@ if not exist "%GEN_DIR%\" (
 )
 
 echo ROOT   : %ROOT%
-echo Target 1: %DATA_DIR%   (keep *.xlsx only)
+echo Target 1: %DATA_DIR%   (keep *.xlsx, %KEEP_FILES%, folders: %KEEP_DIRS%)
 echo Target 2: %GEN_DIR%   (keep Game.Generated.csproj only)
 echo.
 echo Programs that lock obj\ files (close them first if listed):
@@ -47,9 +51,15 @@ if errorlevel 2 (
 )
 
 for /f "delims=" %%F in ('dir /b /a-d "%DATA_DIR%" 2^>nul') do (
-    if /i not "%%~xF"==".xlsx" call :RmFile "%DATA_DIR%\%%F" "GameData\%%F"
+    if /i not "%%~xF"==".xlsx" (
+        call :InList "%%F" "%KEEP_FILES%"
+        if errorlevel 1 call :RmFile "%DATA_DIR%\%%F" "GameData\%%F"
+    )
 )
-for /f "delims=" %%D in ('dir /b /ad "%DATA_DIR%" 2^>nul') do call :RmDir "%DATA_DIR%\%%D" "GameData\%%D"
+for /f "delims=" %%D in ('dir /b /ad "%DATA_DIR%" 2^>nul') do (
+    call :InList "%%D" "%KEEP_DIRS%"
+    if errorlevel 1 call :RmDir "%DATA_DIR%\%%D" "GameData\%%D"
+)
 
 for /f "delims=" %%F in ('dir /b /a-d "%GEN_DIR%" 2^>nul') do (
     if /i not "%%F"=="Game.Generated.csproj" call :RmFile "%GEN_DIR%\%%F" "GameCommon\Generated\%%F"
@@ -66,6 +76,11 @@ for /f "delims=" %%D in ('dir /b /ad "%GEN_DIR%" 2^>nul') do (
 )
 if "%FAILED%"=="0" (echo Done.) else (echo Done, but %FAILED% item^(s^) could not be deleted. See above / the log.)
 exit /b 0
+
+:InList
+rem %~1 = name, %~2 = space separated list. exit code 0 = the name is in the list (keep it), 1 = not in the list.
+for %%K in (%~2) do if /i "%%K"=="%~1" exit /b 0
+exit /b 1
 
 :RmFile
 attrib -r -s -h "%~1" >nul 2>&1

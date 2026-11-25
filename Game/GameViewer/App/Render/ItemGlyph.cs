@@ -13,6 +13,7 @@ namespace GameViewer.App.Render
         public static void Draw(IGfx g, Resources _res, uint id, GameViewer.Core.Ui.ItemInfo info, int grade, float cx, float cy, float r)
         {
             if (BambooArt.Is(id)) { BambooArt.Draw(g, _res, id, cx, cy, r * 1.05f, Environment.TickCount); return; }
+            if (ExpPotionArt.Is(id)) { ExpPotionArt.Draw(g, _res, id, cx, cy, r * 1.0f, Environment.TickCount); return; }      // 영웅/판다 경험치 물약
             if (id == 1001 || id == 1002 || id == 1003 || id == 1005)
             {
                 bool hp = id == 1001 || id == 1003, grand = id == 1003 || id == 1005;

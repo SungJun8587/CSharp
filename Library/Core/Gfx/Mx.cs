@@ -5,6 +5,9 @@
     {
         public static float Clamp01(float v) { return v < 0f ? 0f : (v > 1f ? 1f : v); }
 
+        /// <summary>해시 h 의 (shift 비트부터) 8비트를 0..1 로 쓴다. 같은 해시에서 여러 난수를 뽑을 때 shift 만 달리한다.</summary>
+        public static float Unit(uint h, int shift) { return ((h >> shift) & 255) / 255f; }
+
         /// <summary>a..b 구간을 0..1 로 펴서 부드럽게(S자) 만든다.</summary>
         public static float Smooth(float a, float b, float x)
         {

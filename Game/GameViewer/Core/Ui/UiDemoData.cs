@@ -11,6 +11,7 @@ namespace GameViewer.Core.Ui
     {
         public bool Send(Protocol.AdminOp op, bool set, uint arg, long value) { return false; }
         public string Result(out bool ok) { ok = true; return ""; }
+        public bool SendMail(Protocol.MailKind kind, byte days, string title, string body, System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<uint, uint>> rewards) { return false; }
     }
 
     public sealed class UiDemoData
@@ -25,8 +26,8 @@ namespace GameViewer.Core.Ui
         public IUiPetSource PetSource = new FixedPetSource(new UiPetInfo());
         public IUiAdminSource AdminSource = new NoAdminSource();
         public IUiHeroSource HeroSource = new FixedHeroInfo(new UiHeroInfo { Name = "영웅" });
-        public readonly IShopBackend ShopBackend;
-        public readonly IMailBackend MailBackend;
+        public IShopBackend ShopBackend;
+        public IMailBackend MailBackend;
 
         private System.Func<ViewerSession> _sessionFn;           // 서버 연동 뒤에 세션을 얻는 길(관리 창이 데이터 표를 읽는다)
 
@@ -51,11 +52,31 @@ namespace GameViewer.Core.Ui
             UiMail c = new UiMail { Id = 3, Sender = "길드장 아르벤", Title = "내일 레이드 공지", Body = "내일 저녁 9시에 보스 레이드가 있습니다.", SentText = "2026-11-18", DaysLeft = 12, Read = true };
             Mailbox.Mails.AddRange(new UiMail[] { a, b, c });
             InventoryBackend = new LocalInventoryBackend(Bag);
-            ShopBackend = new LocalShopBackend(Bag, Wallet, Goods);
+            ShopBackend = new LocalShopBackend(Bag, Wallet, Goods, DemoPackages());
             MailBackend = new LocalMailBackend(Mailbox, Bag, Wallet);
         }
 
-        /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결되고, 영웅 정보 창은 세션이 아는 값을 읽는다. (상점/우편은 아직 데모다)</summary>
+        /// <summary>서버 없이 상점 창을 볼 때 쓰는 데모 패키지(즉시 보상 + 레벨 보상, 레벨 보상은 영웅 레벨 12 기준으로 일부만 받을 수 있다).</summary>
+        private static List<UiPackage> DemoPackages()
+        {
+            UiPackage a = new UiPackage { Id = 1, Name = "모험가 시작 패키지", Desc = "모험을 시작하는 영웅을 위한 물약 꾸러미입니다.", CurrencyId = 1, Price = 1500 };
+            a.Rewards.Add(new UiPackageReward { No = 1, Id = 1001, Count = 30 }); a.Rewards.Add(new UiPackageReward { No = 2, Id = 1002, Count = 30 });
+            UiPackage b = new UiPackage { Id = 2, Name = "영웅 성장 패키지", Desc = "영웅이 성장하는 레벨마다 보상을 받습니다.", CurrencyId = 1, Price = 30000 };
+            b.Rewards.Add(new UiPackageReward { No = 1, Level = 5, Id = 1101, Count = 3 });
+            b.Rewards.Add(new UiPackageReward { No = 2, Level = 10, IsCurrency = true, Id = 3, Count = 30 });
+            b.Rewards.Add(new UiPackageReward { No = 3, Level = 20, IsCurrency = true, Id = 3, Count = 50 });
+            List<UiPackage> l = new List<UiPackage>(); l.Add(a); l.Add(b); return l;
+        }
+
+        /// <summary>서버 접속(존 입장)마다 불러, 상점 상품과 패키지를 데이터 표로 채우고 소모품 설명을 카탈로그에 넣는다.</summary>
+        public void SyncData(Data.GameData data)
+        {
+            Catalog.AddConsumables(data);
+            ServerShopBackend ss = ShopBackend as ServerShopBackend;
+            if (ss != null) ss.SyncData(data);
+        }
+
+        /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결되고, 영웅 정보 창은 세션이 아는 값을 읽는다. 상점은 서버 상품/패키지를 쓴다(우편은 아직 데모다)</summary>
         public void UseServerData(System.Func<ViewerSession> session, System.Func<long> nowMs)
         {
             _sessionFn = session;
@@ -64,8 +85,19 @@ namespace GameViewer.Core.Ui
             SkillBookSource = new ServerSkillBookSource(session, nowMs);
             PetSource = new ServerPetSource(session, nowMs);
             AdminSource = new ServerAdminSource(session);
+            ShopBackend = new ServerShopBackend(Goods, session);
+            Mailbox.Mails.Clear();                                  // 데모 우편은 지우고 서버가 주는 우편함으로 채운다
+            MailBackend = new ServerMailBackend(Mailbox, session);
             Bag.Clear();
+            Goods.Clear();
             Wallet.Clear();
+        }
+
+        /// <summary>프레임마다: 서버가 알려 준 우편함을 우편함 모델에 맞추고 우편 요청의 결과를 끝낸다(창이 닫혀 있어도 도크의 안 읽음 표시가 맞도록).</summary>
+        public void SyncMail()
+        {
+            ServerMailBackend sm = MailBackend as ServerMailBackend;
+            if (sm != null) sm.Sync();
         }
 
         /// <summary>창 공장을 관리자에 등록한다(열 때마다 새 창을 만들고 모델은 공유한다).</summary>

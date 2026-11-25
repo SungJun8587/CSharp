@@ -64,6 +64,7 @@ internal static class CombatPowerTests
         Calculation();
         Validation();
         Loader();
+        MonsterFormula();
         Wire();
         ZoneFlow();
     }
@@ -139,6 +140,30 @@ internal static class CombatPowerTests
         string? data = FindData();
         CombatPowerData? shipped = data == null ? null : GameDataLoader.LoadCombatPower(data);
         Program.Check("전투력 로더: 배포용 GameData/CombatPower.json 이 읽히고 유효", shipped != null && shipped.Validate(out _));
+    }
+
+    /// <summary>뷰어의 몬스터 전투력(강함 표시용)이 서버 식과 같은 값을 내는지, 서버/뷰어 가중치 파일을 같이 읽어 맞춰 본다.</summary>
+    private static void MonsterFormula()
+    {
+        CombatPowerData server = new CombatPowerData();
+        GameViewer.Core.Logic.CombatPowerRule viewer = new GameViewer.Core.Logic.CombatPowerRule();
+        bool same = true;
+        int[][] cases = { new[] { 12, 3, 150, 800 }, new[] { 0, 0, 1, 1000 }, new[] { 500, 40, 90000, 1500 }, new[] { 7, 0, 33, 0 } };
+        foreach (int[] c in cases)
+        {
+            CombatStats st = new CombatStats { Attack = c[0], Defense = c[1], MaxHp = c[2], AttackIntervalMs = (uint)c[3] };
+            same &= server.Calculate(st, 0) == viewer.OfMonster(c[0], c[1], c[2], (uint)c[3]);
+        }
+        Program.Check("전투력: 뷰어의 몬스터 전투력이 서버 식과 같다(MP/회복/스킬 0)", same);
+        string? dir = null;
+        for (string? d = AppContext.BaseDirectory; d != null && dir == null; d = Path.GetDirectoryName(d))
+            if (File.Exists(Path.Combine(d, "GameData", "CombatPower.json"))) dir = Path.Combine(d, "GameData");
+        if (dir != null)
+        {
+            GameViewer.Core.Data.GameData gd = GameViewer.Core.Data.GameData.Load(name => { string f = Path.Combine(dir, name + ".json"); return File.Exists(f) ? File.ReadAllText(f) : null; }, 1);
+            CombatPowerData? shipped = GameDataLoader.LoadCombatPower(dir);
+            Program.Check("전투력: 뷰어가 읽은 가중치가 서버가 읽은 가중치와 같다", shipped != null && gd.CombatPower.OffenseWeight == shipped.OffenseWeight && gd.CombatPower.DefenseWeight == shipped.DefenseWeight && gd.CombatPower.MaxHpWeight == shipped.MaxHpWeight);
+        }
     }
 
     private static void Wire()

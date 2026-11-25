@@ -237,17 +237,19 @@ public sealed class Log : IDisposable
     // flush=false 면 파일 버퍼를 비우지 않는다: 호출자(LogPump)가 한 번에 모아 FlushFile 한다.
     internal void WriteNow(LogType type, DateTime now, string line, LogOutput parts, bool flush)
     {
-        lock (_sync)
+        // 파일만 _sync 로 보호한다. 콘솔은 자체 전역 락(s_consoleLock)이 있고, 느린 콘솔이 _sync 를 쥐고 있으면
+        // 같은 Log 의 파일 쓰기 스레드까지 같이 막히기 때문이다(파일/콘솔을 서로 다른 스레드로 나눈 이유가 사라진다).
+        if ((parts & LogOutput.File) != 0)
         {
-            if ((parts & LogOutput.File) != 0)
+            lock (_sync)
                 WriteFile(now, line, flush);
-
-            if ((parts & LogOutput.Console) != 0)
-                WriteConsole(type, Truncate(line));
-
-            if ((parts & LogOutput.DebugOutput) != 0)
-                System.Diagnostics.Trace.WriteLine(Truncate(line));
         }
+
+        if ((parts & LogOutput.Console) != 0)
+            WriteConsole(type, Truncate(line));
+
+        if ((parts & LogOutput.DebugOutput) != 0)
+            System.Diagnostics.Trace.WriteLine(Truncate(line));
     }
 
     // 열려 있는 로그 파일의 버퍼를 디스크로 보낸다(LogPump 가 큐를 비운 뒤 한 번 호출).

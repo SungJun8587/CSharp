@@ -39,6 +39,45 @@ public sealed class Inventory
         return true;
     }
 
+    /// <summary>
+    /// 아이템 여러 종류를 한꺼번에 넣을 수 있는지 본다(같은 아이템이 여럿이면 합쳐서 본다). 바꾸지 않는다.
+    /// 새 종류가 칸 수(MaxInventorySlots)를 넘거나 한 종류의 합이 MaxItemStack을 넘으면 false.
+    /// </summary>
+    public bool CanAddAll(IReadOnlyList<KeyValuePair<uint, uint>> items)
+    {
+        Dictionary<uint, ulong> add = new Dictionary<uint, ulong>();
+        foreach (KeyValuePair<uint, uint> it in items)
+        {
+            if (it.Key == 0 || it.Value == 0)
+                return false;
+            add.TryGetValue(it.Key, out ulong have);
+            add[it.Key] = have + it.Value;
+        }
+        int slots = _items.Count;
+        foreach (KeyValuePair<uint, ulong> a in add)
+        {
+            _items.TryGetValue(a.Key, out uint current);
+            if (current == 0)
+                ++slots;
+            if ((ulong)current + a.Value > GameConsts.MaxItemStack)
+                return false;
+        }
+        return slots <= GameConsts.MaxInventorySlots;
+    }
+
+    /// <summary>아이템 여러 종류를 전부 넣거나 아무것도 넣지 않는다(CanAddAll 이 true일 때만 넣는다).</summary>
+    public bool TryAddAll(IReadOnlyList<KeyValuePair<uint, uint>> items)
+    {
+        if (!CanAddAll(items))
+            return false;
+        foreach (KeyValuePair<uint, uint> it in items)
+        {
+            _items.TryGetValue(it.Key, out uint current);
+            _items[it.Key] = current + it.Value;
+        }
+        return true;
+    }
+
     /// <summary>아이템을 뺀다. 수량이 모자라면 아무것도 바꾸지 않고 false. 0이 되면 그 종류의 칸이 비워진다.</summary>
     /// <param name="remaining">성공하면 뺀 뒤의 수량</param>
     public bool TryRemove(uint itemId, uint count, out uint remaining)

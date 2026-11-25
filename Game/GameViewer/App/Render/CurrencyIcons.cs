@@ -22,7 +22,7 @@ namespace GameViewer.App.Render
                 try
                 {
                     string path = Path.Combine(Path.Combine(Dir, "currencyicons"), "currency_" + currencyId + ".png");
-                    if (File.Exists(path)) using (Bitmap raw = new Bitmap(path)) b = new Bitmap(raw);
+                    b = GfxImages.LoadCopy(path);
                 }
                 catch (Exception) { b = null; }
                 Cache[currencyId] = b;

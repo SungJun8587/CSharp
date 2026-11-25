@@ -596,6 +596,20 @@ internal static class GameUtilTests
         var tg = new WriteBehindQueue<int, int>();
         tg.Enqueue(1, 5, 0);
         check("WriteBehindQueue TryGet 은 빼지 않고 읽음", tg.TryGet(1, out int tv) && tv == 5 && tg.Count == 1 && !tg.TryGet(2, out _));
+
+        // 저장소가 죽어 있어 Dispose 가 제한 시간을 넘겨도, 그 뒤에 워커 스레드가 남아 계속 저장을 시도하지 않는다
+        int deadCalls = 0;
+        var dead = new WriteBehindWorker<int, int>("T5",
+            (items, ct) => throw new InvalidOperationException("store down"),
+            (k, v, ct) => throw new InvalidOperationException("store down"),
+            flushIntervalMs: 20, maxAttempts: 1000000, shutdownTimeoutMs: 150, retryBackoffMs: 10, maxBackoffMs: 20,
+            isOutage: e => { Interlocked.Increment(ref deadCalls); return true; });       // 실패 판정은 워커가 시도할 때마다 불린다(토큰이 이미 해제된 뒤의 시도도 센다)
+        dead.Enqueue(1, 1);
+        Thread.Sleep(100);
+        dead.Dispose();
+        int after = Volatile.Read(ref deadCalls);
+        Thread.Sleep(300);
+        check("WriteBehindWorker Dispose 제한 시간 뒤에는 워커가 더 시도하지 않는다", Volatile.Read(ref deadCalls) == after);
     }
 
     // ------------------------------------------------------------ 검토 수정 항목

@@ -118,8 +118,27 @@ namespace GameViewer.Core
         /// <summary>판다 장착을 요청한다(tier 0 = 해제).</summary>
         public bool EquipPet(byte tier) { return State == SessionState.InZone && tier <= ZcPetNotify.MaxEntries && Send(ZcPetEquipReq.ToBytes(tier)); }
 
+        /// <summary>상점 상품 구매를 요청한다(quantity 묶음). 결과는 ZcShopBuyRes 로 온다(World.LastShopBuy).</summary>
+        public bool BuyProduct(uint productId, ushort quantity) { return State == SessionState.InZone && quantity >= 1 && Send(ZcShopBuyReq.ToBytes(productId, quantity)); }
+
+        /// <summary>패키지 요청: 구매(Buy), 보상 하나 받기(Claim + no), 받을 수 있는 보상 모두 받기(ClaimAll). 결과는 ZcPackageRes 로 온다(World.LastPackageRes).</summary>
+        public bool SendPackage(PackageOp op, uint packageId, uint no) { return State == SessionState.InZone && Send(ZcPackageReq.ToBytes(op, packageId, no)); }
+
+        /// <summary>상점 상태(오늘 남은 구매 수, 산 패키지의 받은 보상)를 다시 받는다. 상점 창을 열 때 부른다.</summary>
+        public bool RequestShopState() { return State == SessionState.InZone && Send(ZcShopStateReq.ToBytes()); }
+
         /// <summary>관리(치트) 명령을 요청한다. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. set 이면 value 로 지정하고 아니면 더한다.</summary>
         public bool SendAdmin(AdminOp op, bool set, uint arg, long value) { return State == SessionState.InZone && Send(ZcAdminReq.ToBytes(op, set, arg, value)); }
+
+        /// <summary>우편함을 다시 받는다(우편함 창을 열 때). 응답은 ZcMailNotify 로 온다(World.Mails).</summary>
+        public bool RequestMailBox() { return State == SessionState.InZone && Send(ZcMailListReq.ToBytes()); }
+
+        /// <summary>우편 요청: 읽기/받기(mailId)/모두 받기/읽은 우편 지우기. 결과는 ZcMailRes 로 온다(World.LastMailRes).</summary>
+        public bool SendMail(MailOp op, uint mailId) { return State == SessionState.InZone && Send(ZcMailReq.ToBytes(op, mailId)); }
+
+        /// <summary>우편 보내기(관리). targetCharId 0 이면 본인에게. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. 결과는 World.LastMailSendResult.</summary>
+        public bool SendMailSend(MailKind kind, byte days, ulong targetCharId, string title, string body, System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<uint, uint>> rewards)
+        { return State == SessionState.InZone && Send(ZcMailSendReq.ToBytes(kind, days, targetCharId, title, body, rewards)); }
 
         public bool BuySkill(uint skillId) { return State == SessionState.InZone && Send(ZcSkillBuyReq.ToBytes(skillId)); }
 
@@ -288,6 +307,7 @@ namespace GameViewer.Core
                         State = SessionState.InZone; StatusText = "존 " + r.ZoneId + " 입장 완료";
                         _wasInZone = true; InZoneSinceMs = now;
                         if (again) { ++ReconnectCount; World.AddLog(now, 0, "재접속 성공"); }
+                        LogMapStatus(now);
                         Reconnect.Reset();
                         break;
                     }
@@ -399,6 +419,23 @@ namespace GameViewer.Core
             SkillRow sk = Data.Skill(skillId);
             if (sk == null) return;
             _skillReadyAt[skillId] = now + sk.CooldownMs;
+        }
+
+        /// <summary>
+        /// 입장할 때 이 존이 어떤 지형으로 그려지는지 로그에 남긴다. 맵 파일을 못 읽으면 조용히 옛 지형으로 그려지는데, 그러면 화면의 나무/집과
+        /// 서버의 충돌(Block.json)이 서로 달라 보이지 않는 장애물에 막힌다. 그 경우를 화면에서 바로 알아보게 한다.
+        /// </summary>
+        private void LogMapStatus(long now)
+        {
+            GameData d = Data;
+            if (d == null) return;
+            if (d.Map != null) World.AddLog(now, 0, "맵 파일 사용: zone" + d.Terrain + ".map.json (" + d.Map.Objects.Count + "개 오브젝트)");
+            else World.AddLog(now, 1, "맵 파일 없음/미사용: Maps/zone" + d.Terrain + ".map.json - 기본 지형으로 그리며 충돌과 그림이 다를 수 있다");
+            for (int i = 0; i < d.Warnings.Count; ++i)
+            {
+                string w = d.Warnings[i];
+                if (w.StartsWith("map ") || w.StartsWith("Block.json has")) World.AddLog(now, 1, "맵 경고: " + w);
+            }
         }
 
         private bool Send(byte[] packet) { return SendOverride != null ? SendOverride(packet) : Net.Send(packet); }

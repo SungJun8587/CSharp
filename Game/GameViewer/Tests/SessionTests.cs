@@ -383,6 +383,51 @@ namespace GameViewer.Tests
             }
         }
 
+        // 서버는 이동을 직선으로만 검사하므로, 가는 길을 장애물이 막으면 자동 전투가 그 앞에서 계속 Blocked 가 된다. 경유점으로 돌아가야 한다.
+        public static void AutoPilotRoutesAroundObstacles()
+        {
+            using (FakeGateway gw = new FakeGateway())
+            {
+                ViewerSession s = Enter(gw, 1, false);
+                T.Eq(SessionState.InZone, s.State, "in zone");
+                s.Data.Blocks.Clear();
+                s.Data.Blocks.Add(new BlockRow { IsCircle = false, X = 29f, Y = -5f, W = 2f, H = 45f });        // 영웅 (20,20) 과 몬스터 (40,20) 사이를 가로막는 벽(y -5..40)
+                gw.Send(Pk.Stop(0x8000000000000001UL, 40, 20, true));
+                Pump(s, null, delegate { float mx, my; s.World.Find(0x8000000000000001UL).PosAt(Now, out mx, out my); return mx > 39f; }, 2000);
+                AutoPilot pilot = new AutoPilot(s);
+                pilot.SetAuto(true);
+                Pump(s, pilot, delegate { return gw.Count((ushort)ZonePacketType.ZcMoveReq) > 0; }, 3000);
+                Frame? mv = gw.Wait((ushort)ZonePacketType.ZcMoveReq, null, 1000);
+                T.Check(mv.HasValue, "pilot sends a move");
+                if (mv.HasValue)
+                {
+                    PacketReader r = new PacketReader(mv.Value.Data, 4);
+                    r.F32(); r.F32(); r.F32();
+                    float dy = r.F32();
+                    T.Check(dy > 40f, "first waypoint goes around the wall instead of straight into it: y=" + dy);
+                }
+                s.Dispose();
+            }
+        }
+
+        public static void AutoPilotPrefersNearbyBoss()
+        {
+            using (FakeGateway gw = new FakeGateway())
+            {
+                ViewerSession s = Enter(gw, 1, false);
+                T.Eq(SessionState.InZone, s.State, "in zone");
+                const ulong BossId = 0x8000000000000100UL;
+                gw.Send(Pk.Spawn(BossId, EntityType.Monster, 30, 20, 30, 20, 3, false, 5581, 5581, false, 101));              // 졸개(24,20)보다 먼 보스
+                Pump(s, null, delegate { return s.World.Find(BossId) != null; }, 2000);
+                T.Check(s.World.Find(BossId) != null && s.World.Find(BossId).IsBoss, "boss is known as a boss");
+                AutoPilot pilot = new AutoPilot(s);
+                pilot.SetAuto(true);
+                Pump(s, pilot, delegate { return pilot.TargetId == BossId; }, 3000);
+                T.Eq(BossId, pilot.TargetId, "auto targets the nearby boss even though a minion is closer");
+                s.Dispose();
+            }
+        }
+
         public static void AutoPilotChasesAndAttacks()
         {
             using (FakeGateway gw = new FakeGateway())
@@ -440,7 +485,7 @@ namespace GameViewer.Tests
                     s.Update(Now); pilot.Update(Now);
                     roam = gw.Wait((ushort)ZonePacketType.ZcMoveReq, delegate (Frame f)
                     {
-                        PacketReader r = new PacketReader(f.Data, 4); r.F32(); r.F32(); return r.F32() > 200f;
+                        PacketReader r = new PacketReader(f.Data, 4); r.F32(); r.F32(); return r.F32() > 45f;     // 영웅은 (38,20) 근처, 스폰은 멀리 있다. 장애물을 돌아가는 경유점이라도 그쪽으로 간다
                     }, 20);
                 }
                 T.Check(roam.HasValue, "pilot roams toward a spawn area after the kill");

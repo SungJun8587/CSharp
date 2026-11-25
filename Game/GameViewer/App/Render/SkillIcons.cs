@@ -23,7 +23,7 @@ namespace GameViewer.App.Render
                 try
                 {
                     string path = Path.Combine(Path.Combine(Dir, "skillicons"), id == 0 ? "basic.png" : "skill_" + id + ".png");
-                    if (File.Exists(path)) using (Bitmap raw = new Bitmap(path)) b = new Bitmap(raw);
+                    b = GfxImages.LoadCopy(path);
                 }
                 catch (Exception) { b = null; }
                 Cache[id] = b;

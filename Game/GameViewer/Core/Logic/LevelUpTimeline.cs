@@ -3,14 +3,15 @@
 //   그리기와 분리해 두어 GL/GDI 없이 곡선의 범위와 마무리(끝에서 0)를 시험할 수 있다.
 //***************************************************************************
 using System;
+using Core.Gfx;
 
 namespace GameViewer.Core.Logic
 {
     public static class LevelUpTimeline
     {
-        public static float Clamp01(float u) { return u < 0f ? 0f : (u > 1f ? 1f : u); }
+        public static float Clamp01(float u) { return Mx.Clamp01(u); }
         public static float EaseOut(float u) { u = Clamp01(u); return 1f - (1f - u) * (1f - u) * (1f - u); }
-        public static float SmoothStep(float a, float b, float x) { float u = Clamp01((x - a) / (b - a)); return u * u * (3f - 2f * u); }
+        public static float SmoothStep(float a, float b, float x) { return Mx.Smooth(a, b, x); }
 
         /// <summary>시작 순간의 하얀 섬광(0~1). 0.12 안에 사라진다.</summary>
         public static float Flash(float p) { if (p >= 0.12f) return 0f; float u = 1f - p / 0.12f; return u * u; }

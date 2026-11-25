@@ -18,6 +18,18 @@ namespace GameViewer.Core.Data
     /// <summary>재화 표(Currency). 관리 도구가 있는 재화를 모두 늘어놓는 데 쓴다.</summary>
     public sealed class CurrencyRow { public uint Id; public string Name = ""; }
     public sealed class PetTierRow { public uint Tier, UnlockLevel, PriceCurrencyId, Price, Attack, AttackIntervalMs, HpBonusPermille, DefenseBonusPermille; public string Name = ""; public bool IsFree { get { return Price == 0; } } }
+    /// <summary>상점 상품(Shop 표). Count 개 묶음을 CurrencyId 재화 Price 에 판다. DailyLimit 이 0이 아니면 하루에 살 수 있는 묶음 수다.</summary>
+    public sealed class ShopProductRow { public uint Id, ItemId, Count = 1, CurrencyId, Price, DailyLimit; }
+    /// <summary>패키지 보상 한 줄(PackageReward 표). 재화(CurrencyId)나 소모품(ItemId) 중 하나를 Count 만큼 준다. Level 0 이면 구매 즉시, 아니면 영웅이 그 레벨 이상일 때 받는다. No 는 패키지 안의 보상 번호(1~32).</summary>
+    public sealed class ShopPackageRewardRow { public uint No, Level, CurrencyId, ItemId, Count; public bool IsCurrency { get { return CurrencyId != 0; } } public uint Bit { get { return 1u << (int)(No - 1); } } }
+    /// <summary>패키지 상품(Package + PackageReward 표). 캐릭터마다 한 번 산다.</summary>
+    public sealed class ShopPackageRow
+    {
+        public uint Id, CurrencyId, Price, MinLevel; public string Name = "", Desc = "";
+        public readonly List<ShopPackageRewardRow> Rewards = new List<ShopPackageRewardRow>();
+    }
+    /// <summary>소모품 효과(Consumable 표). 가방/상점의 이름과 설명을 만드는 데 쓴다.</summary>
+    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; }
     public sealed class MonsterRow { public uint Id; public string Name; public int MaxHp, Attack, Defense; public double AttackRange, Speed, AggroRange; public uint AttackIntervalMs; }
     public sealed class SkillRow
     {
@@ -68,6 +80,9 @@ namespace GameViewer.Core.Data
         public uint HeroMaxLevel;                                           // Level 표의 가장 높은 레벨(없으면 0)
         public readonly List<uint> PetExpToNext = new List<uint>();        // 판다 레벨 n 의 다음 레벨까지 필요 경험치(인덱스 n-1)
         public uint PetMaxLevel;                                            // PetLevel 표의 가장 높은 레벨(없으면 0)
+        public readonly List<ShopProductRow> ShopProducts = new List<ShopProductRow>();            // Shop 표(표의 순서. 없으면 비어 있다)
+        public readonly List<ShopPackageRow> ShopPackages = new List<ShopPackageRow>();            // Package/PackageReward 표(표의 순서. 없으면 비어 있다)
+        public readonly Dictionary<uint, ConsumableInfoRow> Consumables = new Dictionary<uint, ConsumableInfoRow>();      // Consumable 표(없으면 비어 있다)
         public readonly SortedDictionary<uint, PetTierRow> PetTiers = new SortedDictionary<uint, PetTierRow>();      // PetTier 표(없으면 비어 있다)
         public readonly Dictionary<uint, StatusRow> Statuses = new Dictionary<uint, StatusRow>();
         public readonly Dictionary<uint, List<uint>> HeroSkills = new Dictionary<uint, List<uint>>();
@@ -78,10 +93,16 @@ namespace GameViewer.Core.Data
         public readonly Dictionary<uint, uint> ZoneMinLevels = new Dictionary<uint, uint>();      // ZoneRule 의 입장 최소 레벨(모든 존)
         public uint MinLevelOf(uint zoneId) { uint v; return ZoneMinLevels.TryGetValue(zoneId, out v) ? v : 0u; }
         public readonly List<GameViewer.Core.Logic.ZoneGate> Gates = new List<GameViewer.Core.Logic.ZoneGate>();   // 선택한 존의 관문(ZoneLink 표, 선택 사항)
+        public GameViewer.Core.Logic.CombatPowerRule CombatPower = new GameViewer.Core.Logic.CombatPowerRule();      // 전투력 가중치(CombatPower.json). 몬스터 강함 표시에 쓴다
+        private readonly Dictionary<uint, uint> _monsterPower = new Dictionary<uint, uint>();
         public readonly Dictionary<uint, BossRow> Bosses = new Dictionary<uint, BossRow>();       // 몬스터 ID -> 보스 (Boss/BossPhase 시트. 없으면 비어 있음)
         public readonly List<string> Warnings = new List<string>();
 
         // 서버 FieldZoneConfig 기본 영역과 같다(0..1000). 필요하면 뷰어 설정으로 덮어쓴다.
+        /// <summary>이 존 지형의 맵 파일(Maps/zone{Terrain}.map.json). 없으면 null 이고 기존 절차적 지형을 그린다.</summary>
+        public Game.MapCore.MapFile Map;
+        /// <summary>맵 파일이 있는 폴더(Atlas.json 과 그림도 여기에 둔다). Map 이 null 이면 빈 문자열.</summary>
+        public string MapDir = "";
         public float WorldMinX = 0, WorldMinY = 0, WorldMaxX = 1000, WorldMaxY = 1000;
 
         /// <summary>폴더의 &lt;표&gt;.json 파일들을 읽는다.</summary>
@@ -96,11 +117,32 @@ namespace GameViewer.Core.Data
                 d0.Warnings.Add("GameData folder not found: " + dir + " (names/ranges unavailable)");
                 return d0;
             }
-            return Load(delegate (string table)
+            GameData d = Load(delegate (string table)
             {
                 string path = Path.Combine(dir, table + ".json");
                 return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
             }, zoneId, terrainOverride);
+            d.AttachMap(dir);
+            return d;
+        }
+
+        /// <summary>맵 파일 위치: dir/Maps/zone{지형}.map.json</summary>
+        public static string MapPath(string dir, uint terrain) { return Path.Combine(dir, "Maps", "zone" + terrain + ".map.json"); }
+
+        /// <summary>이 존 지형의 맵 파일이 있으면 읽는다. 없으면 조용히 넘어가고(기존 지형), 있는데 읽지 못하면 경고만 남기고 기존 지형으로 그린다.</summary>
+        private void AttachMap(string dir)
+        {
+            string path = MapPath(dir, Terrain);
+            if (!File.Exists(path)) return;
+            Game.MapCore.MapFile m = Game.MapCore.MapIo.Load(path, out string err);
+            if (m == null) { Warnings.Add("map file " + path + " not used: " + err); return; }
+            Map = m; MapDir = Path.GetDirectoryName(path);
+            if (m.ZoneId != Terrain) Warnings.Add("map " + Path.GetFileName(path) + " is for zone " + m.ZoneId + " but the terrain is " + Terrain);
+            int expected = Game.MapCore.BlockExport.BuildBlocks(m).Count;          // 맵을 내보낸 Block.json 과 같은 행 수여야 보이는 것과 막히는 것이 같다(서버는 Block.json 으로 충돌을 판정한다)
+            if (expected != Blocks.Count) Warnings.Add("Block.json has " + Blocks.Count + " rows for zone " + Terrain + " but the map " + Path.GetFileName(path) + " has " + expected + " colliders: export the map again");
+            float ww = WorldMaxX - WorldMinX, wh = WorldMaxY - WorldMinY;
+            if (Math.Abs(m.WorldWidth - ww) > 1f || Math.Abs(m.WorldHeight - wh) > 1f)
+                Warnings.Add("map " + Path.GetFileName(path) + " is " + m.WorldWidth + "x" + m.WorldHeight + " world units but the zone is " + ww + "x" + wh);
         }
 
         /// <summary>
@@ -121,6 +163,7 @@ namespace GameViewer.Core.Data
                     allMonsters = U(o, "AllMonsterCount"); allBosses = U(o, "AllBossCount");
                 }
             }
+            d.LoadCombatPower(readTable);
             if (zoneId == GameViewer.Core.Logic.ZoneTheme.TestZone)
             {
                 if (terrainOverride != 0) d.Terrain = terrainOverride;
@@ -151,6 +194,33 @@ namespace GameViewer.Core.Data
                 r.Name = MiniJson.Str(o, "Name", "#" + r.Tier); r.UnlockLevel = U(o, "UnlockLevel"); r.PriceCurrencyId = U(o, "PriceCurrencyId"); r.Price = U(o, "Price");
                 r.Attack = U(o, "Attack"); r.AttackIntervalMs = U(o, "AttackIntervalMs"); r.HpBonusPermille = U(o, "HpBonusPermille"); r.DefenseBonusPermille = U(o, "DefenseBonusPermille");
                 d.PetTiers[r.Tier] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Consumable", true))
+            {
+                ConsumableInfoRow r = new ConsumableInfoRow { Id = U(o, "Id") };
+                if (r.Id == 0) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp");
+                d.Consumables[r.Id] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Shop", true))
+            {
+                ShopProductRow r = new ShopProductRow { Id = U(o, "Id"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")), CurrencyId = U(o, "CurrencyId"), Price = U(o, "Price"), DailyLimit = U(o, "DailyLimit") };
+                if (r.Id != 0 && r.ItemId != 0) d.ShopProducts.Add(r);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Package", true))
+            {
+                ShopPackageRow r = new ShopPackageRow { Id = U(o, "Id"), CurrencyId = U(o, "CurrencyId"), Price = U(o, "Price"), MinLevel = U(o, "MinLevel") };
+                if (r.Id == 0) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.Desc = MiniJson.Str(o, "Desc", "");
+                d.ShopPackages.Add(r);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "PackageReward", true))
+            {
+                uint no = U(o, "No"); if (no < 1 || no > 32) continue;
+                ShopPackageRow pk = null;
+                foreach (ShopPackageRow x in d.ShopPackages) if (x.Id == U(o, "PackageId")) { pk = x; break; }
+                if (pk == null) continue;
+                pk.Rewards.Add(new ShopPackageRewardRow { No = no, Level = U(o, "Level"), CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")) });
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Currency", true))
             {
@@ -273,6 +343,10 @@ namespace GameViewer.Core.Data
                     d.Spawns.Add(new SpawnRow { MonsterId = regular[i], Count = monsterCount, X = ox + step * (i % cols), Y = oy + step * (i / cols + bossRows), Radius = radius });
         }
 
+        // 표 이름 -> (읽은 텍스트, 파싱한 행). 존을 옮길 때마다 같은 표(특히 모든 존의 행이 든 Block.json)를 다시 파싱하지 않게 텍스트가 같으면 재사용한다.
+        // 행은 읽기만 하므로(바꾸는 코드가 없다) 여러 GameData 가 같은 행 객체를 나눠 써도 된다.
+        private static readonly Dictionary<string, KeyValuePair<string, List<Dictionary<string, object>>>> RowCache = new Dictionary<string, KeyValuePair<string, List<Dictionary<string, object>>>>();
+
         private static List<Dictionary<string, object>> Rows(GameData d, Func<string, string> readTable, string table, bool optional = false)
         {
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
@@ -280,6 +354,11 @@ namespace GameViewer.Core.Data
             {
                 string text = readTable(table);
                 if (text == null) { if (!optional) d.Warnings.Add(table + ".json not found"); return rows; }
+                lock (RowCache)
+                {
+                    KeyValuePair<string, List<Dictionary<string, object>>> hit;
+                    if (RowCache.TryGetValue(table, out hit) && string.Equals(hit.Key, text, StringComparison.Ordinal)) return hit.Value;
+                }
                 Dictionary<string, object> root = MiniJson.AsObject(MiniJson.Parse(text));
                 object arrObj;
                 List<object> arr = (root != null && root.TryGetValue(table, out arrObj)) ? MiniJson.AsArray(arrObj) : null;
@@ -289,6 +368,7 @@ namespace GameViewer.Core.Data
                     Dictionary<string, object> row = MiniJson.AsObject(o);
                     if (row != null) rows.Add(row);
                 }
+                lock (RowCache) RowCache[table] = new KeyValuePair<string, List<Dictionary<string, object>>>(text, rows);
             }
             catch (Exception e)
             {
@@ -296,6 +376,35 @@ namespace GameViewer.Core.Data
             }
             return rows;
         }
+
+        /// <summary>CombatPower.json(객체 하나)에서 가중치를 읽는다. 없거나 틀리면 기본값을 쓴다.</summary>
+        private void LoadCombatPower(Func<string, string> readTable)
+        {
+            try
+            {
+                string text = readTable("CombatPower");
+                Dictionary<string, object> o = text == null ? null : MiniJson.AsObject(MiniJson.Parse(text));
+                if (o == null) return;
+                GameViewer.Core.Logic.CombatPowerRule r = new GameViewer.Core.Logic.CombatPowerRule();
+                r.OffenseWeight = MiniJson.Num(o, "OffenseWeight", r.OffenseWeight); r.DefenseWeight = MiniJson.Num(o, "DefenseWeight", r.DefenseWeight); r.MaxHpWeight = MiniJson.Num(o, "MaxHpWeight", r.MaxHpWeight);
+                if (r.OffenseWeight >= 0 && r.DefenseWeight >= 0 && r.MaxHpWeight >= 0) CombatPower = r;
+            }
+            catch (Exception e) { Warnings.Add("CombatPower.json: " + e.Message); }
+        }
+
+        /// <summary>몬스터 하나의 전투력(표에 없으면 0). 한 번 구한 값은 기억한다.</summary>
+        public uint MonsterPower(uint monsterId)
+        {
+            uint p;
+            if (_monsterPower.TryGetValue(monsterId, out p)) return p;
+            MonsterRow r;
+            p = Monsters.TryGetValue(monsterId, out r) ? CombatPower.OfMonster(r.Attack, r.Defense, r.MaxHp, r.AttackIntervalMs) : 0u;
+            _monsterPower[monsterId] = p;
+            return p;
+        }
+
+        /// <summary>내 전투력(myPower) 대비 몬스터의 강함 단계.</summary>
+        public GameViewer.Core.Logic.StrengthTier MonsterTier(uint monsterId, uint myPower) { return GameViewer.Core.Logic.MonsterStrength.Tier(MonsterPower(monsterId), myPower); }
 
         public string HeroName(uint id) { HeroRow r; return Heroes.TryGetValue(id, out r) ? r.Name : "#" + id; }
         public string MonsterName(uint id) { MonsterRow r; return Monsters.TryGetValue(id, out r) ? r.Name : "#" + id; }

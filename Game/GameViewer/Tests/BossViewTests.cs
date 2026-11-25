@@ -103,6 +103,8 @@ namespace GameViewer.Tests
             now += 5000; Apply(w, Pk.Respawn(Boss, 50, 50, 1000, 1000, 0), now);
             T.Eq(1, e.BossPhase, "respawn at phase 1");
             T.Near(1000, e.GhostHp, 1e-3, "ghost hp reset on respawn");
+            bool again = false; foreach (ViewEffect fx in w.Effects) if (fx.Kind == EffectKind.Banner && fx.Text != null && fx.Text.Contains("재출현")) again = true;
+            T.Check(again, "a boss that respawns shows the warning banner again");
         }
 
         public static void GhostHpAndShake()

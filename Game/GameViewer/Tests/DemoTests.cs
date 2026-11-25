@@ -37,7 +37,7 @@ namespace GameViewer.Tests
         {
             ViewerConfig cfg = new ViewerConfig(); cfg.DataDir = Program.Dir("GameData"); cfg.HeroId = 1; cfg.CharId = 5000; cfg.ZoneId = 2;
             GameData d = GameData.Load(cfg.DataDir, 2);
-            T.Check(d.Gates.Count >= 3, "zone 2 has gates from ZoneLink");
+            T.Check(d.Gates.Count == 1, "zone 2 has its one gate (to zone 1) from ZoneLink");
             ViewerSession s = new ViewerSession(cfg, d);
             DemoDirector demo = new DemoDirector(s);
             demo.SetArrival(986, 500);

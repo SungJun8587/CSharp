@@ -96,6 +96,12 @@ namespace GameViewer.App.Render
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, System.Runtime.CompilerServices.StrongBox<int>> Versions = new System.Runtime.CompilerServices.ConditionalWeakTable<Image, System.Runtime.CompilerServices.StrongBox<int>>();
         public static void Touch(Image image) { if (image == null) return; lock (Versions) { Versions.GetOrCreateValue(image).Value++; } }
+        /// <summary>그림 파일을 읽어 사본 비트맵을 돌려준다(원본 파일 잠금을 바로 풀어 실행 중에도 파일을 덮어쓸 수 있다). 파일이 없으면 null.</summary>
+        public static Bitmap LoadCopy(string path)
+        {
+            if (!System.IO.File.Exists(path)) return null;
+            using (Bitmap raw = new Bitmap(path)) return new Bitmap(raw);
+        }
         public static int Version(Image image) { lock (Versions) { System.Runtime.CompilerServices.StrongBox<int> b; return Versions.TryGetValue(image, out b) ? b.Value : 0; } }
     }
 

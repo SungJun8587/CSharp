@@ -124,6 +124,7 @@ namespace GameViewer.App
             ViewerSession prev = _session;
             if (prev != null) { prev.Leave(); prev.Dispose(); }
             _session = new ViewerSession(_cfg, _data);
+            _uiData.SyncData(_data);
             if (!_demoMode && !_logoutRequested) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다(로그아웃이면 이어받지 않는다)
             if (_logoutRequested) _session.SuppressAutoLogin();
             _pilot = new AutoPilot(_session);
@@ -495,6 +496,7 @@ namespace GameViewer.App
             }
             foreach (KeyValuePair<uint, uint> kv in w.Wallet)
                 if (_uiData.Wallet.Get(kv.Key) != kv.Value) _uiData.Wallet.Set(kv.Key, kv.Value);
+            _uiData.SyncMail();
             if (_view.BagFlashSeq != _bagFlashSeen) { _bagFlashSeen = _view.BagFlashSeq; _ui.Dock.Flash(0, now, _view.BagFlashArgb); }          // 아이템이 가방 단추에 닿았다
             if (_ui.Dock.Items.Count > 0)
             {
@@ -568,7 +570,7 @@ namespace GameViewer.App
             try
             {
                 _drawSw.Restart();
-                _view.Cam3D = _gl != null ? _zcam : null;
+                _view.Cam3D = _gl != null && !MapZone ? _zcam : null;          // 맵 파일 존은 2D 로 그린다
 #if SKIA
                 if (_skia != null)
                 {
@@ -594,8 +596,10 @@ namespace GameViewer.App
                 // 그리는 중 예외가 나도 창이 멈추거나 빈 화면으로 굳지 않도록 한 번만 로그에 남기고 계속 진행한다
                 if (!_paintFailed) { _paintFailed = true; _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
             }
-            if (!PresentGl(true)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+            if (!PresentGl(true, MapZone)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
         }
+        /// <summary>지금 존이 맵 파일(.map.json)로 그려지는가(3D 지면 대신 2D 프레임을 그대로 보여 준다).</summary>
+        private bool MapZone { get { return _session != null && _session.Data != null && _session.Data.Map != null; } }
         private Bitmap _frame;
         private bool _paintFailed;
 #if SKIA
@@ -629,6 +633,7 @@ namespace GameViewer.App
             long now = Now;
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
+            UiNumberField.BlurAll();                                                    // UI 가 받지 않은 클릭(게임 화면): 숫자 칸 입력을 끝낸다
             if (_view.KeysOpen) { if (e.Button == MouseButtons.Left) ClickKeys(e.X, e.Y); return; }
             if (_view.SettingsOpen) { if (e.Button == MouseButtons.Left && !ClickSettings(e.X, e.Y)) { } return; }
             if (_view.MapOpen)
@@ -1536,11 +1541,12 @@ namespace GameViewer.App
         /// <summary>새 UI 창(가방/상점/우편/환경설정/도크/툴팁)을 OpenGL 캔버스로 그리는가. GL 을 못 쓰거나 GL UI 가 실패하면 false(GDI 로 그린다).</summary>
         private bool UiViaGl { get { return _gl != null && GlUiAllowed && !_gl.UiFailed && _phase == Phase.Playing; } }
 
-        private bool PresentGl(bool world)
+        private bool PresentGl(bool world, bool flat = false)
         {
             if (_gl == null) return false;
             Color c = world ? _renderer.LastClear : Color.Black;
-            try { return _gl.Present(_view.Width, _view.Height, world ? _zcam : null, world ? _renderer.GroundTex : null, _frame, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)_ui.Draw : null); }
+            bool ground3d = world && !flat;          // flat: 2D 프레임을 그대로(지면 3D 없이) 올리고 UI 만 GL 로 그린다
+            try { return _gl.Present(_view.Width, _view.Height, ground3d ? _zcam : null, ground3d ? _renderer.GroundTex : null, _frame, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)_ui.Draw : null); }
             catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine("GL 표시 오류: " + ex); } return true; }
         }
 

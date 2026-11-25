@@ -72,6 +72,13 @@ public static class Program
         s.Pets.Add(new PetRecord(1, 3, 40));
         s.Pets.Add(new PetRecord(2, 1, 0));
         s.ShopBuys.Add(new ShopBuyRecord(1, 20000, 3));
+        s.Packages.Add(new PackageRecord(2, 0b101));
+        MailRecord mail = new MailRecord { MailId = 4, Kind = MailKind.Item, Read = true, Title = "점검 보상", Body = "받으세요", ReceivedAt = 1_800_000_000, ExpireAt = 1_800_000_000 + 7 * 86400, ClaimedAt = 1_800_000_100 };
+        mail.Rewards.Add(new KeyValuePair<uint, uint>(1001, 5)); mail.Rewards.Add(new KeyValuePair<uint, uint>(1002, 30));
+        s.Mails.Add(mail);
+        MailRecord pm = new MailRecord { MailId = 5, Kind = MailKind.Package, Title = "패키지", ReceivedAt = 1_800_000_000 };
+        pm.Rewards.Add(new KeyValuePair<uint, uint>(1, 1)); pm.Rewards.Add(new KeyValuePair<uint, uint>(3, 1));
+        s.Mails.Add(pm);
         s.EquippedPet = 2;
         return s;
     }
@@ -109,11 +116,14 @@ public static class Program
         Check(back != null && back.Wallet.SequenceEqual(a.Wallet) && back.Skills.SequenceEqual(a.Skills) && back.Items.SequenceEqual(a.Items), "wallet / skills / items round trip");
         Check(back != null && back.Pets.SequenceEqual(a.Pets) && back.EquippedPet == 2, "pets round trip (levels, exp, equipped tier)");
         Check(back != null && back.ShopBuys.SequenceEqual(a.ShopBuys), "shop buys round trip");
-        Check(store.TablesWritten == 6 && store.SkippedSaves == 0, "first save writes every table");
+        Check(back != null && back.Packages.SequenceEqual(a.Packages), "packages round trip (claimed mask)");
+        Check(back != null && back.Mails.Count == 2 && back.Mails[0].MailId == 4 && back.Mails[0].Kind == MailKind.Item && back.Mails[0].Read && back.Mails[0].Title == "점검 보상" && back.Mails[0].Body == "받으세요" && back.Mails[0].ReceivedAt == 1_800_000_000u
+            && back.Mails[0].ExpireAt == 1_800_000_000u + 7 * 86400 && back.Mails[0].ClaimedAt == 1_800_000_100u && back.Mails[0].RewardText() == "1001,5;1002,30" && back.Mails[1].Kind == MailKind.Package && back.Mails[1].ClaimedAt == 0 && back.Mails[1].RewardText() == "1;3", "mails round trip (kind, times, claimed time, reward text)");
+        Check(store.TablesWritten == 8 && store.SkippedSaves == 0, "first save writes every table");
 
         // 그대로 다시 저장 -> DB 에 가지 않는다
         await store.SaveAsync(Make(1, 500), CancellationToken.None);
-        Check(store.SkippedSaves == 1 && store.TablesWritten == 6, "unchanged save is skipped");
+        Check(store.SkippedSaves == 1 && store.TablesWritten == 8, "unchanged save is skipped");
 
         // hp 만 바뀜 -> players 한 표만 쓴다. 자식 표는 건드리지 않는다는 것을 DB 를 직접 고쳐 둔 값이 남는 것으로 확인한다.
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
@@ -121,7 +131,7 @@ public static class Program
         await store.SaveAsync(Make(1, 400), CancellationToken.None);
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
         {
-            Check(store.TablesWritten == 7, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
+            Check(store.TablesWritten == 9, "hp change writes only the players row (tables written " + store.TablesWritten + ")");
             Check(await Scalar(c, "SELECT hp FROM players WHERE char_id = 1") == 400, "hp was saved");
             Check(await Scalar(c, "SELECT amount FROM player_currency WHERE char_id = 1 AND currency_id = 1") == 1, "unchanged child table was not rewritten");
         }

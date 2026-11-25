@@ -360,6 +360,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         player.Level = level;
         player.Exp = exp;
         RestoreShopBuys(player, restore);
+        RestorePackages(player, restore);
+        RestoreMails(player, restore);
         RestorePets(player, restore);                       // 장착한 판다의 영웅 보정이 능력치에 들어가므로 능력치보다 먼저 복원한다
         player.SetCombatStats(HeroStatsOf(player, hero));
         if (restore != null)
@@ -396,6 +398,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendInventory(player);
         foreach (uint cid in _currencies.CurrencyIds)
             SendCurrency(player, cid, 0);
+        SendShopState(player);
+        SendMailBox(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
         SendTerrainIfChanged(player);
     }
@@ -469,6 +473,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         player.Inventory.CopyTo(st.Items, PlayerState.MaxItems);
         SnapshotPets(player, st);
         SnapshotShopBuys(player, st);
+        SnapshotPackages(player, st);
+        SnapshotMails(player, st);
         if (player.IsAlive)
         {
             ZoneGateLink? g = ZoneLinkTable.Find(_gates, player.Pos, _minX, _minY, _maxX, _maxY, GateReach);
@@ -594,8 +600,23 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)ShopPacketType.BuyReq:
                     HandleShopBuy(player, packet);
                     break;
+                case (ZonePacketType)PackagePacketType.Req:
+                    HandlePackage(player, packet);
+                    break;
+                case (ZonePacketType)PackagePacketType.StateReq:
+                    HandleShopStateReq(player, packet);
+                    break;
                 case (ZonePacketType)AdminPacketType.Req:
                     HandleAdmin(player, packet);
+                    break;
+                case (ZonePacketType)MailPacketType.ListReq:
+                    HandleMailList(player, packet);
+                    break;
+                case (ZonePacketType)MailPacketType.Req:
+                    HandleMail(player, packet);
+                    break;
+                case (ZonePacketType)MailPacketType.SendReq:
+                    HandleMailSend(player, packet);
                     break;
                 case (ZonePacketType)TerrainPacketType.Req:
                     HandleTerrainReq(player, packet);
@@ -640,6 +661,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.SkillBook,
         (ZonePacketType)PetPacketType.BuyReq or (ZonePacketType)PetPacketType.EquipReq => RequestKind.SkillBook,       // 구매/장착은 스킬 구매/장착과 같은 빈도 제한을 나눠 쓴다
         (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)AdminPacketType.Req => RequestKind.SkillBook,
+        (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.SkillBook,       // 우편도 구매와 같은 빈도 제한을 나눠 쓴다
+        (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.SkillBook,     // 패키지/상점 상태도 구매와 같은 빈도 제한을 나눠 쓴다
         _ => RequestKind.Other,
     };
 

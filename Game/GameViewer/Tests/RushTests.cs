@@ -46,6 +46,13 @@ namespace GameViewer.Tests
             RoutePlanner sealed_ = new RoutePlanner(room, 0, 0, 160, 160);
             T.Check(sealed_.Find(10, 10, 80, 80) == null, "a sealed room has no route");
 
+            // 나무 고리: 넉넉한 여유 폭으로는 막혀도 좁은 길로는 빠져나갈 틈이 있으면 길을 찾는다(빽빽한 숲에서 길을 못 찾아 직선으로 부딪히는 일을 막는다)
+            List<BlockRow> ring = new List<BlockRow>();
+            for (int k = 0; k < 12; ++k) { double ang = k * Math.PI * 2 / 12; ring.Add(Circle(50f + (float)Math.Cos(ang) * 11f, 50f + (float)Math.Sin(ang) * 11f, 0.85f)); }
+            RoutePlanner rp = new RoutePlanner(ring, 0, 0, 100, 100);
+            p = rp.Find(50, 50, 90, 50);
+            T.Check(p != null && p.Count >= 1, "a ring of trees with narrow gaps still has a (tight) route out");
+
             // 장애물 가장자리에 붙어 서 있어도 빠져나가는 길을 찾는다
             List<BlockRow> tree = new List<BlockRow> { Circle(50, 50, 4) };
             RoutePlanner tp = new RoutePlanner(tree, 0, 0, 100, 100);

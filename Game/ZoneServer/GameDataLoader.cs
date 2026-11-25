@@ -474,10 +474,11 @@ public static class GameDataLoader
     }
 
     /// <summary>
-    /// Shop.json(상점 상품)을 읽는다. 선택이며 없으면 빈 상점을 돌려준다. 가격 재화는 재화 표에 있는 유료가 아닌 재화, 지급 아이템은 소모품 표에 있어야 한다.
+    /// Shop.json(상점 상품)과 Package.json/PackageReward.json(패키지 상품)을 읽는다. 모두 선택이며 없으면 빈 상점을 돌려준다.
+    /// 상품의 가격 재화는 재화 표에 있는 유료가 아닌 재화, 지급 아이템은 소모품 표에 있어야 한다. 패키지는 보상이 재화/소모품이고, levels 가 있으면 보상 레벨이 최대 레벨 이하여야 한다.
     /// 형식이 틀리거나 검증에 실패하면 null.
     /// </summary>
-    public static ShopData? LoadShop(string dir, CurrencyData currencies, ConsumableData consumables)
+    public static ShopData? LoadShop(string dir, CurrencyData currencies, ConsumableData consumables, LevelData? levels = null)
     {
         ShopData data = new ShopData();
         ReadResult read = ReadOptional(dir, ShopRow.FileName, out ShopTable? table, (t, e) => { });
@@ -492,13 +493,40 @@ public static class GameDataLoader
             }
         }
 
-        if (!data.Validate(currencies, consumables, GameConsts.MaxItemStack, Game.ZoneCommon.PlayerState.MaxShopLimits, out string error))
+        ReadResult pkgRead = ReadOptional(dir, PackageRow.FileName, out PackageTable? packages, (t, e) => { });
+        ReadResult rewardRead = ReadOptional(dir, PackageRewardRow.FileName, out PackageRewardTable? rewards, (t, e) => { });
+        if (pkgRead == ReadResult.Failed || rewardRead == ReadResult.Failed)
+            return null;
+        if (pkgRead == ReadResult.Ok)
+        {
+            foreach (PackageRow r in packages!.Package)
+            {
+                if (!Registered(data.AddPackage(new ShopData.Package { Id = r.Id, Name = r.Name ?? string.Empty, Desc = r.Desc ?? string.Empty, CurrencyId = r.CurrencyId, Price = r.Price, MinLevel = r.MinLevel }), "shop package", r.Id))
+                    return null;
+            }
+        }
+        if (rewardRead == ReadResult.Ok)
+        {
+            foreach (PackageRewardRow r in rewards!.PackageReward)
+            {
+                ShopData.Package? pkg = data.FindPackage(r.PackageId);
+                if (pkg == null)
+                {
+                    LogManager.Error("[GameData] package reward refers to an unknown package. packageId={0}, no={1}", r.PackageId, r.No);
+                    return null;
+                }
+                pkg.Rewards.Add(new ShopData.PackageReward { No = r.No, Level = r.Level, CurrencyId = r.CurrencyId, ItemId = r.ItemId, Count = r.Count });
+            }
+        }
+
+        if (!data.Validate(currencies, consumables, GameConsts.MaxItemStack, Game.ZoneCommon.PlayerState.MaxShopLimits, out string error)
+            || !data.ValidatePackages(currencies, consumables, levels != null ? levels.MaxLevel : 0u, GameConsts.MaxItemStack, Game.ZoneCommon.PlayerState.MaxPackages, out error))
         {
             LogManager.Error("[GameData] shop validation failed. {0}", error);
             return null;
         }
 
-        LogManager.Info("[GameData] loaded. shopProducts={0}", data.Count);
+        LogManager.Info("[GameData] loaded. shopProducts={0}, shopPackages={1}", data.Count, data.PackageCount);
         return data;
     }
 

@@ -42,7 +42,7 @@ namespace GameViewer.App.Render
             float k = w / ww;
             MapColors pal = MapPalette.For(ZoneTheme.Current);
 
-            string key = ZoneTheme.CurrentZoneId + "|" + (int)ZoneTheme.Current + "|" + (int)Math.Ceiling(w) + "x" + (int)Math.Ceiling(h) + "|" + d.Blocks.Count + "|" + d.Spawns.Count + "|" + d.Gates.Count;
+            string key = ZoneTheme.CurrentZoneId + "|" + (int)ZoneTheme.Current + "|" + (int)Math.Ceiling(w) + "x" + (int)Math.Ceiling(h) + "|" + d.Blocks.Count + "|" + d.Spawns.Count + "|" + d.Gates.Count + "|" + (d.Map != null ? "map" : "");
             if (_base == null || key != _key)
             {
                 if (_base != null) _base.Dispose();
@@ -63,9 +63,9 @@ namespace GameViewer.App.Render
                     if (layer != pass) continue;
                     float ex, ey; e.PosAt(now, out ex, out ey);
                     float cx = x + (ex - wx0) * k, cy = y + (ey - wy0) * k;
-                    if (pass == 0) Diamond(g, cx, cy, 2.3f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(200, 70, 46, 6));
+                    if (pass == 0) MapMarks.Diamond(g, _res, cx, cy, 2.3f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(200, 70, 46, 6));
                     else if (pass == 1) g.FillEllipse(_res.Brush(110, 130, 130, 136), cx - 1.6f, cy - 1.6f, 3.2f, 3.2f);
-                    else Dot(g, cx, cy, 2.3f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
+                    else MapMarks.Dot(g, _res, cx, cy, 2.3f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
                 }
             }
 
@@ -80,7 +80,7 @@ namespace GameViewer.App.Render
                 float pr = 5f + 13f * ph;
                 g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.6f), cx - pr, cy - pr, pr * 2, pr * 2);
                 g.FillEllipse(_res.Brush(70, 255, 190, 50), cx - 9f, cy - 9f, 18f, 18f);
-                Star(g, cx, cy, 6.2f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
+                MapMarks.Star(g, _res, cx, cy, 6.2f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
             }
 
             // 내가 가는 곳(이동 목적지)
@@ -142,33 +142,6 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 작은 도형
 
-        private void Dot(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            g.FillEllipse(_res.Brush(outline), cx - r - 1f, cy - r - 1f, (r + 1f) * 2, (r + 1f) * 2);
-            g.FillEllipse(_res.Brush(fill), cx - r, cy - r, r * 2, r * 2);
-            g.FillEllipse(_res.Brush(110, 255, 255, 255), cx - r * 0.55f, cy - r * 0.6f, r * 0.8f, r * 0.7f);
-        }
-
-        private void Diamond(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            PointF[] p = new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy), new PointF(cx, cy + r), new PointF(cx - r, cy) };
-            using (Pen o = new Pen(outline, 1.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
-            g.FillPolygon(_res.Brush(fill), p);
-        }
-
-        private void Star(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            PointF[] p = new PointF[10];
-            for (int i = 0; i < 10; ++i)
-            {
-                double a = -Math.PI / 2 + i * Math.PI / 5;
-                float rr = (i % 2 == 0) ? r : r * 0.45f;
-                p[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr);
-            }
-            using (Pen o = new Pen(outline, 2.2f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
-            g.FillPolygon(_res.Brush(fill), p);
-        }
-
         /// <summary>작은 글자 칩. right 이면 (x, y)가 칩의 오른쪽 위 모서리다.</summary>
         private void Chip(IGfx g, string text, float x, float y, bool right, Color textColor, Color accent)
         {
@@ -214,6 +187,8 @@ namespace GameViewer.App.Render
                 // 바탕: 왼쪽 위가 밝고 오른쪽 아래가 어두운 그라데이션
                 using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Col.Light(pal.Bg, 0.12f), Col.Dark(pal.Bg, 0.28f), LinearGradientMode.ForwardDiagonal))
                     g.FillPath(bg, mp);
+                if (d.Map != null)          // 맵 파일 존: 지형 바탕을 맵 그림으로
+                    MapOverview.Draw(g, d.Map, x - wx0 * k, y - wy0 * k, x + (d.Map.WorldWidth - wx0) * k, y + (d.Map.WorldHeight - wy0) * k);
 
                 // 격자(100 단위)
                 float gx = (float)Math.Ceiling(wx0 / 100f) * 100f;

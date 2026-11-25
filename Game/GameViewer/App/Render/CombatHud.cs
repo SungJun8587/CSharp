@@ -8,6 +8,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using GameViewer.Core;
 using GameViewer.Core.Data;
+using GameViewer.Core.Logic;
 using GameViewer.Core.World;
 
 namespace GameViewer.App.Render
@@ -174,7 +175,18 @@ namespace GameViewer.App.Render
             Ui.Frame(g, _res, x, y, w, h, 10, t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
             string name = s.World.NameOf(t);
             Color nc = t.IsBoss ? Color.FromArgb(255, 214, 90) : (t.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
-            _res.OutlinedText(g, (t.IsBoss ? "★ " : "") + name + (t.Dead ? " (사망)" : ""), _res.Bold, nc, x + 12, y + 5, _left);
+            StrengthTier tier = StrengthTier.Unknown;
+            if (t.IsMonster && !t.IsBoss && !t.Dead) tier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
+            float nameX = x + 12;
+            if (tier != StrengthTier.Unknown) { StrengthColors.DrawMark(g, _res, tier, nameX + 6f, y + 14f, 11f); nameX += 18f; }       // 이름 앞 강함 마크
+            _res.OutlinedText(g, (t.IsBoss ? "★ " : "") + name + (t.Dead ? " (사망)" : ""), _res.Bold, nc, nameX, y + 5, _left);
+            if (t.IsMonster && !t.Dead)
+            {
+                uint mp = s.Data.MonsterPower(t.TemplateId);
+                StrengthTier textTier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
+                if (textTier != StrengthTier.Unknown)
+                    _res.OutlinedText(g, MonsterStrength.Label(textTier) + "  전투력 " + mp.ToString("N0"), _res.Small, StrengthColors.Of(textTier, Color.White), x + w - 10, y + 7, _right);
+            }
             float ratio = t.MaxHp > 0 ? Math.Max(0f, Math.Min(1f, t.Hp / (float)t.MaxHp)) : 0f;
             float ghost = t.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, t.GhostHp / (float)t.MaxHp)) : ratio;
             Color tt, tb;

@@ -14,7 +14,9 @@ public static class PlayerStateFingerprint
     public const int Items = 3;       // player_items
     public const int Pets = 4;        // player_pet (판다 펫: 단계별 레벨/경험치, 장착 여부)
     public const int ShopBuys = 5;    // player_shop_buy (상점 일일 구매 기록)
-    public const int SectionCount = 6;
+    public const int Packages = 6;    // player_package (패키지 구매 기록과 받은 보상)
+    public const int Mails = 7;       // player_mail (우편함: 제목/내용/받은 때/기한/받은 때/보상)
+    public const int SectionCount = 8;
 
     public const uint PlayerBit = 1u << Player;
     public const uint WalletBit = 1u << Wallet;
@@ -22,6 +24,15 @@ public static class PlayerStateFingerprint
     public const uint ItemsBit = 1u << Items;
     public const uint PetsBit = 1u << Pets;
     public const uint ShopBuysBit = 1u << ShopBuys;
+    public const uint PackagesBit = 1u << Packages;
+    public const uint MailsBit = 1u << Mails;
+
+    private static void AddText(ref Hash64 h, string s)
+    {
+        h.Add(s.Length);
+        foreach (char c in s)
+            h.Add((uint)c);
+    }
 
     /// <summary>구역별 지문. 저장 대상이 되는 모든 값(순서 포함)이 들어간다. CharId 는 키라서 넣지 않는다.</summary>
     public static ulong[] Compute(PlayerState s)
@@ -57,6 +68,23 @@ public static class PlayerStateFingerprint
         b.Add(s.ShopBuys.Count);
         for (int n = 0; n < s.ShopBuys.Count; ++n) { b.Add(s.ShopBuys[n].ProductId); b.Add(s.ShopBuys[n].Day); b.Add(s.ShopBuys[n].Count); }
         h[ShopBuys] = b.Value;
+
+        Hash64 g = Hash64.Create();
+        g.Add(s.Packages.Count);
+        for (int n = 0; n < s.Packages.Count; ++n) { g.Add(s.Packages[n].PackageId); g.Add(s.Packages[n].ClaimedMask); }
+        h[Packages] = g.Value;
+
+        Hash64 m = Hash64.Create();
+        m.Add(s.Mails.Count);
+        for (int n = 0; n < s.Mails.Count; ++n)
+        {
+            MailRecord r = s.Mails[n];
+            m.Add(r.MailId); m.Add((uint)r.Kind); m.Add(r.Read); m.Add(r.ReceivedAt); m.Add(r.ExpireAt); m.Add(r.ClaimedAt);
+            AddText(ref m, r.Title); AddText(ref m, r.Body);
+            m.Add(r.Rewards.Count);
+            foreach (KeyValuePair<uint, uint> kv in r.Rewards) { m.Add(kv.Key); m.Add(kv.Value); }
+        }
+        h[Mails] = m.Value;
 
         return h;
     }

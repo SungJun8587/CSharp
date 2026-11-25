@@ -64,6 +64,58 @@ namespace GameViewer.App.Render
             g.FillPolygon(res.Brush(235, 248, 220, 140), new PointF[] { new PointF(x + w + 9, cy), new PointF(x + w + 4, cy - 4), new PointF(x + w + 1, cy), new PointF(x + w + 4, cy + 4) });
         }
 
+        /// <summary>
+        /// 내 영웅 머리 위 명판(상용 게임 스타일): 양끝이 투명하게 사라지는 이름 띠 + 금빛 밑줄, 막대 왼쪽 끝에 겹친 레벨 배지,
+        /// 금테 체력바(10% 눈금, 피격 잔상, 윗면 광택), 막대 안 가운데 "현재 / 최대". 체력이 30% 미만이면 붉게 맥동한다.
+        /// cy 는 이름 줄의 가운데, 막대는 cy + 12 에서 시작한다. 이름 글씨와 숫자 모두 세로 가운데 맞춤(Resources.Center)이라 y 는 글줄의 가운데다.
+        /// </summary>
+        public static void HeroPlate(IGfx g, Resources res, Font nameFont, Font numFont, string name, Color nameColor, uint level, float cx, float cy,
+            float barW, float barH, float ratio, float ghost, int hp, int maxHp, Color top, Color bot, long now)
+        {
+            float tw = g.MeasureString(name, nameFont).Width;
+            float nw = Math.Max(70f, tw + 46f), nh = 20f, nx = cx - nw / 2f, ny = cy - nh / 2f;
+            using (LinearGradientBrush l = GfxBrush.Linear(new RectangleF(nx, ny, nw / 2f + 1f, nh), Color.FromArgb(0, 12, 10, 8), Color.FromArgb(165, 12, 10, 8), LinearGradientMode.Horizontal))
+                g.FillRectangle(l, nx, ny, nw / 2f, nh);
+            using (LinearGradientBrush r = GfxBrush.Linear(new RectangleF(cx, ny, nw / 2f + 1f, nh), Color.FromArgb(165, 12, 10, 8), Color.FromArgb(0, 12, 10, 8), LinearGradientMode.Horizontal))
+                g.FillRectangle(r, cx, ny, nw / 2f, nh);
+            using (LinearGradientBrush u1 = GfxBrush.Linear(new RectangleF(nx, ny + nh - 1.5f, nw / 2f + 1f, 2f), Color.FromArgb(0, 236, 200, 120), Color.FromArgb(200, 236, 200, 120), LinearGradientMode.Horizontal))
+                g.FillRectangle(u1, nx, ny + nh - 1.5f, nw / 2f, 1.5f);
+            using (LinearGradientBrush u2 = GfxBrush.Linear(new RectangleF(cx, ny + nh - 1.5f, nw / 2f + 1f, 2f), Color.FromArgb(200, 236, 200, 120), Color.FromArgb(0, 236, 200, 120), LinearGradientMode.Horizontal))
+                g.FillRectangle(u2, cx, ny + nh - 1.5f, nw / 2f, 1.5f);
+            res.OutlinedText(g, name, nameFont, nameColor, cx, cy, res.Center);
+
+            float x = cx - barW / 2f, y = cy + 12f;
+            ratio = Math.Max(0f, Math.Min(1f, ratio));
+            if (ratio < 0.3f)
+            {
+                int a = 40 + (int)(80 * (0.5 + 0.5 * Math.Sin(now / 160.0)));
+                using (GraphicsPath gl = P.RoundPath(x - 4, y - 4, barW + 8, barH + 8, barH / 2f + 4f)) g.DrawPath(res.Pen(a, 255, 60, 50, 4f), gl);
+            }
+            using (GraphicsPath fr = P.RoundPath(x - 2, y - 2, barW + 4, barH + 4, barH / 2f + 2f))
+            using (LinearGradientBrush eb = GfxBrush.Linear(new RectangleF(x - 2, y - 2, barW + 4, barH + 5), Color.FromArgb(255, 248, 220, 140), Color.FromArgb(255, 120, 86, 34), LinearGradientMode.Vertical))
+            using (Pen ep = new Pen(eb, 1.6f))
+                g.DrawPath(ep, fr);
+            HpBar(g, res, x, y, barW, barH, ratio, ghost, top, bot, true);
+            for (int k = 1; k < 10; ++k) g.DrawLine(res.Pen(k == 5 ? 70 : 38, 0, 0, 0, 1f), x + barW * k / 10f, y + 2f, x + barW * k / 10f, y + barH - 2f);
+            res.OutlinedText(g, hp.ToString("N0") + " / " + maxHp.ToString("N0"), numFont, Color.White, cx + 6f, y + barH / 2f, res.Center);
+
+            // 레벨 배지: 막대 왼쪽 끝에 걸친 금테 원
+            float br = barH * 0.5f + 5.5f, bx = x - 3f, by = y + barH / 2f;
+            using (GraphicsPath ring = new GraphicsPath())
+            {
+                ring.AddEllipse(bx - br, by - br, br * 2f, br * 2f);
+                using (LinearGradientBrush rb = GfxBrush.Linear(new RectangleF(bx - br, by - br, br * 2f, br * 2f + 1f), Color.FromArgb(255, 252, 228, 150), Color.FromArgb(255, 126, 90, 36), LinearGradientMode.Vertical))
+                    g.FillPath(rb, ring);
+            }
+            using (GraphicsPath inner = new GraphicsPath())
+            {
+                inner.AddEllipse(bx - br + 2f, by - br + 2f, br * 2f - 4f, br * 2f - 4f);
+                using (LinearGradientBrush ib = GfxBrush.Linear(new RectangleF(bx - br, by - br, br * 2f, br * 2f + 1f), Color.FromArgb(255, 48, 52, 70), Color.FromArgb(255, 12, 12, 22), LinearGradientMode.Vertical))
+                    g.FillPath(ib, inner);
+            }
+            res.OutlinedText(g, level.ToString(), numFont, Color.FromArgb(255, 246, 214, 130), bx, by, res.Center);
+        }
+
         public static void HpColors(float ratio, out Color top, out Color bot)
         {
             Color c = WorldRenderer.HpColor(ratio);

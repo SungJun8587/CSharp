@@ -20,13 +20,20 @@ namespace GameViewer.Core.Logic
     {
         public const float Cell = 2f;           // 계산 격자 한 칸(unit)
         public const float Pad = 1.0f;          // 장애물을 키우는 여유 폭(서버의 몸 크기 여유 0.5 보다 넉넉하게)
+        public const float TightPad = 0.45f;    // 빽빽한 숲에서 넉넉한 길이 없을 때만 쓰는 좁은 여유 폭(서버의 몸 크기 여유 0.5 에 거의 붙는다)
 
-        private readonly float _minX, _minY;
+        private readonly float _minX, _minY, _maxX, _maxY, _pad;
+        private readonly IList<BlockRow> _blocks;
+        private RoutePlanner _tight;            // 넉넉한 길을 못 찾았을 때 쓰는 좁은 여유 폭 계획기(처음 필요할 때 만든다)
         private readonly int _w, _h;
         private readonly byte[] _blocked;       // 1 = 지나갈 수 없음
+        private float[] _cost; private int[] _from, _stamp; private int _gen;      // 경로 탐색 작업 배열(호출마다 새로 잡지 않고 세대 번호로 비운다. 한 스레드에서만 쓴다)
 
-        public RoutePlanner(IList<BlockRow> blocks, float minX, float minY, float maxX, float maxY)
+        public RoutePlanner(IList<BlockRow> blocks, float minX, float minY, float maxX, float maxY) : this(blocks, minX, minY, maxX, maxY, Pad) { }
+
+        private RoutePlanner(IList<BlockRow> blocks, float minX, float minY, float maxX, float maxY, float pad)
         {
+            _blocks = blocks; _maxX = maxX; _maxY = maxY; _pad = pad;
             _minX = minX; _minY = minY;
             _w = Math.Max(1, (int)Math.Ceiling((maxX - minX) / Cell) + 1);
             _h = Math.Max(1, (int)Math.Ceiling((maxY - minY) / Cell) + 1);
@@ -43,8 +50,8 @@ namespace GameViewer.Core.Logic
         private void Paint(BlockRow b)
         {
             float x0, y0, x1, y1;
-            if (b.IsCircle) { x0 = b.X - b.R - Pad; y0 = b.Y - b.R - Pad; x1 = b.X + b.R + Pad; y1 = b.Y + b.R + Pad; }
-            else { x0 = b.X - Pad; y0 = b.Y - Pad; x1 = b.X + b.W + Pad; y1 = b.Y + b.H + Pad; }
+            if (b.IsCircle) { x0 = b.X - b.R - _pad; y0 = b.Y - b.R - _pad; x1 = b.X + b.R + _pad; y1 = b.Y + b.R + _pad; }
+            else { x0 = b.X - _pad; y0 = b.Y - _pad; x1 = b.X + b.W + _pad; y1 = b.Y + b.H + _pad; }
             int cx0 = Math.Max(0, CellX(x0)), cx1 = Math.Min(_w - 1, CellX(x1)), cy0 = Math.Max(0, CellY(y0)), cy1 = Math.Min(_h - 1, CellY(y1));
             for (int cy = cy0; cy <= cy1; ++cy)
                 for (int cx = cx0; cx <= cx1; ++cx)
@@ -55,7 +62,7 @@ namespace GameViewer.Core.Logic
                     if (b.IsCircle)
                     {
                         float nx = Math.Max(rx0, Math.Min(b.X, rx1)), ny = Math.Max(ry0, Math.Min(b.Y, ry1));
-                        float dx = nx - b.X, dy = ny - b.Y, rr = b.R + Pad;
+                        float dx = nx - b.X, dy = ny - b.Y, rr = b.R + _pad;
                         hit = dx * dx + dy * dy < rr * rr;
                     }
                     else hit = rx1 > x0 && rx0 < x1 && ry1 > y0 && ry0 < y1;
@@ -88,16 +95,24 @@ namespace GameViewer.Core.Logic
         /// <summary>(sx,sy) 에서 (tx,ty) 까지 경유점 목록(출발점 제외, 도착점 포함). 길이 없으면 null. 목적지가 막힌 칸이면 가장 가까운 빈 칸까지 간다.</summary>
         public List<RoutePoint> Find(float sx, float sy, float tx, float ty)
         {
+            List<RoutePoint> r = FindCore(sx, sy, tx, ty);
+            if (r != null || _pad <= TightPad) return r;
+            if (_tight == null) _tight = new RoutePlanner(_blocks, _minX, _minY, _maxX, _maxY, TightPad);
+            return _tight.FindCore(sx, sy, tx, ty);          // 넉넉한 길이 없으면(빽빽한 숲) 좁은 길이라도 찾는다. 길이 아주 없을 때만 null
+        }
+
+        private List<RoutePoint> FindCore(float sx, float sy, float tx, float ty)
+        {
             List<RoutePoint> res = new List<RoutePoint>();
             if (LineClear(sx, sy, tx, ty, 3f)) { res.Add(new RoutePoint(tx, ty)); return res; }
 
             int s = NearestFree(CellX(sx), CellY(sy), 4), g = NearestFree(CellX(tx), CellY(ty), 8);
             if (s < 0 || g < 0) return null;
-            float[] cost = new float[_w * _h];
-            for (int i = 0; i < cost.Length; ++i) cost[i] = float.MaxValue;
-            int[] from = new int[_w * _h];
+            if (_cost == null) { _cost = new float[_w * _h]; _from = new int[_w * _h]; _stamp = new int[_w * _h]; }
+            if (++_gen == int.MaxValue) { Array.Clear(_stamp, 0, _stamp.Length); _gen = 1; }
+            float[] cost = _cost; int[] from = _from, stamp = _stamp; int gen = _gen;          // stamp[i] == gen 인 칸만 이번 탐색에서 값이 있다
             PriorityQueue<int, float> open = new PriorityQueue<int, float>();
-            cost[s] = 0f; from[s] = -1; open.Enqueue(s, Heur(s, g));
+            stamp[s] = gen; cost[s] = 0f; from[s] = -1; open.Enqueue(s, Heur(s, g));
             bool found = false;
             int gx = g % _w, gy = g / _w;
             while (open.TryDequeue(out int cur, out float pr))
@@ -115,7 +130,7 @@ namespace GameViewer.Core.Logic
                         if (_blocked[ni] != 0) continue;
                         if (dx != 0 && dy != 0 && (_blocked[cy * _w + nx] != 0 || _blocked[ny * _w + cx] != 0)) continue;     // 모서리를 베고 지나가지 않는다
                         float nc = cost[cur] + (dx != 0 && dy != 0 ? 1.4142f : 1f);
-                        if (nc < cost[ni]) { cost[ni] = nc; from[ni] = cur; open.Enqueue(ni, nc + Heur(ni, g)); }
+                        if (stamp[ni] != gen || nc < cost[ni]) { stamp[ni] = gen; cost[ni] = nc; from[ni] = cur; open.Enqueue(ni, nc + Heur(ni, g)); }
                     }
             }
             if (!found) return null;

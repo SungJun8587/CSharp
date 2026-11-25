@@ -1,0 +1,8 @@
+{
+  "OffenseWeight": 10.0,
+  "DefenseWeight": 5.0,
+  "MaxHpWeight": 1.0,
+  "MaxMpWeight": 0.5,
+  "RegenWeight": 2.0,
+  "SkillWeight": 20.0
+}

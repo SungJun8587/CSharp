@@ -54,7 +54,7 @@ namespace GameViewer.Core.Ui
         public UiButton ClaimAllButton { get { return _claimAll; } }
         public UiSlotGrid Attach { get { return _attach; } }
 
-        public override void OnOpen() { Detail(); }
+        public override void OnOpen() { _backend.Refresh(); Detail(); }
         public override void OnClose() { _box.Changed -= OnBoxChanged; }
 
         private UiMail Selected { get { return _list.Selected >= 0 && _list.Selected < _box.Mails.Count ? _box.Mails[_list.Selected] : null; } }
@@ -86,8 +86,8 @@ namespace GameViewer.Core.Ui
             c.Icon(ik, 0, new UiRect(r.X + 8, r.Y + 11, 34, 34), 0);
             int col = m.Read ? UiTheme.TextDim : UiTheme.Text;
             c.Text(m.Title, new UiRect(r.X + 50, r.Y + 8, r.W - 50 - 18, 20), new UiTextStyle(13, col, UiAlign.Left, !m.Read));
-            string sub = m.Sender + "  ·  " + (m.DaysLeft <= 0 ? "오늘 만료" : m.DaysLeft + "일 남음");
-            c.Text(sub, new UiRect(r.X + 50, r.Y + 29, r.W - 50 - 6, 16), new UiTextStyle(11, m.DaysLeft <= 3 ? UiTheme.Bad : UiTheme.TextDim));
+            string sub = m.Sender + "  ·  " + (m.DaysLeft < 0 ? "기한 없음" : m.DaysLeft == 0 ? "오늘 만료" : m.DaysLeft + "일 남음");
+            c.Text(sub, new UiRect(r.X + 50, r.Y + 29, r.W - 50 - 6, 16), new UiTextStyle(11, m.DaysLeft >= 0 && m.DaysLeft <= 3 ? UiTheme.Bad : UiTheme.TextDim));
             if (!m.Read) c.Fill(new UiRect(r.Right - 16, r.Y + 11, 8, 8), unchecked((int)0xFFE0503F), 4);
         }
 

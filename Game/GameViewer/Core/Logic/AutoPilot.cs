@@ -27,6 +27,7 @@ namespace GameViewer.Core.Logic
         private long _roamSinceMs;
         private int _blockedHits;
         private long _seenCorrectMs;
+        private RoutePlanner _planner; private GameData _planData;      // 장애물을 피하는 경로 계산(존 데이터가 바뀌면 다시 만든다)
 
         public PilotMode Mode = PilotMode.Off;
         public ulong TargetId;
@@ -128,12 +129,40 @@ namespace GameViewer.Core.Logic
         private Entity ResolveTarget(long now, WorldModel w)
         {
             Entity t = TargetId != 0 ? w.Find(TargetId) : null;
-            if (t != null && !t.Dead && !IsBlacklisted(t.Id, now)) return t;
+            if (t != null && !t.Dead && !IsBlacklisted(t.Id, now))
+            {
+                if (Mode == PilotMode.Auto && !t.IsBoss) { Entity b = FindNearBoss(now, w); if (b != null) { TargetId = b.Id; _blockedHits = 0; return b; } }     // 졸개를 치던 중에도 보스가 가까우면 보스로 바꾼다
+                return t;
+            }
 
             if (Mode == PilotMode.Chase) return null;      // 지정 대상이 사라지면 종료
+            return PickAuto(now, w);
+        }
 
-            // Auto: 가장 가까운 살아있는 몬스터
+        /// <summary>보스가 이 거리 안에 있으면 졸개보다 보스를 먼저 친다(보스가 졸개를 계속 불러내서 가까운 졸개만 치다 보스는 한 대도 못 치는 일을 막는다).</summary>
+        public const float BossPriorityRange = 16f;
+
+        private Entity FindNearBoss(long now, WorldModel w)
+        {
             float sx, sy; w.Self.PosAt(now, out sx, out sy);
+            Entity boss = null; float bossD2 = BossPriorityRange * BossPriorityRange;
+            foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
+            {
+                Entity e = kv.Value;
+                if (!e.IsMonster || !e.IsBoss || e.Dead || IsBlacklisted(e.Id, now)) continue;
+                float ex, ey; e.PosAt(now, out ex, out ey);
+                float d2 = (ex - sx) * (ex - sx) + (ey - sy) * (ey - sy);
+                if (d2 <= bossD2) { bossD2 = d2; boss = e; }
+            }
+            return boss;
+        }
+
+        private Entity PickAuto(long now, WorldModel w)
+        {
+            // Auto: 가까운 보스가 있으면 보스, 아니면 가장 가까운 살아있는 몬스터
+            float sx, sy; w.Self.PosAt(now, out sx, out sy);
+            Entity boss = FindNearBoss(now, w);
+            if (boss != null) { if (TargetId != boss.Id) { TargetId = boss.Id; _blockedHits = 0; } return boss; }
             Entity best = null; float bestD2 = float.MaxValue;
             foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
             {
@@ -194,7 +223,31 @@ namespace GameViewer.Core.Logic
             if (now - _lastMoveMs < 300) return;
             bool far = float.IsNaN(_lastDestX) || Math.Abs(_lastDestX - x) > minDelta || Math.Abs(_lastDestY - y) > minDelta;
             if (!far && _s.World.Self.Moving) return;
-            if (_s.MoveTo(x, y, now, false)) { _lastMoveMs = now; _lastDestX = x; _lastDestY = y; }
+            float wx = x, wy = y;
+            NextWaypoint(now, ref wx, ref wy);
+            if (_s.MoveTo(wx, wy, now, false)) { _lastMoveMs = now; _lastDestX = x; _lastDestY = y; }
+        }
+
+        // 서버는 이동을 직선으로만 검사해서, 가는 길에 나무/바위가 있으면 그 앞에서 막힌다(위치 보정 Blocked).
+        // 숲이 빽빽한 존에서도 자동 전투가 멈추지 않도록, 목적지까지의 경로를 계획해 다음 경유점으로만 이동을 요청한다.
+        // 경유점에 닿아 멈추면 다음 호출에서 다시 계획한다. 길을 못 찾으면(목적지가 막힌 곳 등) 예전처럼 목적지로 곧장 요청한다.
+        private void NextWaypoint(long now, ref float x, ref float y)
+        {
+            GameData d = _s.Data;
+            if (d == null || d.Blocks == null || d.Blocks.Count == 0) return;
+            if (_planner == null || !ReferenceEquals(_planData, d))
+            {
+                _planner = new RoutePlanner(d.Blocks, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY);
+                _planData = d;
+            }
+            float sx, sy; _s.World.Self.PosAt(now, out sx, out sy);
+            List<RoutePoint> path = _planner.Find(sx, sy, x, y);
+            if (path == null || path.Count == 0) return;
+            for (int i = 0; i < path.Count; ++i)
+            {
+                float dx = path[i].X - sx, dy = path[i].Y - sy;
+                if (i == path.Count - 1 || dx * dx + dy * dy > 1.0f) { x = path[i].X; y = path[i].Y; return; }      // 발밑 경유점은 건너뛴다
+            }
         }
     }
 }

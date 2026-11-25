@@ -149,7 +149,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             if (currencyData != null)
                 petData = GameDataLoader.LoadPets(options.GameDataDir, currencyData);
             if (currencyData != null && consumableData != null)
-                shopData = GameDataLoader.LoadShop(options.GameDataDir, currencyData, consumableData);
+                shopData = GameDataLoader.LoadShop(options.GameDataDir, currencyData, consumableData, levelData);
             if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);

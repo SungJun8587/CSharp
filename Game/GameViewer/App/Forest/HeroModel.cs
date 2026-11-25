@@ -518,6 +518,6 @@ namespace GameViewer.App.Forest
             return HeroModel.Build(kind, 0f, false, HeroPose.Lerp(keys[i], keys[i + 1], Smooth(f - i)));
         }
 
-        static float Smooth(float x) { x = Math.Max(0f, Math.Min(1f, x)); return x * x * (3 - 2 * x); }
+        static float Smooth(float x) { return Mx.Smooth(0f, 1f, x); }
     }
 }

@@ -34,7 +34,7 @@ namespace GameViewer.App.Render
         public static RectangleF MapArea(ViewState v)
         {
             RectangleF w = MapWindow(v);
-            return new RectangleF(w.X + 14, w.Y + 46, w.Width - 28, w.Height - 46 - 38);
+            return new RectangleF(w.X + 14, w.Y + 46, w.Width - 28, w.Height - 46 - 60);        // 아래에 범례 두 줄(몬스터 강함 / 표식)
         }
 
         /// <summary>현재 보기 상태(확대/중심)로 월드맵 좌표 변환기를 만든다.</summary>
@@ -76,6 +76,7 @@ namespace GameViewer.App.Render
             // 지형 바탕: 왼쪽 위가 밝은 대각선 그라데이션
             using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x0, y0, Math.Max(1f, x1 - x0), Math.Max(1f, y1 - y0) + 1f), Col.Light(pal.Bg, 0.14f), Col.Dark(pal.Bg, 0.3f), LinearGradientMode.ForwardDiagonal))
                 g.FillRectangle(bg, x0, y0, x1 - x0, y1 - y0);
+            if (d.Map != null) MapOverview.Draw(g, d.Map, m.ToScreenX(0), m.ToScreenY(0), m.ToScreenX(d.Map.WorldWidth), m.ToScreenY(d.Map.WorldHeight));          // 맵 파일 존: 지형 바탕을 맵 그림으로
             DrawGrid(g, d, m, area);
 
             // 몬스터 서식지: 가운데가 진한 붉은 빛 + 얇은 점선 테두리
@@ -85,7 +86,8 @@ namespace GameViewer.App.Render
                 float cx = m.ToScreenX(sp.X), cy = m.ToScreenY(sp.Y), r = Math.Max(5f, sp.Radius * m.Scale);
                 if (cx + r < area.X || cx - r > area.Right || cy + r < area.Y || cy - r > area.Bottom) continue;
                 bool boss = d.Bosses.ContainsKey(sp.MonsterId);
-                Color hc = boss ? Color.FromArgb(255, 196, 64) : Color.FromArgb(236, 92, 80);
+                StrengthTier tier = d.MonsterTier(sp.MonsterId, s.World.MyCombatPower);
+                Color hc = boss ? Color.FromArgb(255, 196, 64) : StrengthColors.Of(tier, Color.FromArgb(236, 92, 80));      // 서식지 색 = 내 전투력 대비 강함 단계
                 using (GraphicsPath ep = P.EllipsePath(cx, cy, r, r))
                 using (PathGradientBrush pb = new PathGradientBrush(ep))
                 {
@@ -94,10 +96,19 @@ namespace GameViewer.App.Render
                     g.FillPath(pb, ep);
                 }
                 using (Pen dp = new Pen(Color.FromArgb(boss ? 170 : 110, hc), 1f)) { dp.DashStyle = DashStyle.Dot; g.DrawEllipse(dp, cx - r, cy - r, r * 2, r * 2); }
+                Bitmap icon = MonsterIcons.Get(sp.MonsterId);
+                float isz = Math.Max(16f, Math.Min(boss ? 32f : 26f, r * 1.5f));          // 서식지가 작게 보이면 아이콘도 작게
+                if (icon != null)
+                {
+                    InterpolationMode oldIm = g.InterpolationMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(icon, new RectangleF(cx - isz / 2f, cy - isz / 2f - 3f, isz, isz));
+                    g.InterpolationMode = oldIm;
+                }
                 if (boss || m.Zoom >= 1.8f)
                 {
-                    string nm = (boss ? "★ " : "") + d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "");
-                    _res.OutlinedText(g, nm, _res.Small, boss ? Color.FromArgb(255, 226, 140) : Color.FromArgb(255, 204, 198), cx, cy - 7, _center);
+                    string nm = (boss ? "★ " : "") + d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "") + (tier != StrengthTier.Unknown ? "  [" + MonsterStrength.Label(tier) + "]" : "");
+                    _res.OutlinedText(g, nm, _res.Small, boss ? Color.FromArgb(255, 226, 140) : StrengthColors.Of(tier, Color.FromArgb(255, 204, 198)), cx, icon != null ? cy + isz / 2f - 1f : cy - 7f, _center);
                 }
             }
             // 장애물: 그림자 + 위가 밝은 그라데이션 + 윤곽
@@ -156,9 +167,9 @@ namespace GameViewer.App.Render
                     float ex, ey; e.PosAt(now, out ex, out ey);
                     float sx = m.ToScreenX(ex), sy = m.ToScreenY(ey);
                     if (sx < area.X - 6 || sx > area.Right + 6 || sy < area.Y - 6 || sy > area.Bottom + 6) continue;
-                    if (pass == 0) MapDiamond(g, sx, sy, 3.6f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(210, 70, 46, 6));
+                    if (pass == 0) MapMarks.Diamond(g, _res, sx, sy, 3.6f, Color.FromArgb(235, 255, 214, 90), Color.FromArgb(210, 70, 46, 6));
                     else if (pass == 1) g.FillEllipse(_res.Brush(110, 130, 130, 136), sx - 2.4f, sy - 2.4f, 4.8f, 4.8f);
-                    else MapDot(g, sx, sy, e.IsMonster ? 3.6f : 4.6f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
+                    else MapMarks.Dot(g, _res, sx, sy, e.IsMonster ? 3.6f : 4.6f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
                 }
             // 보스
             foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
@@ -170,7 +181,7 @@ namespace GameViewer.App.Render
                 float ph = (now % 1400) / 1400f, pr = 8f + 20f * ph;
                 g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.8f), sx - pr, sy - pr, pr * 2, pr * 2);
                 g.FillEllipse(_res.Brush(70, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
-                MapStar(g, sx, sy, 9f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
+                MapMarks.Star(g, _res, sx, sy, 9f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
                 _res.OutlinedText(g, s.World.NameOf(e), _res.Small, Color.FromArgb(255, 226, 140), sx, sy + 11, _center);
             }
             // 이동 목적지
@@ -240,26 +251,39 @@ namespace GameViewer.App.Render
             using (GraphicsPath ip = P.RoundPath(area.X + 1.2f, area.Y + 1.2f, area.Width - 2.4f, area.Height - 2.4f, 6f))
                 g.DrawPath(_res.Pen(150, 0, 0, 0, 1.2f), ip);
 
-            // 마우스 아래 정보
+            // 마우스 아래 정보: 서식지 위면 몬스터 능력치 카드, 아니면 좌표 칩
             if (v.MouseX >= 0 && m.Contains(v.MouseX, v.MouseY))
             {
                 float wx = m.ToWorldX(v.MouseX), wy = m.ToWorldY(v.MouseY);
-                string tip = "(" + wx.ToString("0") + ", " + wy.ToString("0") + ")";
+                SpawnRow hit = null; float best = float.MaxValue;
                 for (int i = 0; i < d.Spawns.Count; ++i)
                 {
                     SpawnRow sp = d.Spawns[i];
-                    float dx = wx - sp.X, dy = wy - sp.Y;
-                    if (dx * dx + dy * dy <= sp.Radius * sp.Radius) { tip += "   " + d.MonsterName(sp.MonsterId) + " 서식지 (" + sp.Count + "마리)"; break; }
+                    float dx = wx - sp.X, dy = wy - sp.Y, d2 = dx * dx + dy * dy;
+                    if (d2 <= sp.Radius * sp.Radius && d2 < best) { hit = sp; best = d2; }          // 겹치면 중심이 가까운 서식지
                 }
-                float tw2 = g.MeasureString(tip, _res.Small).Width + 14;
-                float tx = Math.Min(v.MouseX + 14, area.Right - tw2 - 2), ty = Math.Min(v.MouseY + 16, area.Bottom - 24);
-                using (GraphicsPath tp = P.RoundPath(tx, ty, tw2, 21, 6f))
+                if (hit != null) DrawSpawnTip(g, d, s, hit, wx, wy, v.MouseX, v.MouseY, area);
+                else
                 {
-                    g.FillPath(_res.Brush(228, 10, 14, 18), tp);
-                    g.DrawPath(_res.Pen(170, 226, 200, 130, 1f), tp);
+                    string tip = "(" + wx.ToString("0") + ", " + wy.ToString("0") + ")";
+                    float tw2 = g.MeasureString(tip, _res.Small).Width + 14;
+                    float tx = Math.Min(v.MouseX + 14, area.Right - tw2 - 2), ty = Math.Min(v.MouseY + 16, area.Bottom - 24);
+                    using (GraphicsPath tp = P.RoundPath(tx, ty, tw2, 21, 6f))
+                    {
+                        g.FillPath(_res.Brush(228, 10, 14, 18), tp);
+                        g.DrawPath(_res.Pen(170, 226, 200, 130, 1f), tp);
+                    }
+                    g.DrawString(tip, _res.Small, _res.Brush(Color.White), tx + 7, ty + 4);
                 }
-                g.DrawString(tip, _res.Small, _res.Brush(Color.White), tx + 7, ty + 4);
             }
+
+            // 범례 윗줄: 몬스터 강함(내 전투력 대비). 이름 앞 ◆ 와 서식지 색이 이 색이다
+            float lgy = win.Bottom - 51f, lgx = win.X + 18f;
+            g.DrawString("몬스터 강함 (내 전투력 대비)", _res.Small, _res.Brush(Color.FromArgb(200, 214, 204)), lgx, lgy + 1f);
+            lgx += g.MeasureString("몬스터 강함 (내 전투력 대비)", _res.Small).Width + 14f;
+            bool ranges = win.Width >= 760f;
+            foreach (StrengthTier tr in new StrengthTier[] { StrengthTier.Weak, StrengthTier.Even, StrengthTier.Strong, StrengthTier.Deadly })
+                lgx = LegendStrength(g, lgx, lgy, tr, ranges) + 14f;
 
             // 범례: 실제 표식 모양과 같게
             float ly = win.Bottom - 29f, lx = win.X + 18f;
@@ -273,6 +297,93 @@ namespace GameViewer.App.Render
             MapChip(g, "확대 x" + m.Zoom.ToString("0.0"), win.Right - 16f, ly - 1f, true, Color.FromArgb(214, 224, 214), pal.Accent);
         }
 
+        /// <summary>범례의 강함 한 칸: 마크(◆) + 단계 이름 + (넓으면) 비율 구간.</summary>
+        private float LegendStrength(IGfx g, float x, float y, StrengthTier t, bool range)
+        {
+            StrengthColors.DrawMark(g, _res, t, x + 6f, y + 9f, 10f);
+            string label = MonsterStrength.Label(t);
+            g.DrawString(label, _res.Small, _res.Brush(StrengthColors.Of(t, Color.White)), x + 16f, y + 1f);
+            float ex = x + 16f + g.MeasureString(label, _res.Small).Width;
+            if (!range) return ex;
+            string rng = MonsterStrength.RangeText(t);
+            g.DrawString(rng, _res.Small, _res.Brush(Color.FromArgb(150, 166, 158)), ex + 4f, y + 1f);
+            return ex + 4f + g.MeasureString(rng, _res.Small).Width;
+        }
+
+        /// <summary>월드맵에서 몬스터 서식지에 마우스를 올렸을 때의 카드: 아이콘 + 이름 + 서식지, 강함 단계와 전투력, 능력치 표, 좌표.</summary>
+        private void DrawSpawnTip(IGfx g, GameData d, ViewerSession s, SpawnRow sp, float wx, float wy, float mouseX, float mouseY, RectangleF area)
+        {
+            MonsterRow mr = d.Monster(sp.MonsterId);
+            bool boss = d.Bosses.ContainsKey(sp.MonsterId);
+            uint mp = d.MonsterPower(sp.MonsterId), mine = s.World.MyCombatPower;
+            StrengthTier tier = MonsterStrength.Tier(mp, mine);
+            Color tc = boss ? Color.FromArgb(255, 196, 64) : StrengthColors.Of(tier, Color.FromArgb(236, 92, 80));
+            List<KeyValuePair<string, string>> stats = MonsterStrength.StatLines(mr);
+            const float W = 258f, PadX = 12f, HeadH = 46f, RowH = 19f;
+            int rows = (stats.Count + 1) / 2;
+            float powerH = mp > 0 ? 40f : 0f;
+            float H = HeadH + powerH + (rows > 0 ? 8f + rows * RowH : 0f) + 24f;
+            float tx = mouseX + 16f, ty = mouseY + 18f;
+            if (tx + W > area.Right - 2f) tx = mouseX - W - 16f;
+            if (tx < area.X + 2f) tx = area.X + 2f;
+            if (ty + H > area.Bottom - 2f) ty = area.Bottom - H - 2f;
+            if (ty < area.Y + 2f) ty = area.Y + 2f;
+
+            using (GraphicsPath bgp = P.RoundPath(tx, ty, W, H, 8f))
+            {
+                g.FillPath(_res.Brush(240, 9, 13, 18), bgp);
+                g.DrawPath(_res.Pen(200, 226, 200, 130, 1.2f), bgp);
+            }
+            g.FillRectangle(_res.Brush(Color.FromArgb(boss ? 230 : 210, tc)), tx + 10f, ty + 1.5f, W - 20f, 2.2f);          // 윗줄: 강함 색 띠
+
+            // 머리: 아이콘, 이름, 서식지
+            Bitmap icon = MonsterIcons.Get(sp.MonsterId);
+            float nx = tx + PadX;
+            if (icon != null)
+            {
+                InterpolationMode oldIm = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(icon, new RectangleF(tx + 8f, ty + 7f, 34f, 34f));
+                g.InterpolationMode = oldIm;
+                nx = tx + 48f;
+            }
+            g.DrawString((boss ? "★ " : "") + d.MonsterName(sp.MonsterId), _res.Bold, _res.Brush(boss ? Color.FromArgb(255, 226, 140) : Color.FromArgb(246, 240, 226)), new RectangleF(nx, ty + 8f, tx + W - nx - PadX, 20f), _clip);
+            g.DrawString((boss ? "보스 서식지" : "서식지") + " · " + sp.Count + "마리", _res.Small, _res.Brush(Color.FromArgb(160, 174, 166)), nx, ty + 27f);
+            float cy = ty + HeadH;
+
+            // 강함 단계 + 전투력 (내 전투력을 모르면 단계 없이 전투력만)
+            if (mp > 0)
+            {
+                g.FillRectangle(_res.Brush(40, 255, 255, 255), tx + PadX, cy, W - PadX * 2f, 1f);
+                float lx0 = tx + PadX;
+                if (tier != StrengthTier.Unknown)
+                {
+                    StrengthColors.DrawMark(g, _res, tier, lx0 + 6f, cy + 14f, 11f);
+                    lx0 += 18f;
+                    g.DrawString(MonsterStrength.Label(tier), _res.Bold, _res.Brush(tc), lx0, cy + 6f);
+                }
+                g.DrawString("전투력 " + mp.ToString("N0"), _res.Bold, _res.Brush(Color.FromArgb(236, 240, 232)), new RectangleF(tx + PadX, cy + 6f, W - PadX * 2f, 20f), _right);
+                string ratio = tier != StrengthTier.Unknown ? MonsterStrength.RatioText(mp, mine) + "  (" + MonsterStrength.RangeText(tier) + ")" : "내 전투력을 아직 모릅니다";
+                g.DrawString(ratio, _res.Small, _res.Brush(Color.FromArgb(150, 166, 158)), tx + PadX, cy + 23f);
+                cy += powerH;
+            }
+
+            // 능력치 표: 2열
+            if (rows > 0)
+            {
+                g.FillRectangle(_res.Brush(40, 255, 255, 255), tx + PadX, cy + 2f, W - PadX * 2f, 1f);
+                float colW = (W - PadX * 2f - 16f) / 2f;
+                for (int i = 0; i < stats.Count; ++i)
+                {
+                    float rx = tx + PadX + (i % 2) * (colW + 16f), ry = cy + 8f + (i / 2) * RowH;
+                    g.DrawString(stats[i].Key, _res.Small, _res.Brush(Color.FromArgb(150, 166, 158)), rx, ry);
+                    g.DrawString(stats[i].Value, _res.Small, _res.Brush(Color.FromArgb(236, 240, 232)), new RectangleF(rx, ry, colW, RowH), _right);
+                }
+                cy += 8f + rows * RowH;
+            }
+            g.DrawString("(" + wx.ToString("0") + ", " + wy.ToString("0") + ")", _res.Small, _res.Brush(Color.FromArgb(120, 134, 128)), tx + PadX, cy + 4f);
+        }
+
         private void MapChip(IGfx g, string text, float x, float y, bool right, Color textColor, Color accent)
         {
             float cw = g.MeasureString(text, _res.Small).Width + 16f, ch = 20f, cx = right ? x - cw : x;
@@ -282,33 +393,6 @@ namespace GameViewer.App.Render
                 g.DrawPath(_res.Pen(Color.FromArgb(130, accent), 1f), p);
             }
             g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y + 1f, cw, ch), _center);
-        }
-
-        private void MapDot(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            g.FillEllipse(_res.Brush(outline), cx - r - 1f, cy - r - 1f, (r + 1f) * 2, (r + 1f) * 2);
-            g.FillEllipse(_res.Brush(fill), cx - r, cy - r, r * 2, r * 2);
-            g.FillEllipse(_res.Brush(110, 255, 255, 255), cx - r * 0.55f, cy - r * 0.6f, r * 0.8f, r * 0.7f);
-        }
-
-        private void MapDiamond(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            PointF[] p = new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy), new PointF(cx, cy + r), new PointF(cx - r, cy) };
-            using (Pen o = new Pen(outline, 1.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
-            g.FillPolygon(_res.Brush(fill), p);
-        }
-
-        private void MapStar(IGfx g, float cx, float cy, float r, Color fill, Color outline)
-        {
-            PointF[] p = new PointF[10];
-            for (int i = 0; i < 10; ++i)
-            {
-                double a = -Math.PI / 2 + i * Math.PI / 5;
-                float rr = (i % 2 == 0) ? r : r * 0.45f;
-                p[i] = new PointF(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr);
-            }
-            using (Pen o = new Pen(outline, 2.2f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, p);
-            g.FillPolygon(_res.Brush(fill), p);
         }
 
         /// <summary>월드 경계의 관문: 가장자리 빛 띠 + 바깥을 가리키는 화살표 + 건너편 존 이름 칩.</summary>
@@ -347,14 +431,14 @@ namespace GameViewer.App.Render
 
         private float LegendDot(IGfx g, float x, float y, Color c, string text)
         {
-            MapDot(g, x + 6f, y + 9f, 4.5f, c, Color.FromArgb(220, 8, 12, 20));
+            MapMarks.Dot(g, _res, x + 6f, y + 9f, 4.5f, c, Color.FromArgb(220, 8, 12, 20));
             g.DrawString(text, _res.Small, _res.Brush(Color.FromArgb(225, 232, 225)), x + 16, y + 1);
             return x + 16 + g.MeasureString(text, _res.Small).Width;
         }
 
         private float LegendStar(IGfx g, float x, float y, string text)
         {
-            MapStar(g, x + 6f, y + 9f, 6.5f, Color.FromArgb(255, 214, 74), Color.FromArgb(240, 90, 44, 0));
+            MapMarks.Star(g, _res, x + 6f, y + 9f, 6.5f, Color.FromArgb(255, 214, 74), Color.FromArgb(240, 90, 44, 0));
             g.DrawString(text, _res.Small, _res.Brush(Color.FromArgb(225, 232, 225)), x + 16, y + 1);
             return x + 16 + g.MeasureString(text, _res.Small).Width;
         }

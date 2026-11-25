@@ -572,7 +572,7 @@ namespace GameViewer.App.Render
             using (SolidBrush b = new SolidBrush(Color.FromArgb(70, 255, 255, 250))) g.FillEllipse(b, x - s * 0.1f, y - s * 0.7f, s * 0.7f, s * 0.3f);
         }
 
-        private static float Rnd(uint h, int shift) { return ((h >> shift) & 255) / 255f; }
+        private static float Rnd(uint h, int shift) { return Mx.Unit(h, shift); }
 
         private static void Shadow(IGfx g, float x, float y, float rx, float ry, int alpha)
         {

@@ -37,6 +37,22 @@ namespace GameViewer.Core.Ui
         public ItemInfo Get(uint id) { ItemInfo i; return _items.TryGetValue(id, out i) ? i : null; }
         public IEnumerable<ItemInfo> All { get { return _items.Values; } }
 
+        /// <summary>소모품 표(Consumable)의 이름과 효과 설명을 채운다. 이미 있는 아이템(데모 설명 등)은 그대로 둔다.</summary>
+        public void AddConsumables(GameViewer.Core.Data.GameData data)
+        {
+            if (data == null) return;
+            foreach (GameViewer.Core.Data.ConsumableInfoRow r in data.Consumables.Values)
+            {
+                if (_items.ContainsKey(r.Id)) continue;
+                List<string> parts = new List<string>();
+                if (r.HpHeal > 0) parts.Add("체력을 " + r.HpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
+                if (r.MpHeal > 0) parts.Add("마나를 " + r.MpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
+                if (r.HeroExp > 0) parts.Add("영웅이 경험치 " + r.HeroExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
+                if (r.PetExp > 0) parts.Add("장착한 판다가 경험치 " + r.PetExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
+                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
+            }
+        }
+
         /// <summary>서버 없이 화면을 확인하기 위한 가짜 아이템 목록.</summary>
         public static ItemCatalog Demo()
         {
@@ -264,12 +280,44 @@ namespace GameViewer.Core.Ui
         void Sort();
     }
 
-    public sealed class UiShopEntry { public uint ItemId; public uint Price; public uint CurrencyId = 1; }
+    /// <summary>상점 상품 한 줄. ProductId 는 서버 Shop 표의 상품 ID, Count 는 한 묶음에 든 개수(Price 는 묶음 하나의 값), DailyLimit 이 0이 아니면 하루에 살 수 있는 묶음 수이고 DailyLeft 는 오늘 남은 수(모르거나 한도가 없으면 uint.MaxValue)다.</summary>
+    public sealed class UiShopEntry
+    {
+        public uint ItemId; public uint Price; public uint CurrencyId = 1;
+        public uint ProductId; public uint Count = 1; public uint DailyLimit; public uint DailyLeft = uint.MaxValue;
+        public bool Limited { get { return DailyLimit != 0; } }
+    }
+
+    /// <summary>패키지 보상 한 줄. Level 이 0이면 구매 즉시 받고, 아니면 영웅이 그 레벨 이상일 때 받는다. No 는 패키지 안의 보상 번호(1~32)다.</summary>
+    public sealed class UiPackageReward
+    {
+        public uint No, Level, Id, Count; public bool IsCurrency;      // IsCurrency 면 Id 는 재화 ID, 아니면 아이템 ID
+    }
+
+    /// <summary>패키지 상품. 캐릭터마다 한 번 산다. Owned/ClaimedMask 는 서버가 알려 주는 상태다.</summary>
+    public sealed class UiPackage
+    {
+        public uint Id; public string Name = ""; public string Desc = ""; public uint CurrencyId = 1, Price, MinLevel;
+        public readonly List<UiPackageReward> Rewards = new List<UiPackageReward>();
+        public bool Owned; public uint ClaimedMask;
+
+        public bool IsClaimed(UiPackageReward r) { return r.No >= 1 && r.No <= 32 && (ClaimedMask & (1u << (int)(r.No - 1))) != 0; }
+        /// <summary>산 패키지에서 지금 받을 수 있는 보상 수(아직 안 받았고 영웅 레벨이 닿았다).</summary>
+        public int Claimable(uint heroLevel) { int n = 0; if (Owned) foreach (UiPackageReward r in Rewards) if (!IsClaimed(r) && heroLevel >= r.Level) ++n; return n; }
+        public int ClaimedCount { get { int n = 0; foreach (UiPackageReward r in Rewards) if (IsClaimed(r)) ++n; return n; } }
+    }
 
     public interface IShopBackend
     {
         void Buy(int entry, uint count, Action<UiResult> done);          // entry: 상점 목록 번호(같은 물건이 재화별로 따로 있을 수 있다)
         void Sell(int bagSlot, uint count, Action<UiResult> done);
+        bool CanSell { get; }                                            // 판매를 받는가(받지 않으면 판매 탭을 감춘다)
+        IList<UiPackage> Packages { get; }                               // 패키지 상품(없으면 패키지 탭을 감춘다)
+        uint HeroLevel { get; }                                          // 패키지 보상을 받을 수 있는지 가리는 영웅 레벨
+        void BuyPackage(int index, Action<UiResult> done);
+        void Claim(int index, uint no, Action<UiResult> done);           // no 0 = 지금 받을 수 있는 보상 전부
+        void Refresh();                                                  // 상점 창을 열 때: 오늘 남은 구매 수와 산 패키지를 서버에서 다시 받는다
+        bool Pump();                                                     // 프레임마다: 서버 응답과 상태를 반영한다. 화면을 다시 계산해야 하면 true
     }
 
     public sealed class UiMailItem
@@ -280,9 +328,11 @@ namespace GameViewer.Core.Ui
     public sealed class UiMail
     {
         public uint Id; public string Sender = ""; public string Title = ""; public string Body = ""; public string SentText = "";
-        public int DaysLeft = 30; public bool Read, Claimed;
+        public int DaysLeft = 30;                                       // 남은 일수. 음수면 기한 없음
+        public bool Read, Claimed;
+        public bool HasPackage;                                         // 보상이 패키지다(받으면 패키지를 얻는다. 구매 즉시 보상이 없어도 받을 수 있다)
         public readonly List<UiMailItem> Items = new List<UiMailItem>();
-        public bool HasItems { get { return Items.Count > 0; } }
+        public bool HasItems { get { return Items.Count > 0 || HasPackage; } }
         public bool Claimable { get { return HasItems && !Claimed; } }
     }
 
@@ -292,6 +342,7 @@ namespace GameViewer.Core.Ui
         void Claim(uint mailId, Action<UiResult> done);
         void ClaimAll(Action<UiResult> done);
         void DeleteRead(Action<UiResult> done);
+        void Refresh();                                                  // 우편함 창을 열 때: 서버에서 우편함을 다시 받는다
     }
 
     public sealed class UiMailbox
@@ -331,19 +382,31 @@ namespace GameViewer.Core.Ui
     public sealed class LocalShopBackend : IShopBackend
     {
         private readonly UiBag _bag; private readonly UiWallet _wallet; private readonly List<UiShopEntry> _entries;
+        private readonly List<UiPackage> _packages = new List<UiPackage>();
+        public uint Level = 12;                                           // 데모 영웅 레벨(패키지 보상 시험용)
         public LocalShopBackend(UiBag bag, UiWallet wallet, List<UiShopEntry> entries) { _bag = bag; _wallet = wallet; _entries = entries; }
+        public LocalShopBackend(UiBag bag, UiWallet wallet, List<UiShopEntry> entries, IEnumerable<UiPackage> packages) : this(bag, wallet, entries) { _packages.AddRange(packages); }
+
+        public bool CanSell { get { return true; } }
+        public IList<UiPackage> Packages { get { return _packages; } }
+        public uint HeroLevel { get { return Level; } }
+        public void Refresh() { }
+        public bool Pump() { return false; }
+
         public void Buy(int entry, uint count, Action<UiResult> done)
         {
             UiShopEntry e = entry >= 0 && entry < _entries.Count ? _entries[entry] : null;
             if (e == null || count == 0) { done(UiResult.Fail("판매하지 않는 물건입니다")); return; }
+            if (e.Limited && e.DailyLeft != uint.MaxValue && e.DailyLeft < count) { done(UiResult.Fail("오늘 살 수 있는 수량을 넘었습니다")); return; }
             ulong cost = (ulong)e.Price * count;
-            uint itemId = e.ItemId;
+            uint itemId = e.ItemId; uint items = e.Count * count;
             if (_wallet.Get(e.CurrencyId) < cost) { done(UiResult.Fail(UiWallet.Name(e.CurrencyId) + "이(가) 부족합니다")); return; }
-            if (!_bag.CanAdd(itemId, count)) { done(UiResult.Fail("가방에 공간이 부족합니다")); return; }
+            if (!_bag.CanAdd(itemId, items)) { done(UiResult.Fail("가방에 공간이 부족합니다")); return; }
             _wallet.Spend(e.CurrencyId, cost);
-            _bag.Add(itemId, count);
+            _bag.Add(itemId, items);
+            if (e.Limited && e.DailyLeft != uint.MaxValue) e.DailyLeft -= count;
             ItemInfo info = _bag.Catalog.Get(itemId);
-            done(UiResult.Success((info != null ? info.Name : "아이템") + " " + count + "개를 구매했습니다"));
+            done(UiResult.Success((info != null ? info.Name : "아이템") + " " + items + "개를 구매했습니다"));
         }
         public void Sell(int slot, uint count, Action<UiResult> done)
         {
@@ -354,6 +417,59 @@ namespace GameViewer.Core.Ui
             _wallet.Add(1, (ulong)info.SellPrice * count);
             done(UiResult.Success(info.Name + " " + count + "개를 판매했습니다 (+" + ((ulong)info.SellPrice * count).ToString("N0", CultureInfo.InvariantCulture) + " 골드)"));
         }
+
+        /// <summary>보상 목록이 전부 가방에 들어가는가(같은 아이템은 합쳐 본다).</summary>
+        private bool CanGrant(List<UiPackageReward> rewards)
+        {
+            UiBag probe = new UiBag(_bag.Catalog, _bag.SlotCount, _bag.Unlocked);
+            Array.Copy(_bag.Id, probe.Id, _bag.Id.Length); Array.Copy(_bag.Cnt, probe.Cnt, _bag.Cnt.Length);
+            foreach (UiPackageReward r in rewards) if (!r.IsCurrency && !probe.Add(r.Id, r.Count)) return false;
+            return true;
+        }
+
+        private void Grant(UiPackage p, List<UiPackageReward> rewards)
+        {
+            foreach (UiPackageReward r in rewards)
+            {
+                if (r.IsCurrency) _wallet.Add(r.Id, r.Count); else _bag.Add(r.Id, r.Count);
+                p.ClaimedMask |= 1u << (int)(r.No - 1);
+            }
+        }
+
+        public void BuyPackage(int index, Action<UiResult> done)
+        {
+            UiPackage p = index >= 0 && index < _packages.Count ? _packages[index] : null;
+            if (p == null) { done(UiResult.Fail("없는 패키지입니다")); return; }
+            if (p.Owned) { done(UiResult.Fail("이미 구매한 패키지입니다")); return; }
+            if (Level < p.MinLevel) { done(UiResult.Fail("레벨이 부족합니다")); return; }
+            if (_wallet.Get(p.CurrencyId) < p.Price) { done(UiResult.Fail(UiWallet.Name(p.CurrencyId) + "이(가) 부족합니다")); return; }
+            List<UiPackageReward> now = new List<UiPackageReward>();
+            foreach (UiPackageReward r in p.Rewards) if (r.Level == 0) now.Add(r);
+            if (!CanGrant(now)) { done(UiResult.Fail("가방에 공간이 부족합니다")); return; }
+            _wallet.Spend(p.CurrencyId, p.Price);
+            p.Owned = true;
+            Grant(p, now);
+            done(UiResult.Success(p.Name + "을(를) 구매했습니다"));
+        }
+
+        public void Claim(int index, uint no, Action<UiResult> done)
+        {
+            UiPackage p = index >= 0 && index < _packages.Count ? _packages[index] : null;
+            if (p == null) { done(UiResult.Fail("없는 패키지입니다")); return; }
+            if (!p.Owned) { done(UiResult.Fail("구매하지 않은 패키지입니다")); return; }
+            List<UiPackageReward> todo = new List<UiPackageReward>();
+            foreach (UiPackageReward r in p.Rewards)
+            {
+                if (no != 0 && r.No != no) continue;
+                if (p.IsClaimed(r)) { if (no != 0) { done(UiResult.Fail("이미 받은 보상입니다")); return; } continue; }
+                if (Level < r.Level) { if (no != 0) { done(UiResult.Fail("레벨이 부족합니다")); return; } continue; }
+                todo.Add(r);
+            }
+            if (todo.Count == 0) { done(UiResult.Fail(no != 0 ? "받을 수 없는 보상입니다" : "지금 받을 수 있는 보상이 없습니다")); return; }
+            if (!CanGrant(todo)) { done(UiResult.Fail("가방에 공간이 부족합니다")); return; }
+            Grant(p, todo);
+            done(UiResult.Success("보상 " + todo.Count + "개를 받았습니다"));
+        }
     }
 
     public sealed class LocalMailBackend : IMailBackend
@@ -361,6 +477,7 @@ namespace GameViewer.Core.Ui
         private readonly UiMailbox _box; private readonly UiBag _bag; private readonly UiWallet _wallet;
         public LocalMailBackend(UiMailbox box, UiBag bag, UiWallet wallet) { _box = box; _bag = bag; _wallet = wallet; }
         public void Read(uint id) { UiMail m = _box.Find(id); if (m != null && !m.Read) { m.Read = true; _box.Notify(); } }
+        public void Refresh() { }
 
         private string TryClaim(UiMail m)
         {

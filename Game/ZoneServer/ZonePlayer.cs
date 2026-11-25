@@ -54,6 +54,13 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>상점 일일 구매 기록(일일 한도가 있는 상품만). 날짜가 지난 기록은 다음 구매 때 지운다.</summary>
     public System.Collections.Generic.List<Game.ZoneCommon.ShopBuyRecord> ShopBuys { get; } = new System.Collections.Generic.List<Game.ZoneCommon.ShopBuyRecord>();
 
+    /// <summary>구매한 패키지와 받은 보상(패키지마다 한 줄). 존 스레드에서만 바꾼다.</summary>
+    public System.Collections.Generic.List<Game.ZoneCommon.PackageRecord> Packages { get; } = new System.Collections.Generic.List<Game.ZoneCommon.PackageRecord>();
+
+    /// <summary>받은 우편(받은 순). 존 스레드에서만 바꾼다.</summary>
+    public uint NextMailId { get; set; } = 1;      // 다음 우편 번호(지운 번호를 다시 쓰지 않도록 접속 동안 올라가기만 한다)
+    public System.Collections.Generic.List<Game.ZoneCommon.MailRecord> Mails { get; } = new System.Collections.Generic.List<Game.ZoneCommon.MailRecord>();
+
     /// <summary>판다가 노리는 몬스터와 그 시한, 다음 공격 시각(존 논리 시간). 존 스레드에서만 바꾼다.</summary>
     internal ulong PetTargetId { get; set; }
     internal ulong PetTargetUntilMs { get; set; }

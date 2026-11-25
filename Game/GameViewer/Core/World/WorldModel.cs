@@ -47,7 +47,18 @@ namespace GameViewer.Core.World
         /// <summary>서버가 알려 준 내 영웅의 보유 스킬(스킬 ID -> 장착 칸 1~6, 0이면 장착 안 함). SkillBookKnown 이 false 면 서버가 알려 준 적이 없다(데모 등).</summary>
         public readonly Dictionary<uint, byte> SkillSlots = new Dictionary<uint, byte>();
         public bool SkillBookKnown;
+        // 상점: 서버가 알려 준 오늘 남은 구매 수(한도가 있는 상품)와 산 패키지의 받은 보상 마스크. 결과 통지는 받을 때마다 *Seq 가 오른다
+        public readonly Dictionary<uint, uint> ShopLeft = new Dictionary<uint, uint>();            // 상품 ID -> 오늘 더 살 수 있는 묶음 수
+        public readonly Dictionary<uint, uint> PackageMasks = new Dictionary<uint, uint>();        // 산 패키지 ID -> 받은 보상 마스크(보상 번호 n 은 n-1 번 비트)
+        public bool ShopStateKnown;                                         // 상점 상태 통지를 받은 적이 있는가
+        public ZcShopBuyRes LastShopBuy; public int ShopBuySeq;             // 마지막 상품 구매 결과
+        public ZcPackageRes LastPackageRes; public int PackageSeq;          // 마지막 패키지 결과
         public byte LastAdminOp, LastAdminResult; public long LastAdminValue, LastAdminMs; public int AdminSeq;      // 마지막 관리 명령 결과(관리 창이 보여 준다). AdminSeq 는 결과를 받을 때마다 오른다
+        // 우편: 서버가 알려 준 우편함 전체(MailVersion 은 통지를 받을 때마다 오른다)와 마지막 요청/보내기 결과(*Seq 는 결과를 받을 때마다 오른다)
+        public readonly List<MailEntry> Mails = new List<MailEntry>();
+        public uint MailNow; public int MailVersion; public bool MailKnown;
+        public ZcMailRes LastMailRes; public int MailResSeq;
+        public byte LastMailSendResult; public uint LastMailSendId; public int MailSendSeq;
         public byte LastPetOp, LastPetResult; public long LastPetOpMs;      // 마지막 판다 구매/장착 결과(창에 사유를 보여 준다)
         /// <summary>서버가 알려 준 내 가방(아이템 ID -> 수량). 입장 때 전체를, 줍거나 쓸 때마다 그 아이템을 갱신한다. ItemsKnown 이 false 면 받은 적이 없다.</summary>
         public readonly Dictionary<uint, uint> Items = new Dictionary<uint, uint>();
@@ -115,8 +126,8 @@ namespace GameViewer.Core.World
 
         public void Clear()
         {
-            Entities.Clear(); PlayerNames.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -249,6 +260,32 @@ namespace GameViewer.Core.World
             }
         }
 
+        // ------------------------------------------------------------------ 상점 통지
+
+        private void OnShopState(ZcShopStateNotify n)
+        {
+            ShopLeft.Clear(); PackageMasks.Clear();
+            foreach (KeyValuePair<uint, uint> kv in n.Limits) ShopLeft[kv.Key] = kv.Value;
+            foreach (KeyValuePair<uint, uint> kv in n.Packages) PackageMasks[kv.Key] = kv.Value;
+            ShopStateKnown = true;
+        }
+
+        private void OnShopBuy(ZcShopBuyRes r)
+        {
+            LastShopBuy = r; ++ShopBuySeq;
+            if (r.DailyLeft != uint.MaxValue) ShopLeft[r.ProductId] = r.DailyLeft;      // 실패해도 서버가 알려 준 남은 수가 정답이다
+        }
+
+        /// <summary>패키지 결과가 알려 주는 소유 상태를 반영한다. 구매는 성공/이미 산 경우, 보상 받기는 소유 확인을 통과한 모든 결과(받음/레벨 부족/가방 부족/이미 받음 ...)에서 산 것이다. 사지 않았다는 답은 지운다.</summary>
+        private void OnPackageRes(ZcPackageRes r)
+        {
+            LastPackageRes = r; ++PackageSeq;
+            bool buy = r.Op == (byte)PackageOp.Buy;
+            if (buy) { if (r.Result == (byte)PackageResult.Ok || r.Result == (byte)PackageResult.AlreadyOwned) PackageMasks[r.PackageId] = r.ClaimedMask; }
+            else if (r.Result == (byte)PackageResult.NotOwned) PackageMasks.Remove(r.PackageId);
+            else if (r.Result != (byte)PackageResult.Unknown && r.Result != (byte)PackageResult.Dead) PackageMasks[r.PackageId] = r.ClaimedMask;
+        }
+
         // ------------------------------------------------------------------ 패킷 적용
 
         /// <summary>존 패킷(2001~) 한 개를 적용한다. 알 수 없거나 깨진 패킷은 세고 무시한다.</summary>
@@ -264,6 +301,12 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcCombatPowerNotify.Type) { uint cp = ZcCombatPowerNotify.Parse(f.Data).CombatPower; if (MyCombatPower != 0 && cp > MyCombatPower) CombatPowerRaisedMs = now; MyCombatPower = cp; return; }
                 if (f.Type == ZcHeroStatsNotify.Type) { MyStats = ZcHeroStatsNotify.Parse(f.Data); return; }
                 if (f.Type == ZcPetResNotify.Type) { ZcPetResNotify pr = ZcPetResNotify.Parse(f.Data); LastPetOp = pr.Op; LastPetResult = pr.Result; LastPetOpMs = now; if (pr.Result != 0) AddLog(now, 1, (pr.Op == ZcPetResNotify.OpBuy ? "판다 구매 실패: " : "판다 장착 실패: ") + ZcPetResNotify.Text(pr.Result)); return; }
+                if (f.Type == ZcShopStateNotify.Type) { OnShopState(ZcShopStateNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcShopBuyRes.Type) { OnShopBuy(ZcShopBuyRes.Parse(f.Data)); return; }
+                if (f.Type == ZcPackageRes.Type) { OnPackageRes(ZcPackageRes.Parse(f.Data)); return; }
+                if (f.Type == ZcMailNotify.Type) { ZcMailNotify mn = ZcMailNotify.Parse(f.Data); Mails.Clear(); Mails.AddRange(mn.Mails); MailNow = mn.Now; MailKnown = true; ++MailVersion; return; }
+                if (f.Type == ZcMailRes.Type) { LastMailRes = ZcMailRes.Parse(f.Data); ++MailResSeq; return; }
+                if (f.Type == ZcMailSendRes.Type) { ZcMailSendRes ms = ZcMailSendRes.Parse(f.Data); LastMailSendResult = ms.Result; LastMailSendId = ms.MailId; ++MailSendSeq; return; }
                 if (f.Type == ZcAdminRes.Type) { ZcAdminRes ar = ZcAdminRes.Parse(f.Data); LastAdminOp = ar.Op; LastAdminResult = ar.Result; LastAdminValue = ar.Value; LastAdminMs = now; ++AdminSeq; return; }
                 if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); return; }
                 if (f.Type == ZcPetAttackNotify.Type) { OnPetAttack(ZcPetAttackNotify.Parse(f.Data), now); return; }
@@ -554,7 +597,7 @@ namespace GameViewer.Core.World
                 if (dx * dx + dy * dy <= 100f)          // 내 근처에서 사라진 아이템: 내가 주웠는지는 곧 오는 획득 통지로 정한다
                     ItemFlies.Add(new ItemFly { ItemId = gone.TemplateId, Count = (uint)System.Math.Max(0, gone.MaxHp), X = ix, Y = iy, StartMs = now });
             }
-            Entities.Remove(p.EntityId);
+            Entities.Remove(p.EntityId); _bossWarned.Remove(p.EntityId);
             _pickupBlock.Remove(p.EntityId);            // 사라진 아이템의 거부 기록을 비운다(쌓이지 않게)
             DropTelegraphs(p.EntityId);
             if (p.EntityId == SelfId) Self = null;
@@ -671,7 +714,7 @@ namespace GameViewer.Core.World
             ++TotalDeaths;
             e.Hp = 0; e.Dead = true; e.DeadAtMs = now;
             UpdateBossPhase(e, now, true);
-            if (e.Boss != null) { Shake(now, 900, 9f); HitStop(now, 160); NewFx(EffectKind.BossDeath, now, GameViewer.Core.Logic.BossFx.DeathMs, x, y).EntityId = e.Id; AddLog(now, 0, e.Boss.Name + " 처치", LogCat.Combat, true); _bossWarned.Remove(e.Id); }
+            if (e.Boss != null) { _bossWarned.Remove(e.Id); Shake(now, 900, 9f); HitStop(now, 160); NewFx(EffectKind.BossDeath, now, GameViewer.Core.Logic.BossFx.DeathMs, x, y).EntityId = e.Id; AddLog(now, 0, e.Boss.Name + " 처치", LogCat.Combat, true); _bossWarned.Remove(e.Id); }
             e.Statuses.Clear();                 // 사망 시 해제 알림은 오지 않으므로 여기서 비운다
             EndCast(e);
             NewFx(EffectKind.DeathPuff, now, 700, x, y).EntityId = e.Id;

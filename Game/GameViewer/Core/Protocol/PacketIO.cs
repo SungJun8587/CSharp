@@ -90,6 +90,25 @@ namespace GameViewer.Core.Protocol
             _p += fieldBytes;
         }
 
+        /// <summary>지금 쓰는 위치(나중에 값을 채울 칸을 기억해 둘 때).</summary>
+        public int Position { get { return _p; } }
+
+        /// <summary>이미 쓴 위치의 값을 바꾼다(길이처럼 뒤에 알게 되는 값).</summary>
+        public void PutU8(int at, byte v) { _b[at] = v; }
+        public void PutU16(int at, ushort v) { _b[at] = (byte)v; _b[at + 1] = (byte)(v >> 8); }
+
+        /// <summary>고정 길이 UTF-8 필드를 필드 크기까지 꽉 채워 쓴다(NUL 을 남기지 않는다. 길이를 따로 보내는 필드용). 넘치면 문자 경계에서 자르고, 쓴 바이트 수를 돌려준다.</summary>
+        public int Utf8Full(string v, int fieldBytes)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(v ?? string.Empty);
+            int len = Math.Min(bytes.Length, fieldBytes);
+            while (len > 0 && len < bytes.Length && (bytes[len] & 0xC0) == 0x80)
+                --len;
+            Array.Copy(bytes, 0, _b, _p, len);
+            _p += fieldBytes;
+            return len;
+        }
+
         public void U8(byte v) { _b[_p++] = v; }
         public void U16(ushort v) { _b[_p++] = (byte)v; _b[_p++] = (byte)(v >> 8); }
         public void U32(uint v)

@@ -503,12 +503,87 @@ namespace GameViewer.Tests
             Dump(m, "shop");
         }
 
+        public static void ShopPackages()
+        {
+            UiManager m = NewManager();
+            UiBag bag = DemoBag(); UiWallet wal = DemoWallet(); wal.Set(1, 100000);
+            List<UiShopEntry> goods = new List<UiShopEntry> { new UiShopEntry { ProductId = 1, ItemId = 1001, Price = 50, DailyLimit = 3, DailyLeft = 0 }, new UiShopEntry { ProductId = 2, ItemId = 1002, Price = 60, DailyLimit = 3, DailyLeft = 2 } };
+            UiPackage pk = new UiPackage { Id = 7, Name = "시험 패키지", CurrencyId = 1, Price = 1000, MinLevel = 1 };
+            pk.Rewards.Add(new UiPackageReward { No = 1, Level = 0, Id = 1001, Count = 5 });
+            pk.Rewards.Add(new UiPackageReward { No = 2, Level = 5, IsCurrency = true, Id = 3, Count = 30 });
+            pk.Rewards.Add(new UiPackageReward { No = 3, Level = 50, Id = 1002, Count = 5 });
+            LocalShopBackend local = new LocalShopBackend(bag, wal, goods, new UiPackage[] { pk }); local.Level = 10;
+            DelayedShop delayed = new DelayedShop(local);
+            ShopWindow w = (ShopWindow)m.Show(new ShopWindow("상점", goods, bag, wal, delayed));
+            T.Eq(3, w.Tabs.Tabs.Length, "buy, sell and package tabs");
+
+            // 하루 한도: 다 쓴 상품은 살 수 없고 사유가 보인다
+            w.List.SelectRow(0);
+            T.Check(!w.Action.Enabled, "sold-out daily limit: buy disabled");
+            w.List.SelectRow(1); T.Check(w.Action.Enabled && w.Qty.Max <= 2, "daily limit caps the quantity (" + w.Qty.Max + ")");
+
+            // 패키지 탭
+            Click(m, w.Tabs.AbsBounds.Right - 10, w.Tabs.AbsBounds.CenterY);
+            T.Eq(ShopWindow.ModePack, w.Mode, "package tab");
+            w.List.SelectRow(0);
+            T.Check(w.PackAction.Visible && w.PackAction.Enabled, "unowned package can be bought");
+            ulong g0 = wal.Get(1); uint have = bag.CountOf(1001);
+            ClickW(m, w.PackAction);
+            T.Check(m.IsOpen("dialog"), "buying a package asks for confirmation");
+            m.KeyDown(27); T.Check(!pk.Owned, "cancel keeps it unbought");
+            ClickW(m, w.PackAction); m.KeyDown(13); delayed.Flush();
+            T.Check(pk.Owned && wal.Get(1) == g0 - 1000 && bag.CountOf(1001) == have + 5, "purchase pays and grants the immediate reward");
+            T.Check(pk.IsClaimed(pk.Rewards[0]) && !pk.IsClaimed(pk.Rewards[1]), "only the immediate reward is claimed");
+            T.Eq(1, pk.Claimable(10), "level-5 reward is claimable at level 10");
+            T.Check(w.PackAction.Enabled, "claim-all enabled");
+            ulong red = wal.Get(3);
+            ClickW(m, w.PackAction); delayed.Flush();
+            T.Check(wal.Get(3) == red + 30 && pk.IsClaimed(pk.Rewards[1]), "claim grants the level reward");
+            T.Check(!w.PackAction.Enabled && pk.Claimable(10) == 0, "nothing left to claim until the level rises");
+            local.Level = 50; T.Eq(1, pk.Claimable(50), "reaching the level unlocks the last reward");
+            RecordingCanvas c = new RecordingCanvas(); m.Draw(c);
+            T.Check(c.HasText("시험 패키지"), "package list is drawn");
+            Dump(m, "shop-package");
+        }
+
+        public static void ShopServerData()
+        {
+            GameViewer.Core.Data.GameData d = GameViewer.Core.Data.GameData.Load(Program.Dir("GameData"), 1);
+            ItemCatalog cat = ItemCatalog.Demo(); cat.AddConsumables(d);
+            ItemInfo exp = cat.Get(1101);
+            T.Check(exp != null && exp.Desc.Contains("경험치"), "consumable table fills the exp potion description");
+            T.Check(cat.Get(1001).Desc.Length > 0, "existing items keep their description");
+
+            List<UiShopEntry> goods = new List<UiShopEntry>();
+            ServerShopBackend be = new ServerShopBackend(goods, delegate { return null; });
+            be.SyncData(d);
+            T.Eq(d.ShopProducts.Count, goods.Count, "every Shop row becomes a good");
+            T.Eq(d.ShopPackages.Count, be.Packages.Count, "every Package row becomes a package");
+            T.Check(goods.Exists(g => g.Limited) && goods.Exists(g => !g.Limited), "daily limits come from the table");
+            UiPackage growth = null; foreach (UiPackage p in be.Packages) if (p.Rewards.Exists(r => r.Level > 0 && r.IsCurrency)) growth = p;
+            T.Check(growth != null && growth.Rewards.Exists(r => r.IsCurrency), "level rewards include currency rewards");
+            T.Check(!be.CanSell, "the server does not take sales");
+
+            // 접속이 없으면 요청은 실패로 끝나고 단추가 풀린다
+            UiResult res = null; be.Buy(0, 1, r => res = r); T.Check(res != null && !res.Ok, "buy without a session fails at once");
+            res = null; be.BuyPackage(0, r => res = r); T.Check(res != null && !res.Ok, "package without a session fails at once");
+            res = null; be.Sell(0, 1, r => res = r); T.Check(res != null && !res.Ok, "sell is refused");
+            T.Check(!be.Pump(), "pump without a session changes nothing");
+        }
+
         private sealed class DelayedShop : IShopBackend
         {
             private readonly IShopBackend _inner; private Action _pending;
             public DelayedShop(IShopBackend inner) { _inner = inner; }
             public void Buy(int entry, uint count, Action<UiResult> done) { _pending = () => _inner.Buy(entry, count, done); }
             public void Sell(int slot, uint count, Action<UiResult> done) { _pending = () => _inner.Sell(slot, count, done); }
+            public bool CanSell { get { return _inner.CanSell; } }
+            public IList<UiPackage> Packages { get { return _inner.Packages; } }
+            public uint HeroLevel { get { return _inner.HeroLevel; } }
+            public void BuyPackage(int index, Action<UiResult> done) { _pending = () => _inner.BuyPackage(index, done); }
+            public void Claim(int index, uint no, Action<UiResult> done) { _pending = () => _inner.Claim(index, no, done); }
+            public void Refresh() { _inner.Refresh(); }
+            public bool Pump() { return _inner.Pump(); }
             public void Flush() { Action a = _pending; _pending = null; if (a != null) a(); }
         }
 

@@ -21,6 +21,9 @@ public static class PlayerStateCopy
             c.Skills.Add(kv);
         c.Pets.AddRange(s.Pets);
         c.ShopBuys.AddRange(s.ShopBuys);
+        c.Packages.AddRange(s.Packages);
+        foreach (MailRecord m in s.Mails)
+            c.Mails.Add(m.Clone());
         c.EquippedPet = s.EquippedPet;
         return c;
     }

@@ -32,6 +32,10 @@ namespace GameViewer.App.Render
         public int GroundRebuilds { get { return _ground.Rebuilds; } }
         private void Lap(int i) { PartMs[i] += _sw.Elapsed.TotalMilliseconds; _sw.Restart(); }
         private readonly WorldRenderer _world;
+        private MapScene _mapScene;                 // 이 존의 맵 파일 장면(없으면 null: 기존 절차적 지형)
+        private Game.MapCore.MapFile _mapOf;        // _mapScene 을 만든 맵(데이터가 바뀌면 다시 만든다)
+        private bool _mapFirstFrame;
+        public bool MapActive { get { return _mapScene != null; } }
         private readonly HudRenderer _hud;
         private readonly TensionHud _tension;
         private readonly RushHud _rush;
@@ -46,6 +50,22 @@ namespace GameViewer.App.Render
             _rush = new RushHud(Res);
         }
 
+        /// <summary>존 데이터에 맵 파일이 있으면 그 장면을 만들고, 없거나 데이터가 바뀌면 치운다.</summary>
+        private void UpdateMapScene(ViewerSession s, long now)
+        {
+            Game.MapCore.MapFile m = s.Data != null ? s.Data.Map : null;
+            if (ReferenceEquals(m, _mapOf)) return;
+            if (_mapScene != null) { _mapScene.Dispose(); _mapScene = null; }
+            if (_mapOf != null) MapOverview.Release(_mapOf);
+            _mapOf = m;
+            if (m != null)
+            {
+                _mapScene = new MapScene(m, s.Data.MapDir, Res); _mapFirstFrame = true;
+                if (_mapScene.AtlasProblem != null) s.World.AddLog(now, 1, "맵 그림 미사용(색 칸/사각형으로 그림): " + _mapScene.AtlasProblem);
+            }
+            _world.Map = _mapScene;
+        }
+
         /// <summary>월드 없이 접속 진행 안내만 그린다(계정 로그인 화면 뒤).</summary>
         public void DrawConnectionOverlay(IGfx g, ViewerSession s, ViewState v, long now) { _hud.DrawConnectionOverlay(g, s, v, now); }
 
@@ -55,8 +75,9 @@ namespace GameViewer.App.Render
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
+            UpdateMapScene(s, now);
             v.SyncCamera();
-            bool d3 = v.Is3D;
+            bool d3 = v.Is3D && _mapScene == null;          // 맵 파일 존은 2D 로 그린다
             ZoneTheme.Current = ZoneTheme.For(s.ZoneId); ZoneTheme.CurrentZoneId = ZoneTheme.TerrainId(s.ZoneId); ZoneGates.Current = s.Data.Gates;
             LastClear = ClearColor(ZoneTheme.Current);
             g.Clear(d3 ? Color.Transparent : LastClear);          // 3D: 지면은 GL 이 그리고 이 프레임은 그 위에 얹는 투명 겹침 층
@@ -69,10 +90,14 @@ namespace GameViewer.App.Render
             _sw.Restart();
             ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(_weather.Last) : LightRules.Day;
             ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, _weather.Last) : 0f;
-            if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
-            else _ground.Draw(g, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
-            Lap(0);
-            _ground.DrawBorderTrees(g, v, _world.Trees, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
+            if (_mapScene != null) { _mapScene.DrawGround(g, v, _mapFirstFrame); _mapFirstFrame = false; Lap(0); Lap(1); }
+            else
+            {
+                if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
+                else _ground.Draw(g, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
+                Lap(0);
+                _ground.DrawBorderTrees(g, v, _world.Trees, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
+            }
             _world.DrawScene(g, s, v, now); Lap(2);
             g.ResetTransform();
             if (v.Settings.DrawAir) _air.Draw(g, v, now);
@@ -159,6 +184,6 @@ namespace GameViewer.App.Render
                 g.FillRectangle(r, v.Width - e, 0, e, v.Height);
         }
 
-        public void Dispose() { _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); Res.Dispose(); }
+        public void Dispose() { if (_mapScene != null) _mapScene.Dispose(); if (_mapOf != null) MapOverview.Release(_mapOf); _world.Dispose(); _ground.Dispose(); _groundTex.Dispose(); _air.Dispose(); Res.Dispose(); }
     }
 }

@@ -20,7 +20,7 @@ namespace GameViewer.App.Render
             _loaded = true; _fire = new Bitmap[FireFrames];
             try
             {
-                for (int i = 0; i < FireFrames; ++i) { string p = Path.Combine(Dir, "fireball_" + i + ".png"); if (File.Exists(p)) using (Bitmap raw = new Bitmap(p)) _fire[i] = new Bitmap(raw); }
+                for (int i = 0; i < FireFrames; ++i) { string p = Path.Combine(Dir, "fireball_" + i + ".png"); _fire[i] = GfxImages.LoadCopy(p); }
                 _arrow = One("arrow"); _crescent = One("crescent"); _spear = One("spearhead"); _dagger = One("dagger");
                 _bubble = new Bitmap[3]; for (int i = 0; i < 3; ++i) _bubble[i] = One("bubble_" + i); _orbHeal = One("orb_heal"); _orbNova = One("orb_nova"); _spike = One("spike");
                 _boneSpike = One("bonespike"); _iceSpike = new Bitmap[2]; _crystal = new Bitmap[2]; _rock = new Bitmap[3];
@@ -31,7 +31,7 @@ namespace GameViewer.App.Render
             catch (Exception) { }
         }
 
-        private static Bitmap One(string name) { string p = Path.Combine(Dir, name + ".png"); if (!File.Exists(p)) return null; using (Bitmap raw = new Bitmap(p)) return new Bitmap(raw); }
+        private static Bitmap One(string name) { string p = Path.Combine(Dir, name + ".png"); return GfxImages.LoadCopy(p); }
         public static Bitmap Crescent() { Load(); return _crescent; }
         public static Bitmap Spear() { Load(); return _spear; }
         public static Bitmap Dagger() { Load(); return _dagger; }

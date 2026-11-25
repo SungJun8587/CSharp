@@ -1,0 +1,40 @@
+{
+  "ZoneLink": [
+    {
+      "ZoneId": 1,
+      "Edge": "E",
+      "Pos": 500.0,
+      "Width": 24.0,
+      "TargetZone": 2,
+      "TargetX": 14.0,
+      "TargetY": 500.0
+    },
+    {
+      "ZoneId": 2,
+      "Edge": "W",
+      "Pos": 500.0,
+      "Width": 24.0,
+      "TargetZone": 1,
+      "TargetX": 986.0,
+      "TargetY": 500.0
+    },
+    {
+      "ZoneId": 1,
+      "Edge": "N",
+      "Pos": 500.0,
+      "Width": 24.0,
+      "TargetZone": 0,
+      "TargetX": 500.0,
+      "TargetY": 986.0
+    },
+    {
+      "ZoneId": 0,
+      "Edge": "S",
+      "Pos": 500.0,
+      "Width": 24.0,
+      "TargetZone": 1,
+      "TargetX": 500.0,
+      "TargetY": 14.0
+    }
+  ]
+}

@@ -13,6 +13,7 @@ using GameViewer.Core.Logic;
 using GameViewer.Core.World;
 using GameViewer.Core.Model3D;
 using GameViewer.App.Forest;
+using Game.MapCore;
 
 namespace GameViewer.App.Render
 {
@@ -32,12 +33,24 @@ namespace GameViewer.App.Render
         private readonly PondRenderer _ponds;
         private readonly BiomePools _pools;
         private readonly List<Drawable> _sorted = new List<Drawable>(512);
-        private static readonly Comparison<Drawable> ByY = delegate (Drawable a, Drawable b) { return a.Y.CompareTo(b.Y); };
+        private readonly List<int> _mapVisible = new List<int>(256);
+        /// <summary>이 존의 맵 파일 장면. 있으면 기존 절차적 바위/나무/장식 대신 맵의 오브젝트를 그린다(SceneRenderer 가 정한다).</summary>
+        public MapScene Map;
+        // Y 가 같으면 종류, 번호, X, 엔티티 번호 순으로 가른다(불안정 정렬이 프레임마다 앞뒤를 바꿔 깜빡이지 않게).
+        private static readonly Comparison<Drawable> ByY = delegate (Drawable a, Drawable b)
+        {
+            int c = a.Y.CompareTo(b.Y);
+            if (c != 0) return c;
+            c = a.Kind.CompareTo(b.Kind); if (c != 0) return c;
+            c = a.Index.CompareTo(b.Index); if (c != 0) return c;
+            c = a.X.CompareTo(b.X); if (c != 0) return c;
+            return a.Ent != null && b.Ent != null ? a.Ent.Id.CompareTo(b.Ent.Id) : 0;
+        };
 
         private struct Drawable
         {
             public float X, Y, WY;       // WY = 지역 투영에 쓰는 실제 월드 y (Y 는 정렬용)
-            public int Kind;        // 0 나무, 1 엔티티, 2 장식, 3 내 판다 펫
+            public int Kind;        // 0 나무, 1 엔티티, 2 장식, 3 내 판다 펫, 4 맵 오브젝트
             public int Index;
             public Entity Ent;
         }
@@ -99,7 +112,7 @@ namespace GameViewer.App.Render
 
             MapKind kind = ZoneTheme.Current;
             bool desert = kind == MapKind.Desert, biome = kind != MapKind.Forest && !desert;
-            for (int i = 0; i < d.Blocks.Count; ++i)
+            for (int i = 0; i < d.Blocks.Count && Map == null; ++i)          // 맵 파일이 있으면 맵의 오브젝트가 그린다
                 if (!d.Blocks[i].IsCircle)
                 {
                     BlockRow rb = d.Blocks[i];
@@ -122,7 +135,7 @@ namespace GameViewer.App.Render
             float margin = 6f;
             float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
             wx0 -= margin; wx1 += margin; wy0 -= margin; wy1 += margin + 100f / (float)Math.Max(1.0, v.Scale);
-            for (int i = 0; i < d.Blocks.Count; ++i)
+            for (int i = 0; i < d.Blocks.Count && Map == null; ++i)
             {
                 BlockRow b = d.Blocks[i];
                 if (!b.IsCircle || b.X < wx0 || b.X > wx1 || b.Y < wy0 || b.Y > wy1) continue;
@@ -140,8 +153,18 @@ namespace GameViewer.App.Render
             {
                 Drawable dr = new Drawable(); dr.X = pet.X; dr.WY = pet.Y; dr.Y = pet.Y; dr.Kind = 3; _sorted.Add(dr);
             }
-            _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
-            int df, dl; _decor.Range(wy0, wy1, out df, out dl);
+            if (Map != null)
+            {
+                _mapVisible.Clear();
+                Map.CollectVisible(wx0, wy0, wx1, wy1, _mapVisible);
+                for (int k = 0; k < _mapVisible.Count; ++k)
+                {
+                    MapObject mo = Map.ObjectAt(_mapVisible[k]);
+                    Drawable dr = new Drawable(); dr.X = mo.X; dr.WY = mo.Y; dr.Y = mo.Y; dr.Kind = 4; dr.Index = _mapVisible[k]; _sorted.Add(dr);
+                }
+            }
+            else _decor.Prepare(d, ZoneTheme.CurrentZoneId, kind, v.Settings.Quality);
+            int df = 0, dl = 0; if (Map == null) _decor.Range(wy0, wy1, out df, out dl);
             for (int i = df; i < dl; ++i)
             {
                 DecorItem it = _decor.Item(i);
@@ -155,7 +178,8 @@ namespace GameViewer.App.Render
             {
                 Drawable dr = _sorted[i];
                 bool local = v.BeginLocal(dr.X, dr.WY);
-                if (dr.Kind == 0)
+                if (dr.Kind == 4) { Map.DrawObject(g, v, dr.Index, w.Self, now); Sub(3); }
+                else if (dr.Kind == 0)
                 {
                     BlockRow b = d.Blocks[dr.Index];
                     if (desert) Props.Draw(g, v, ZoneTheme.PropOf(b.R), b.X, b.Y + b.R * 0.6f, b.R * 0.85f, Noise.Hash(dr.Index, 1, 4), false);
@@ -589,6 +613,7 @@ namespace GameViewer.App.Render
         /// <summary>밤 광원: 밤 색조를 깐 뒤에 덧그린다. 수정/용암 바위는 스스로 빛나고, 내 영웅 둘레는 따뜻하게 밝아져 어두워도 읽힌다.</summary>
         public void DrawLights(IGfx g, ViewerSession s, ViewState v, long now, float night)
         {
+            DrawMapLights(g, v, now, night);
             if (night <= 0.02f) return;
             float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
             wx0 -= 6f; wx1 += 6f; wy0 -= 6f; wy1 += 6f + 100f / (float)Math.Max(1.0, v.Scale);
@@ -615,6 +640,31 @@ namespace GameViewer.App.Render
                 bool loc = v.BeginLocal(mx, my);
                 float sx = v.ToScreenX(mx), sy = v.ToScreenY(my) - v.Px(0.8f);
                 _fx.Glow(g, Color.FromArgb(255, 214, 150), sx, sy, v.Px(7.5f), v.Px(5.5f), 0.5f * night);
+                if (loc) v.EndLocal();
+            }
+        }
+
+        private readonly List<int> _lightIdx = new List<int>(32);
+
+        /// <summary>맵 파일의 광원: 모닥불은 낮에도 은은히, 가로등은 밤에 번진다. 불꽃은 오브젝트마다 위상이 달라 흔들린다.</summary>
+        private void DrawMapLights(IGfx g, ViewState v, long now, float night)
+        {
+            if (Map == null) return;
+            float wx0, wy0, wx1, wy1; v.VisibleWorld(100f, out wx0, out wy0, out wx1, out wy1);
+            wx0 -= 10f; wx1 += 10f; wy0 -= 10f; wy1 += 10f + 100f / (float)Math.Max(1.0, v.Scale);
+            _lightIdx.Clear();
+            Map.CollectLights(wx0, wy0, wx1, wy1, _lightIdx);
+            for (int k = 0; k < _lightIdx.Count; ++k)
+            {
+                MapObject o = Map.ObjectAt(_lightIdx[k]);
+                bool fire = o.Template == "campfire";
+                float flick = fire ? 0.82f + 0.18f * (float)Math.Sin(now / 95.0 + o.X * 1.7f) * (float)Math.Sin(now / 230.0 + o.Y) : 0.96f + 0.04f * (float)Math.Sin(now / 400.0 + o.X);
+                float strength = Math.Min(1f, (fire ? Math.Max(0.28f, night * 0.95f) : night * 0.9f) * flick);
+                if (strength <= 0.03f) continue;
+                bool loc = v.BeginLocal(o.X, o.Y);
+                float sx = v.ToScreenX(o.X), sy = v.ToScreenY(o.Y);
+                if (fire) _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(7.5f), v.Px(5.2f), strength);
+                else _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(5.6f), v.Px(4.4f), strength);
                 if (loc) v.EndLocal();
             }
         }
@@ -860,7 +910,7 @@ namespace GameViewer.App.Render
                 Plate pt = new Plate();
                 pt.Ent = e; pt.Sx = sx; pt.Sy = sy;
                 pt.HalfW = Math.Max(bw, 56f) * 0.5f;
-                pt.H = selected0 || self0 ? 36f : 26f;
+                pt.H = self0 ? 44f : (selected0 ? 36f : 26f);
                 pt.Prio = selected0 ? 4 : (e.IsBoss ? 3 : (self0 ? 2 : (e.Dead ? 0 : 1)));
                 _plates.Add(pt);
             }
@@ -878,13 +928,24 @@ namespace GameViewer.App.Render
                 string name = w.NameOf(e);
                 Color nameColor = e.IsItem ? ItemNameColor(e) : self ? Color.FromArgb(255, 235, 120) : (e.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
                 if (e.IsBoss) { nameColor = Color.FromArgb(255, 214, 90); name = "★ " + name; }
+                if (e.IsMonster && !e.IsBoss) nameColor = StrengthColors.Of(s.Data.MonsterTier(e.TemplateId, w.MyCombatPower), nameColor);      // 내 전투력 대비 강함 단계 색
                 if (selected) nameColor = Color.White;
                 if (e.Dead) nameColor = Color.FromArgb(160, 170, 170, 170);
 
-                float barW = e.IsBoss ? Math.Max(80f, v.Px(5f)) : (self ? Math.Max(64f, v.Px(3.6f)) : Math.Max(34f, v.Px(2.6f))), barH = e.IsBoss ? 8f : (self ? 12f : 7f);
-                if (self) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead);
+                float barW = e.IsBoss ? Math.Max(80f, v.Px(5f)) : (self ? Math.Max(96f, v.Px(4.4f)) : Math.Max(34f, v.Px(2.6f))), barH = e.IsBoss ? 8f : (self ? 14f : 7f);
+                bool heroPlate = self && !e.Dead && e.MaxHp > 0;                                // 살아 있는 내 영웅은 명판(이름+레벨 배지+체력바)을 한 번에 그린다
+                if (self) { if (!heroPlate) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead); }
                 else if (e.IsPlayer) DrawNickname(g, name, nameColor, sx, sy - 12, e.Dead, false);
-                else _res.OutlinedText(g, name, e.IsBoss ? _res.Bold : _res.Small, nameColor, sx, sy - 12, _res.Center);
+                else
+                {
+                    Font nf = e.IsBoss ? _res.Bold : _res.Small;
+                    _res.OutlinedText(g, name, nf, nameColor, sx, sy - 12, _res.Center);
+                    if (e.IsMonster && !e.IsBoss && !e.Dead)        // 이름 앞에 내 전투력 대비 강함 마크
+                    {
+                        StrengthTier mt = s.Data.MonsterTier(e.TemplateId, w.MyCombatPower);
+                        if (mt != StrengthTier.Unknown) StrengthColors.DrawMark(g, _res, mt, sx - g.MeasureString(name, nf).Width / 2f - 7f, sy - 12f + 1f, 9f);
+                    }
+                }
 
                 if (e.MaxHp > 0 && !e.Dead && !e.IsBoss && !e.IsItem)       // 보스는 화면 위쪽의 큰 체력바가 대신한다
                 {
@@ -896,10 +957,7 @@ namespace GameViewer.App.Render
                         using (GraphicsPath sel = P.RoundPath(sx - barW / 2 - 3, sy - 4, barW + 6, barH + 6, 6))
                             g.DrawPath(_res.Pen(210, 255, 232, 130, 2f), sel);
                     if (self)
-                    {
-                        Ui.HeroBar(g, _res, sx - barW / 2, sy - 1, barW, barH, ratio, ghost, ptop, pbot, now);
-                        _res.OutlinedText(g, e.Hp + " / " + e.MaxHp, _res.Small, Color.White, sx, sy - 1 + barH / 2f - 7f, _res.Center);     // 숫자는 막대 안 가운데
-                    }
+                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now);
                     else
                     {
                         Ui.HpBar(g, _res, sx - barW / 2, sy - 1, barW, barH, ratio, ghost, ptop, pbot, true);

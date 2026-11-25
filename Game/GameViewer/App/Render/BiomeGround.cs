@@ -15,7 +15,7 @@ namespace GameViewer.App.Render
     {
         private static float Smooth(float a, float b, float x) { return Mx.Smooth(a, b, x); }
         private static void Mix(ref float r, ref float g, ref float b, Color c, float t) { Mx.MixInto(ref r, ref g, ref b, c.R, c.G, c.B, t); }
-        private static float Rnd(uint h, int shift) { return ((h >> shift) & 255) / 255f; }
+        private static float Rnd(uint h, int shift) { return Mx.Unit(h, shift); }
         private static float Fbm(float x, float y, float f, uint seed) { return Noise.Value(x * f, y * f, seed) * 0.6f + Noise.Value(x * f * 3.1f, y * f * 3.1f, seed + 2) * 0.4f; }
 
         public static void BaseAt(MapKind kind, float wx, float wy, float minX, float minY, float maxX, float maxY, out float r, out float g, out float b, out float dirtT)

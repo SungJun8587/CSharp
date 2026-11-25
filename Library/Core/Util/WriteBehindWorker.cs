@@ -161,6 +161,12 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
             {
                 while (true)
                 {
+                    if (_cts.IsCancellationRequested)
+                    {
+                        _flushNow = false;
+                        Monitor.PulseAll(_lock);                // Dispose 가 제한 시간을 넘겨 취소했다: 저장소가 죽어 있어도 스레드가 남지 않게 끝낸다
+                        return;
+                    }
                     if (_queue.Count == 0)
                     {
                         _flushNow = false;

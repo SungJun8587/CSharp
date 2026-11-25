@@ -7,6 +7,7 @@
 // System.Drawing 에 의존하지 않는 순수 계산이라 테스트할 수 있다. 화면 변환은 WorldRenderer 가 한다.
 //***************************************************************************
 using System;
+using Core.Gfx;
 using GameViewer.Core.World;
 
 namespace GameViewer.Core.Logic
@@ -63,7 +64,7 @@ namespace GameViewer.Core.Logic
 
         public static float EaseOut(float u) { u = Clamp01(u); return 1f - (1f - u) * (1f - u); }
         public static float EaseInOut(float u) { u = Clamp01(u); return u * u * (3f - 2f * u); }
-        private static float Clamp01(float u) { return u < 0f ? 0f : (u > 1f ? 1f : u); }
+        private static float Clamp01(float u) { return Mx.Clamp01(u); }
 
         /// <summary>
         /// 내지름 정도 f: 시작값 f0 에서 1 까지 StrikeMs 동안 빠르게, HoldMs 동안 유지, 이후 복귀 구간에서 0 으로 내려온다.

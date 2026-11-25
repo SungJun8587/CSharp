@@ -1,4 +1,4 @@
-// 방어 공식(퍼센트 감쇠)과 존 입장 최소 레벨 시험.
+﻿// 방어 공식(퍼센트 감쇠)과 존 입장 최소 레벨 시험.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -56,7 +56,7 @@ internal static class EntryTests
         string? data = FindData();
         if (data == null) { Program.Check("입장: GameData", false); return; }
         ZoneRuleFile.TryLoad(data, out ZoneRuleFile? rules);
-        Program.Check("입장: 실제 데이터의 제한(존 0/1 없음, 존 z는 5(z-1))", rules != null && rules.MinLevelOf(0) == 0 && rules.MinLevelOf(1) == 0 && rules.MinLevelOf(2) == 5 && rules.MinLevelOf(10) == 45 && rules.MinLevelOf(99) == 0);
+        Program.Check("입장: 실제 데이터의 제한(존 0/1 없음, 존 2는 5, 표에 없는 존은 없음)", rules != null && rules.MinLevelOf(0) == 0 && rules.MinLevelOf(1) == 0 && rules.MinLevelOf(2) == 5 && rules.MinLevelOf(10) == 0 && rules.MinLevelOf(99) == 0);
 
         HeroData? heroes = GameDataLoader.LoadHeroes(data);
         MonsterData? monsters = GameDataLoader.LoadMonsters(data);

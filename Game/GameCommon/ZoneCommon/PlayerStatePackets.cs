@@ -26,6 +26,9 @@ public sealed class PlayerState
     public const int MaxEquipped = 8;   // 장착 칸 수(1~6 고정 칸, 7~8 상점 칸)
     public const int MaxShopLimits = 8; // 일일 구매 제한을 추적하는 상품 수(오늘 산 기록만 남는다)
     public const int MaxPets = 5;       // 판다 펫 단계 수(PetRules.MaxTier 와 같아야 한다). 캐릭터는 단계마다 한 마리까지 가진다
+    public const int MaxMails = 10;     // 우편함에 둘 수 있는 우편 수(가득 차면 새 우편을 못 받는다). 한 통의 크기는 MailRecord.WireSize
+    public const int MailBlockSize = 4 + MaxMails * MailRecord.WireSize;     // 상태 패킷 끝의 우편 블록 크기
+    public const int MaxPackages = 8;   // 캐릭터가 구매 기록을 남기는 패키지 수(상점의 패키지 수는 이 값 이하여야 한다)
 
     public ulong CharId;
     public uint HeroId;
@@ -43,6 +46,8 @@ public sealed class PlayerState
     public readonly List<KeyValuePair<uint, byte>> Skills = new List<KeyValuePair<uint, byte>>();   // 보유 스킬 (스킬 ID, 장착 칸 1~MaxEquipped, 0 이면 장착 안 함). 칸 번호는 영웅별로 센다
     public readonly List<PetRecord> Pets = new List<PetRecord>();       // 보유 판다 펫(단계마다 한 마리, 단계 순). 캐릭터 단위로 저장한다
     public readonly List<ShopBuyRecord> ShopBuys = new List<ShopBuyRecord>();   // 일일 구매 한도가 있는 상품의 오늘 구매 수. 날짜가 지난 기록은 쓰지 않는다
+    public readonly List<PackageRecord> Packages = new List<PackageRecord>();   // 구매한 패키지와 받은 보상. 기록이 있으면 산 것이다(캐릭터마다 한 번)
+    public readonly List<MailRecord> Mails = new List<MailRecord>();            // 우편함(받은 순). 보상을 받은 우편도 지울 때까지 남는다
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
 }
 
@@ -73,6 +78,19 @@ public struct ShopBuyRecord
         ProductId = productId;
         Day = day;
         Count = count;
+    }
+}
+
+/// <summary>패키지 구매 기록: 패키지 ID, 받은 보상의 비트 마스크(보상 번호 No 의 비트는 No-1).</summary>
+public struct PackageRecord
+{
+    public uint PackageId;
+    public uint ClaimedMask;
+
+    public PackageRecord(uint packageId, uint claimedMask)
+    {
+        PackageId = packageId;
+        ClaimedMask = claimedMask;
     }
 }
 
@@ -113,13 +131,15 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12;      // 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize;      // 3900 (= 616 + 우편 블록 3284) / 616 (= 548 + 패키지 블록 68) / 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
     private const int PetOffset = SkillOffset + 4 + PlayerState.MaxSkills * 4;              // 펫 블록: [equipped u8][count u8][pad 2][(tier u8, level u8, pad u16, exp u32) x MaxPets]
 
     private const int ShopOffset = PetOffset + 4 + PlayerState.MaxPets * 8;             // 구매 기록 블록: [count u8][pad 3][(productId u32, day u32, count u32) x MaxShopLimits]
+    private const int PackageOffset = ShopOffset + 4 + PlayerState.MaxShopLimits * 12;  // 패키지 블록: [count u8][pad 3][(packageId u32, claimedMask u32) x MaxPackages]
+    private const int MailOffset = PackageOffset + 4 + PlayerState.MaxPackages * 8;     // 우편 블록: [count u8][pad 3][MailRecord x MaxMails]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -184,6 +204,27 @@ internal static class PlayerStateWire
             ++bn;
         }
         p[ShopOffset] = (byte)bn;
+        int kn = 0;
+        for (int i = 0; i < s.Packages.Count && kn < PlayerState.MaxPackages; ++i)
+        {
+            PackageRecord r = s.Packages[i];
+            if (r.PackageId == 0)
+                continue;
+            int o = PackageOffset + 4 + kn * 8;
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o), r.PackageId);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 4), r.ClaimedMask);
+            ++kn;
+        }
+        p[PackageOffset] = (byte)kn;
+        int mn = 0;
+        for (int i = 0; i < s.Mails.Count && mn < PlayerState.MaxMails; ++i)
+        {
+            if (s.Mails[i].Rewards.Count == 0)
+                continue;
+            s.Mails[i].Write(p.Slice(MailOffset + 4 + mn * MailRecord.WireSize));
+            ++mn;
+        }
+        p[MailOffset] = (byte)mn;
         p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
         p[PetOffset + 1] = (byte)pn;
         return Size;
@@ -196,7 +237,7 @@ internal static class PlayerStateWire
             return false;
         int n = p[25];
         if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills
-            || p[PetOffset] > PlayerState.MaxPets || p[PetOffset + 1] > PlayerState.MaxPets || p[ShopOffset] > PlayerState.MaxShopLimits)
+            || p[PetOffset] > PlayerState.MaxPets || p[PetOffset + 1] > PlayerState.MaxPets || p[ShopOffset] > PlayerState.MaxShopLimits || p[PackageOffset] > PlayerState.MaxPackages || p[MailOffset] > PlayerState.MaxMails)
             return false;
         for (int i = 0; i < p[PetOffset + 1]; ++i)
         {
@@ -235,6 +276,17 @@ internal static class PlayerStateWire
         {
             int o = ShopOffset + 4 + i * 12;
             v.ShopBuys.Add(new ShopBuyRecord(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 4)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 8))));
+        }
+        for (int i = 0; i < p[PackageOffset]; ++i)
+        {
+            int o = PackageOffset + 4 + i * 8;
+            v.Packages.Add(new PackageRecord(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 4))));
+        }
+        for (int i = 0; i < p[MailOffset]; ++i)
+        {
+            if (!MailRecord.TryRead(p.Slice(MailOffset + 4 + i * MailRecord.WireSize), out MailRecord? m))
+                return false;
+            v.Mails.Add(m!);
         }
         s = v;
         return true;

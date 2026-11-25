@@ -1,10 +1,10 @@
-XlsxConverter stamp v4 exe=639311078793987821/639311078793987821
+XlsxConverter stamp v4 exe=639311935046924119/639311935046924119
 xlsx=K:\GitHub\CSharp\Game\GameData
 out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Definitions.xlsx=639310985989741468/10184;Hero.xlsx=639310970742731213/20294;Monster.xlsx=639310985989585269/22317;Packet.xlsx=639310985989822749/22483;Pet.xlsx=639310970742824335/8000;World.xlsx=639310985989438493/15092;
+src=Definitions.xlsx=639310985989741468/10184;Hero.xlsx=639310970742731213/20294;Monster.xlsx=639310985989585269/22317;Packet.xlsx=639310985989822749/22483;Pet.xlsx=639310970742824335/8000;World.xlsx=639311890210633479/358388;
 K:\GitHub\CSharp\Game\GameData\Hero.json
 K:\GitHub\CSharp\Game\GameData\Skill.json
 K:\GitHub\CSharp\Game\GameData\Status.json

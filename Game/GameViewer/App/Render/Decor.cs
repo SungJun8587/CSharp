@@ -54,7 +54,7 @@ namespace GameViewer.App.Render
             try
             {
                 string path = Path.Combine(Dir, key + ".png");
-                if (File.Exists(path)) using (Bitmap raw = new Bitmap(path)) b = new Bitmap(raw);
+                b = GfxImages.LoadCopy(path);
             }
             catch (Exception) { b = null; }
             _bmp[key] = b;

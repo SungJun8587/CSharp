@@ -274,7 +274,7 @@ namespace GameViewer.App.Forest
         const float TwoPi = 6.2831853f, Pi = 3.1415927f;
         static float Sm(float x) { x = x < 0f ? 0f : x > 1f ? 1f : x; return x * x * (3f - 2f * x); }
         static float Sin(float x) { return (float)Math.Sin(x); }
-        static float Clamp01(float x) { return x < 0f ? 0f : x > 1f ? 1f : x; }
+        static float Clamp01(float x) { return Mx.Clamp01(x); }
         /// <summary>구간(0..1) 안에서 양 끝이 0 이 되는 부드러운 가중치. 구간 이음매에서 자세가 튀지 않게 한다.</summary>
         static float Env(float f) { return Sm(f / 0.25f) * (1f - Sm((f - 0.75f) / 0.25f)); }
 

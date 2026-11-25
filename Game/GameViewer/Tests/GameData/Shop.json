@@ -1,0 +1,42 @@
+{
+  "Shop": [
+    {
+      "Id": 1,
+      "ItemId": 1101,
+      "CurrencyId": 3,
+      "Price": 20,
+      "DailyLimit": 5
+    },
+    {
+      "Id": 2,
+      "ItemId": 1102,
+      "CurrencyId": 3,
+      "Price": 10,
+      "DailyLimit": 5
+    },
+    {
+      "Id": 3,
+      "ItemId": 1001,
+      "CurrencyId": 1,
+      "Price": 50
+    },
+    {
+      "Id": 4,
+      "ItemId": 1002,
+      "CurrencyId": 1,
+      "Price": 60
+    },
+    {
+      "Id": 5,
+      "ItemId": 1003,
+      "CurrencyId": 1,
+      "Price": 260
+    },
+    {
+      "Id": 6,
+      "ItemId": 1005,
+      "CurrencyId": 1,
+      "Price": 280
+    }
+  ]
+}

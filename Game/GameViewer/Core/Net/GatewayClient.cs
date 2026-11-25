@@ -27,6 +27,7 @@ namespace GameViewer.Core.Net
         private readonly object _sync = new object();
         private ClientService _service;
         private volatile Link _link;
+        private int _gen;                                   // Close 할 때마다 오른다: 연결을 기다리는 사이 닫혔는지 알아낸다
 
         public bool Connected { get { Link l = _link; return l != null && l.IsConnected; } }
         /// <summary>마지막 연결이 끊긴 사유. 내가 닫았거나 아직 끊기지 않았으면 null.</summary>
@@ -39,6 +40,8 @@ namespace GameViewer.Core.Net
         {
             error = null;
             Close();
+            int gen;
+            lock (_sync) gen = _gen;
 
             using (CancellationTokenSource cts = new CancellationTokenSource(timeoutMs))
             {
@@ -51,8 +54,14 @@ namespace GameViewer.Core.Net
 
                     service = new ClientService(resolved.Address.EndPoint, () => new Link(this), ServiceOptions);
                     Link link = (Link)service.ConnectAsync(cts.Token).GetAwaiter().GetResult();
-                    lock (_sync) { _service = service; _link = link; }
-                    return true;
+                    bool stale;
+                    lock (_sync)
+                    {
+                        stale = _gen != gen;                // 기다리는 사이 Close/Dispose 가 불렸다: 이 연결은 쓰지 않는다
+                        if (!stale) { _service = service; _link = link; }
+                    }
+                    if (stale) { link.Disconnect(CloseReason.Local); error = "closed while connecting"; }
+                    else return true;
                 }
                 catch (OperationCanceledException)
                 {
@@ -83,7 +92,7 @@ namespace GameViewer.Core.Net
         public void Close()
         {
             ClientService service; Link link;
-            lock (_sync) { service = _service; link = _link; _service = null; }
+            lock (_sync) { ++_gen; service = _service; link = _link; _service = null; }
             if (link != null) link.Disconnect(CloseReason.Local);
             if (service != null) service.CloseAsync(500).ContinueWith(t => { _ = t.Exception; });
         }
