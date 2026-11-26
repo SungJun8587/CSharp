@@ -15,7 +15,7 @@ namespace Core.Ui
         public bool Locked;         // 아직 열리지 않은 칸
         public bool Dimmed;         // 탭 필터에서 제외된 칸(위치는 그대로 두고 어둡게)
         public UiIconKind Icon;     // None 이면 Item
-        public bool Filled { get { return ItemId != 0; } }
+        public bool Filled { get { return ItemId != 0 || Icon == UiIconKind.Equip; } }       // 장비 칸의 ItemId 는 부위 번호(0 = 무기)라 0 이어도 찬 칸이다
     }
 
     public interface IUiSlotSource

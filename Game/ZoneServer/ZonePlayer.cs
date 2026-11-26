@@ -39,6 +39,16 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>현재 레벨에서 쌓은 경험치. 최대 레벨이면 0.</summary>
     public uint Exp { get; internal set; }
 
+    /// <summary>계급 번호(0 = 훈련병, Rank.json). 존 스레드에서만 바꾼다. 닉네임 앞의 계급 아이콘과 능력치 보너스가 이것을 따른다.</summary>
+    public byte Rank { get; internal set; }
+
+    /// <summary>부위별 장착 단계(0 무기, 1 갑옷, 2 투구, 3 신발, 4 장갑. 0 = 비어 있음). 존 스레드에서만 바꾼다. 영웅 능력치 보너스가 이것을 따른다.</summary>
+    public readonly byte[] Equip = new byte[EquipData.Slots];
+    public readonly byte[] EquipOwned = new byte[EquipData.Slots];      // 부위별로 갖고 있는 단계(비트 1 << 단계). 입을 수 있는 것은 여기 있는 것뿐이다
+
+    /// <summary>쌓은 공적치(누적). 진급해도 줄지 않고 다음 계급의 요구량과 견준다. 존 스레드에서만 바꾼다.</summary>
+    public uint Merit { get; internal set; }
+
     /// <summary>마지막으로 계산해 본인에게 알린 전투력(CombatPowerData 참고). 능력치/스킬이 바뀔 때 BattleZone 이 갱신한다.</summary>
     public uint CombatPower { get; internal set; }
 

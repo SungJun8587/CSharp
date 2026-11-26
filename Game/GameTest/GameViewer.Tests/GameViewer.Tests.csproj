@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 콘솔 테스트: 패킷 크기(C++ sizeof 대조), 파서, 월드 모델, 데이터 로더, 가짜 Gateway 왕복, 자동 전투, 데모 시뮬레이션.
+       실행: dotnet run  또는 빌드된 GameViewer.Tests.exe (종료 코드 0 = 전부 통과) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>GameViewer.Tests</RootNamespace>
+    <AssemblyName>GameViewer.Tests</AssemblyName>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\GameViewer\Core\GameViewer.Core.csproj" />
+    <ProjectReference Include="..\..\..\Library\Core\Gfx\Core.Gfx.csproj" />
+    <ProjectReference Include="..\..\GameCommon\ZoneCore\Game.ZoneCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 3D 숲의 순수 계산부만 가져온다(GL/GDI+ 를 쓰는 Gl, GlContext, ForestRenderer, ForestBackdrop 은 제외) -->
+    <Compile Include="..\..\GameViewer\App\Forest\*.cs" Exclude="..\..\GameViewer\App\Forest\ZoneGl.cs;..\..\GameViewer\App\Forest\ForestRenderer.cs;..\..\GameViewer\App\Forest\ForestBackdrop.cs;..\..\GameViewer\App\Forest\MonsterGl.cs;..\..\GameViewer\App\Forest\MonsterGl.Pet.cs;..\..\GameViewer\App\Forest\PandaMeshTexture.cs;..\..\GameViewer\App\Forest\GlUiCanvas.cs" Link="Forest\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="GameData\*.json" Link="GameData\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="cpp_packet_sizes.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,5 @@
 ﻿//***************************************************************************
-// DockIcons.cs : 오른쪽 위 창 열기 단추의 아이콘(영웅 방패 / 가방 / 스킬북 / 판다 / 우편 / 상점 / 환경설정 톱니 / 관리 번개 문장).
+// DockIcons.cs : 오른쪽 위 창 열기 단추의 아이콘(영웅 방패 / 전투력 검 문장 / 가방 / 스킬북 / 판다 / 우편 / 상점 / 환경설정 톱니 / 관리 번개 문장).
 //                모두 같은 규칙으로 그린다: 굵은 어두운 외곽선, 3톤 음영(밝은 윗면 - 중간 - 어두운 아랫면), 왼쪽 위 광택, 바닥 그림자.
 //                정사각형 안에 0..1 비율로 그리므로 크기와 상관없이 같은 모양이다.
 //***************************************************************************
@@ -10,7 +10,7 @@ using Core.Ui;
 
 namespace GameViewer.App.Render
 {
-    internal sealed class DockIcons
+    internal sealed partial class DockIcons
     {
         private readonly IGfx _g;
         private RectangleF _s;
@@ -22,13 +22,14 @@ namespace GameViewer.App.Render
         {
             switch (kind)
             {
-                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: return true;
+                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: case UiIconKind.Power: case UiIconKind.Npc: case UiIconKind.Equip: return true;
                 case UiIconKind.Hero: case UiIconKind.Pet: return id == 0;
             }
             return false;
         }
 
-        public void Draw(UiIconKind kind, RectangleF r)
+        /// <summary>grade: NPC 초상은 1 = 머리와 어깨를 확대한 상반신, 0 = 전신. 장비는 단계(1~6, 0 = 빈 칸 실루엣), id = 부위.</summary>
+        public void Draw(UiIconKind kind, RectangleF r, int grade = 0, uint id = 0)
         {
             float side = Math.Min(r.Width, r.Height);
             _s = new RectangleF(r.X + (r.Width - side) / 2f, r.Y + (r.Height - side) / 2f, side, side);
@@ -42,6 +43,9 @@ namespace GameViewer.App.Render
                 case UiIconKind.Shop: Shop(); break;
                 case UiIconKind.Gear: Gear(); break;
                 case UiIconKind.Cheat: Cheat(); break;
+                case UiIconKind.Power: Power(); break;
+                case UiIconKind.Npc: NpcPortrait(r, grade, (int)id); break;
+                case UiIconKind.Equip: EquipItem((int)id, grade); break;
             }
         }
 
@@ -386,6 +390,57 @@ namespace GameViewer.App.Render
             Seg(P(0.57f, 0.2f), P(0.38f, 0.5f), C(255, 255, 255, 200), Ow * 0.4f);
             Sparkle(0.2f, 0.22f, 0.07f, C(255, 245, 190, 230)); Sparkle(0.82f, 0.74f, 0.06f, C(255, 245, 190, 200));
             Gloss(0.2f, 0.12f, 0.36f, 0.12f, 60);
+        }
+
+        // ------------------------------------------------------------------ 전투력: 햇살 문장 위의 교차한 검과 성장 화살표
+
+        private void Power()
+        {
+            Floor(0.12f, 0.9f, 0.76f, 0.1f);
+            float cx = 0.5f, cy = 0.5f; const int n = 10; const float ro = 0.495f, ri = 0.37f;
+            PointF[] star = new PointF[n * 2];                                                              // 금빛 햇살(뾰족한 10각 별)
+            for (int i = 0; i < n * 2; ++i) { double a = -Math.PI / 2 + i * Math.PI / n; float rr = i % 2 == 0 ? ro : ri; star[i] = P(cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr); }
+            Fill(star, C(255, 240, 160), C(178, 112, 18), 90f); Line(star, C(66, 38, 6), Ow);
+            using (GraphicsPath disc = new GraphicsPath())                                                  // 남색 원판
+            {
+                disc.AddEllipse(R(cx - 0.315f, cy - 0.315f, 0.63f, 0.63f));
+                Fill(disc, C(78, 106, 214), C(14, 22, 86), 90f); Line(disc, C(30, 20, 6, 235), Ow * 0.8f);
+            }
+            Ring(R(cx - 0.28f, cy - 0.28f, 0.56f, 0.56f), C(255, 226, 140, 110), 1f);                        // 금빛 안쪽 테
+            using (SolidBrush br = new SolidBrush(C(150, 180, 255, 46))) _g.FillPolygon(br, new PointF[] { P(0.25f, 0.3f), P(0.5f, 0.17f), P(0.75f, 0.3f), P(0.5f, 0.5f) });     // 위쪽 면을 살짝 밝게
+            Sword(-45f, false, cx, cy);
+            Sword(45f, true, cx, cy);
+            float bx = 0.8f, by = 0.8f, brd = 0.155f;                                                       // 성장 배지: 초록 원 + 흰 위쪽 화살표
+            Oval(R(bx - brd, by - brd + 0.02f, brd * 2f, brd * 2f), C(0, 0, 0, 80));
+            using (GraphicsPath bd = new GraphicsPath())
+            {
+                bd.AddEllipse(R(bx - brd, by - brd, brd * 2f, brd * 2f));
+                Fill(bd, C(150, 238, 120), C(22, 120, 60), 90f); Line(bd, C(8, 50, 24), Ow * 0.9f);
+            }
+            PointF[] arrow = { P(bx, by - brd * 0.62f), P(bx + brd * 0.56f, by), P(bx + brd * 0.22f, by), P(bx + brd * 0.22f, by + brd * 0.6f), P(bx - brd * 0.22f, by + brd * 0.6f), P(bx - brd * 0.22f, by), P(bx - brd * 0.56f, by) };
+            Fill(arrow, C(255, 255, 255), C(210, 240, 214), 90f); Line(arrow, C(10, 70, 34), Ow * 0.45f);
+            Oval(R(bx - brd * 0.7f, by - brd * 0.85f, brd * 0.8f, brd * 0.5f), C(255, 255, 255, 110));
+            Sparkle(0.2f, 0.2f, 0.07f, C(255, 245, 200, 230)); Sparkle(0.84f, 0.17f, 0.05f, C(255, 245, 200, 190));
+        }
+
+        /// <summary>한 자루: 칼날의 y0 높이가 (cx, cy) 교차점에 놓이도록 deg 도 돌려 그린다(진짜 X 가 되게). flip 이면 날의 명암이 반대다.</summary>
+        private void Sword(float deg, bool flip, float cx, float cy)
+        {
+            const float y0 = -0.09f, tip = -0.36f, hw = 0.06f, gd = 0.08f;
+            double a = deg * Math.PI / 180.0; float ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+            Func<float, float, PointF> T = delegate (float x, float y) { float yy = y - y0; return P(cx + x * ca - yy * sa, cy - 0.03f + x * sa + yy * ca); };
+            PointF[] shadow = { T(0.02f, tip + 0.02f), T(hw + 0.02f, tip + 0.09f), T(hw + 0.02f, gd + 0.02f), T(-hw + 0.02f, gd + 0.02f), T(-hw + 0.02f, tip + 0.09f) };
+            using (SolidBrush br = new SolidBrush(C(0, 0, 20, 90))) _g.FillPolygon(br, shadow);
+            PointF[] blade = { T(0f, tip), T(hw, tip + 0.07f), T(hw, gd), T(-hw, gd), T(-hw, tip + 0.07f) };
+            Fill(blade, C(252, 254, 255), C(118, 134, 168), flip ? 180f : 0f); Line(blade, C(26, 32, 54), Ow * 0.75f);
+            Seg(T(0f, tip + 0.06f), T(0f, gd - 0.03f), C(255, 255, 255, 210), Ow * 0.38f);                    // 날 가운데 선
+            PointF[] guard = { T(-0.125f, gd), T(0.125f, gd), T(0.125f, gd + 0.055f), T(-0.125f, gd + 0.055f) };
+            Fill(guard, C(255, 236, 130), C(196, 134, 26), 90f); Line(guard, C(80, 46, 6), Ow * 0.75f);
+            PointF[] grip = { T(-0.03f, gd + 0.055f), T(0.03f, gd + 0.055f), T(0.03f, gd + 0.12f), T(-0.03f, gd + 0.12f) };
+            Fill(grip, C(176, 108, 58), C(84, 48, 22), 0f); Line(grip, C(40, 20, 8), Ow * 0.6f);
+            PointF pc = T(0f, gd + 0.155f);
+            RectangleF pr = new RectangleF(pc.X - _s.Width * 0.042f, pc.Y - _s.Height * 0.042f, _s.Width * 0.084f, _s.Height * 0.084f);
+            Oval(pr, C(244, 196, 70)); Ring(pr, C(80, 46, 6), Ow * 0.6f);
         }
     }
 }

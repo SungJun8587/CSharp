@@ -11,7 +11,7 @@ public static class PlayerStateCopy
         PlayerState c = new PlayerState
         {
             CharId = s.CharId, HeroId = s.HeroId, HasVitals = s.HasVitals, Hp = s.Hp, Mp = s.Mp,
-            ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp,
+            ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp, Rank = s.Rank, Merit = s.Merit,
         };
         foreach (KeyValuePair<uint, uint> kv in s.Wallet)
             c.Wallet.Add(kv);
@@ -24,6 +24,8 @@ public static class PlayerStateCopy
         c.Packages.AddRange(s.Packages);
         foreach (MailRecord m in s.Mails)
             c.Mails.Add(m.Clone());
+        s.Equip.CopyTo(c.Equip, 0);
+        s.EquipOwned.CopyTo(c.EquipOwned, 0);
         c.EquippedPet = s.EquippedPet;
         return c;
     }

@@ -70,10 +70,10 @@ namespace GameViewer.App.Render
         /// cy 는 이름 줄의 가운데, 막대는 cy + 12 에서 시작한다. 이름 글씨와 숫자 모두 세로 가운데 맞춤(Resources.Center)이라 y 는 글줄의 가운데다.
         /// </summary>
         public static void HeroPlate(IGfx g, Resources res, Font nameFont, Font numFont, string name, Color nameColor, uint level, float cx, float cy,
-            float barW, float barH, float ratio, float ghost, int hp, int maxHp, Color top, Color bot, long now)
+            float barW, float barH, float ratio, float ghost, int hp, int maxHp, Color top, Color bot, long now, int rank = -1)
         {
             float tw = g.MeasureString(name, nameFont).Width;
-            float nw = Math.Max(70f, tw + 46f), nh = 20f, nx = cx - nw / 2f, ny = cy - nh / 2f;
+            float nw = Math.Max(70f, tw + 46f + (rank >= 0 ? RankIcon.Width + 2f : 0f)), nh = 20f, nx = cx - nw / 2f, ny = cy - nh / 2f;
             using (LinearGradientBrush l = GfxBrush.Linear(new RectangleF(nx, ny, nw / 2f + 1f, nh), Color.FromArgb(0, 12, 10, 8), Color.FromArgb(165, 12, 10, 8), LinearGradientMode.Horizontal))
                 g.FillRectangle(l, nx, ny, nw / 2f, nh);
             using (LinearGradientBrush r = GfxBrush.Linear(new RectangleF(cx, ny, nw / 2f + 1f, nh), Color.FromArgb(165, 12, 10, 8), Color.FromArgb(0, 12, 10, 8), LinearGradientMode.Horizontal))
@@ -82,7 +82,9 @@ namespace GameViewer.App.Render
                 g.FillRectangle(u1, nx, ny + nh - 1.5f, nw / 2f, 1.5f);
             using (LinearGradientBrush u2 = GfxBrush.Linear(new RectangleF(cx, ny + nh - 1.5f, nw / 2f + 1f, 2f), Color.FromArgb(200, 236, 200, 120), Color.FromArgb(0, 236, 200, 120), LinearGradientMode.Horizontal))
                 g.FillRectangle(u2, cx, ny + nh - 1.5f, nw / 2f, 1.5f);
-            res.OutlinedText(g, name, nameFont, nameColor, cx, cy, res.Center);
+            float ic = rank >= 0 ? RankIcon.Width + 2f : 0f;                                    // 닉네임 앞 계급 휘장
+            res.OutlinedText(g, name, nameFont, nameColor, cx + ic / 2f, cy, res.Center);
+            if (rank >= 0) RankIcon.Draw(g, res, rank, cx + ic / 2f - tw / 2f - RankIcon.Width / 2f - 1f, cy);
 
             float x = cx - barW / 2f, y = cy + 12f;
             ratio = Math.Max(0f, Math.Min(1f, ratio));

@@ -9,13 +9,13 @@ namespace GameViewer.Core.Protocol
     /// <summary>서버 AdminOp 와 같은 값(와이어 계약). 서버 시험과 뷰어 시험이 같은 값을 고정한다.</summary>
     public enum AdminOp : byte
     {
-        Currency = 1, Item = 2, HeroLevel = 3, HeroExp = 4, PetGive = 5, PetLevel = 6, PetExp = 7, ShopReset = 8,
+        Currency = 1, Item = 2, HeroLevel = 3, HeroExp = 4, PetGive = 5, PetLevel = 6, PetExp = 7, ShopReset = 8, Rank = 9, Merit = 10, Equip = 11, EquipGive = 12,
     }
 
     /// <summary>서버 AdminResult 와 같은 값.</summary>
     public enum AdminResult : byte
     {
-        Ok = 0, Disabled = 1, BadArg = 2, Unknown = 3, Full = 4, NoEffect = 5, Dead = 6,
+        Ok = 0, Disabled = 1, BadArg = 2, Unknown = 3, Full = 4, NoEffect = 5, Dead = 6, NoData = 7,
     }
 
     /// <summary>관리 명령 요청(Client -> Zone, 2053). set 이면 value 로 지정하고 아니면 value 를 더한다(음수 가능). [헤더 4][op u8][set u8][pad 2][arg u32][value i64]</summary>
@@ -64,6 +64,7 @@ namespace GameViewer.Core.Protocol
                 case (byte)AdminResult.Full: return "지갑/가방에 자리가 없습니다";
                 case (byte)AdminResult.NoEffect: return "효과가 없습니다(최대 레벨, 이미 보유 등)";
                 case (byte)AdminResult.Dead: return "사망 중에는 쓸 수 없습니다";
+                case (byte)AdminResult.NoData: return "서버에 그 데이터 표가 없습니다(장비는 서버 GameData 의 Equip.json)";
                 default: return "처리하지 못했습니다(" + result + ")";
             }
         }

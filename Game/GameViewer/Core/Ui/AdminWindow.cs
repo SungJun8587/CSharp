@@ -1,8 +1,9 @@
 ﻿//***************************************************************************
-// AdminWindow.cs : 운영/시험용 관리 창(치트). 영웅 / 재화 / 아이템 / 판다 / 기타 탭에서 값을 고르고 [더하기/지정] 을 누르면 서버로 관리 패킷을 보낸다.
+// AdminWindow.cs : 운영/시험용 관리 창(치트). 영웅(레벨/경험치/계급/공적치) / 재화 / 아이템 / 판다 / 기타 / 우편 / 전투력 탭에서 값을 고르고 [더하기/지정] 을 누르면 서버로 관리 패킷을 보낸다.
 // 재화와 아이템 탭은 값/수량 칸 오른쪽의 [더하기] [지정] 으로 실행한다: 더하기는 지금 값에 더하고(음수면 뺀다), 지정은 칸의 값으로 바로 맞춘다.
 // 아이템 탭은 분류(전체/장비/소모품/재료/기타) 단추로 목록을 좁히고, 고르기 상자에서 아이템을 고른다(목록에 없는 ID 는 ID 칸으로 직접 만든다).
 // 재화와 판다는 데이터 표(Currency, PetTier, PetLevel)에 있는 것을 모두 단추(아이콘)로 늘어놓고, 고르면 실행 단추가 켜진다.
+// 전투력 탭은 레벨/판다/계급/스킬 수와 가중치를 바꿔 가며 전투력 계산 과정을 서버에서 시험한다(읽기 전용: 캐릭터는 바뀌지 않는다).
 // 서버의 AdminCommands 설정이 꺼져 있으면 서버가 Disabled 로 거절한다. 이 창은 ViewerConfig.AdminTool 이 켜져 있을 때만 독에 나온다.
 //***************************************************************************
 using System;
@@ -22,6 +23,10 @@ namespace GameViewer.Core.Ui
         string Result(out bool ok);
         /// <summary>우편 보내기(본인에게). 보낼 수 없으면(접속 중이 아님) false. 결과는 Result 가 알려 준다.</summary>
         bool SendMail(MailKind kind, byte days, string title, string body, IList<KeyValuePair<uint, uint>> rewards);
+        /// <summary>전투력 시험을 요청한다(읽기 전용). 보낼 수 없으면(접속 중이 아님) false.</summary>
+        bool SendCombatSim(CombatSimInput q);
+        /// <summary>마지막 전투력 시험 결과(없으면 null)와 그 번호(새 결과가 올 때마다 늘어난다).</summary>
+        ZcCombatSimRes CombatSim(out int seq);
     }
 
     /// <summary>
@@ -36,7 +41,7 @@ namespace GameViewer.Core.Ui
         public float ReserveRight;                          // 값 칸 오른쪽에 비워 둘 폭(옆에 단추를 놓을 때)
         public const int MaxDigits = 10;
         private readonly string _title;
-        private readonly Func<long, string> _fmt;
+        private Func<long, string> _fmt;
         private bool _edit, _fresh;                         // 입력 중인가 / 칸 전체가 선택된 상태인가(첫 숫자가 값을 대신한다)
         private string _buf = "";                           // 입력 중인 글(부호와 숫자만, 쉼표 없음)
         private long _before;                               // 입력을 시작할 때의 값(Esc 로 되돌린다)
@@ -48,7 +53,7 @@ namespace GameViewer.Core.Ui
         {
             _title = title; Bounds = bounds; Min = min; Max = max; Value = Math.Max(min, Math.Min(max, value));
             _fmt = delegate (long v) { return v.ToString("N0", CultureInfo.InvariantCulture); };
-            float bw = (bounds.W - 4 * (steps.Length - 1)) / steps.Length;
+            float bw = steps.Length == 0 ? 0 : (bounds.W - 4 * (steps.Length - 1)) / steps.Length;
             for (int i = 0; i < steps.Length; ++i)
             {
                 long st = steps[i];
@@ -62,6 +67,9 @@ namespace GameViewer.Core.Ui
         public void Reset() { Set(Min < 0 ? 0 : Min); }
 
         public string TitleOf { get { return _title; } }
+
+        /// <summary>값을 보여 줄 글을 바꾼다(기본은 천 단위 쉼표 정수).</summary>
+        public Func<long, string> Format { set { _fmt = value ?? _fmt; } }
 
         /// <summary>키보드로 입력하는 중인가.</summary>
         public bool Editing { get { return _edit; } }
@@ -308,6 +316,8 @@ namespace GameViewer.Core.Ui
         public sealed class ItemEntry { public uint Id; public string Name = ""; public ItemKind Kind; }
         public readonly List<ItemEntry> Items = new List<ItemEntry>();      // 아이템 탭의 고르기 목록(ID 순)
         public readonly List<Entry> Packages = new List<Entry>();           // 우편 탭의 패키지 고르기 목록
+        public sealed class RankEntry { public uint Id; public string Name = ""; public uint MinLevel, Merit; }
+        public readonly List<RankEntry> Ranks = new List<RankEntry>();     // 계급 고르기 목록(번호 순. 없으면 비어 있다)
         public uint HeroMaxLevel = 50;
         public readonly List<uint> HeroExpToNext = new List<uint>();     // 레벨별 다음 레벨까지 필요 경험치(없으면 비어 있음)
 
@@ -339,7 +349,7 @@ namespace GameViewer.Core.Ui
             c.Items.Sort(delegate (ItemEntry a, ItemEntry b) { return a.Id.CompareTo(b.Id); });
             c.Packages.Add(new Entry { Id = 1, Name = "모험가 시작 패키지" }); c.Packages.Add(new Entry { Id = 2, Name = "영웅 성장 패키지" }); c.Packages.Add(new Entry { Id = 3, Name = "판다 육성 패키지" });
             c.Currencies.Add(new Entry { Id = 1, Name = "골드" }); c.Currencies.Add(new Entry { Id = 2, Name = "블루 다이아" }); c.Currencies.Add(new Entry { Id = 3, Name = "레드 다이아" });
-            string[] pets = { "아기 판다", "갈색 판다", "푸른 판다", "분홍 판다", "황금 판다" };
+            string[] pets = { "아기 판다", "초록 판다", "푸른 판다", "보라 판다", "황금 판다" };
             for (int i = 0; i < pets.Length; ++i) c.PetTiers.Add(new Entry { Id = (uint)(i + 1), Name = pets[i] });
             return c;
         }
@@ -366,6 +376,7 @@ namespace GameViewer.Core.Ui
             if (d.PetTiers.Count > 0) { c.PetTiers.Clear(); foreach (PetTierRow r in d.PetTiers.Values) c.PetTiers.Add(new Entry { Id = r.Tier, Name = r.Name }); }
             AddItems(c, d);
             if (d.ShopPackages.Count > 0) { c.Packages.Clear(); foreach (ShopPackageRow r in d.ShopPackages) c.Packages.Add(new Entry { Id = r.Id, Name = r.Name }); }
+            foreach (RankRow r in d.Ranks) c.Ranks.Add(new RankEntry { Id = r.Rank, Name = r.Name, MinLevel = r.MinLevel, Merit = r.Merit });
             if (d.HeroMaxLevel > 0) c.HeroMaxLevel = d.HeroMaxLevel;
             c.HeroExpToNext.AddRange(d.HeroExpToNext);
             if (d.PetMaxLevel > 0) c.PetMaxLevel = d.PetMaxLevel;
@@ -415,9 +426,9 @@ namespace GameViewer.Core.Ui
         public const string WindowId = "admin";
         private const long MaxAmount = 2000000000L;
         private const float AmountY = 414f;                  // 값/수량 칸의 기본 위치(창 안 y). 다른 탭은 아래쪽, 우편 탭은 MailAmountY
-        private const float MailPageY = 76f, MailPageH = 416f;
+        private const float MailPageY = 76f, MailPageH = 416f, ItemPageH = 380f;
         private const float MailAmountY = MailPageY + 138f;  // 우편 탭: 보상 고르기 상자 바로 아래, 담은 보상 바로 위
-        private static readonly string[] TabNames = { "영웅", "재화", "아이템", "판다", "기타", "우편" };
+        private static readonly string[] TabNames = { "영웅", "재화", "아이템", "판다", "기타", "우편", "시험" };
         private readonly IUiAdminSource _src;
         private readonly AdminCatalog _cat;
         private readonly UiPanel[] _pages = new UiPanel[TabNames.Length];
@@ -430,6 +441,9 @@ namespace GameViewer.Core.Ui
         private readonly List<UiChoiceTile> _kindTiles = new List<UiChoiceTile>();
         private readonly List<AdminCatalog.ItemEntry> _shown = new List<AdminCatalog.ItemEntry>();      // 고르기 상자에 보이는 아이템(분류로 걸러낸 것)
         private UiSelectBox _itemSelect;
+        private UiLabel _itemLabel, _itemLine;
+        private UiPanel _equipPanel;                      // 아이템 탭의 "장비" 분류를 고르면 보이는 부위 슬롯/가방 칸
+        private IUiHeroSource _hero;
         private int _kindSel;                             // 아이템 분류: 0 전체, 1 장비, 2 소모품, 3 재료, 4 기타
         // 우편 탭: 종류(단품/패키지)와 기한을 단추로 고르고, 제목(미리 정한 글)과 보상을 고르기 상자로 골라 [추가]로 담은 뒤 [보내기]
         private static readonly string[][] MailPresets =
@@ -453,10 +467,14 @@ namespace GameViewer.Core.Ui
         private UiChoiceTile _petModeLevel, _petModeExp;
         private UiSelectBox _petSelect;
         private int _petSel = 1;                          // 판다 모드: 1 레벨 지정(레벨+경험치를 함께), 2 경험치 더하기/줄이기
-        private UiChoiceTile _heroLevel, _heroExp;
+        private UiChoiceTile _heroLevel, _heroExp, _heroRank, _heroMerit, _meritAlign;
+        private UiSelectBox _rankSelect;
+        private UiLabel _heroSelLabel;
+        private int _rankSel = -1;                        // 고른 계급 번호(-1 이면 없음)
+        private bool _alignMerit = true;                  // 계급을 바꿀 때 공적치도 그 계급의 필요치로 맞춘다
         private UiSelectBox _heroSelect;
         private uint _heroLevelSel;                       // 고른 영웅 레벨(0 이면 없음)
-        private int _heroSel = 1;                         // 영웅 모드: 1 레벨 지정(레벨+경험치를 함께), 2 경험치 더하기/줄이기
+        private int _heroSel = 1;                         // 영웅 모드: 1 레벨 지정(레벨+경험치를 함께), 2 경험치 더하기/줄이기, 3 계급, 4 공적치
         private AdminCatalog.Entry _curSel, _tierSel;     // 고른 재화/판다 단계(없으면 null)
         private uint _petLevelSel;                        // 고른 판다 레벨(0 이면 없음)
         private string _note = "";
@@ -468,7 +486,7 @@ namespace GameViewer.Core.Ui
             _tabs = Add(new UiTabBar(TabNames, new UiRect(16, 38, 408, 28), delegate (int i) { ShowPage(i); }));
             for (int i = 0; i < _pages.Length; ++i)
             {
-                _pages[i] = Add(new UiPanel(new UiRect(16, 76, 408, i == 5 ? MailPageH : 330)) { Fill = 0, Border = 0 });
+                _pages[i] = Add(new UiPanel(new UiRect(16, 76, 408, i == MailPage || i == SimPage ? MailPageH : i == ItemPage ? ItemPageH : 330)) { Fill = 0, Border = 0 });
                 _pages[i].Visible = i == 0;
             }
             _amount = Add(new UiNumberField("값 / 수량", new UiRect(16, AmountY, 408, 52), 0, 2000000000L, 100, new long[] { -1000, -100, -10, 10, 100, 1000, 10000 }));
@@ -477,19 +495,32 @@ namespace GameViewer.Core.Ui
 
             // 영웅: 모드(레벨 지정 / 경험치)를 고르고, 레벨 지정은 고르기 상자에서 레벨을 고르면 값/수량에 그 레벨의 시작 경험치가 들어간다. 적용은 값/수량 옆 단추
             UiPanel p = _pages[0];
-            p.Add(new UiLabel("고칠 것을 고르세요.", new UiRect(0, 0, 408, 18), new UiTextStyle(12, UiTheme.TextDim)));
-            _heroLevel = new UiChoiceTile("레벨 지정", new UiRect(0, 22, 200, 30), null) { FontSize = 12 };
-            _heroExp = new UiChoiceTile("경험치", new UiRect(208, 22, 200, 30), null) { FontSize = 12 };
+            p.Add(new UiHeroNow(delegate { return _hero == null ? null : _hero.Get(); }, delegate { return _heroSel; }, new UiRect(0, 0, 408, 58)));      // 지금 값(레벨/경험치/계급/공적치)을 위쪽에 크게 보인다
+            p.Add(new UiLabel("고칠 것을 고르세요.", new UiRect(0, 66, 408, 18), new UiTextStyle(12, UiTheme.TextDim)));
+            float mw = (408f - 3 * 6f) / 4f;
+            _heroLevel = new UiChoiceTile("레벨 지정", new UiRect(0, 88, mw, 30), null) { FontSize = 12 };
+            _heroExp = new UiChoiceTile("경험치", new UiRect(mw + 6, 88, mw, 30), null) { FontSize = 12 };
+            _heroRank = new UiChoiceTile("계급", new UiRect(2 * (mw + 6), 88, mw, 30), null) { FontSize = 12 };
+            _heroMerit = new UiChoiceTile("공적치", new UiRect(3 * (mw + 6), 88, mw, 30), null) { FontSize = 12 };
             _heroLevel.Click = delegate { SetHeroMode(1); };
             _heroExp.Click = delegate { SetHeroMode(2); };
-            p.Add(_heroLevel); p.Add(_heroExp);
-            p.Add(new UiLabel("레벨", new UiRect(0, 66, 60, 28), new UiTextStyle(12, UiTheme.TextDim)));
-            _heroSelect = new UiSelectBox(new UiRect(60, 64, 348, 28)) { Placeholder = "레벨을 고르세요" };
+            _heroRank.Click = delegate { SetHeroMode(3); };
+            _heroMerit.Click = delegate { SetHeroMode(4); };
+            p.Add(_heroLevel); p.Add(_heroExp); p.Add(_heroRank); p.Add(_heroMerit);
+            _heroSelLabel = p.Add(new UiLabel("레벨", new UiRect(0, 132, 60, 28), new UiTextStyle(12, UiTheme.TextDim))) as UiLabel;
+            _heroSelect = new UiSelectBox(new UiRect(60, 130, 348, 28)) { Placeholder = "레벨을 고르세요" };
             for (uint lv = 1; lv <= _cat.HeroMaxLevel; ++lv) _heroSelect.Items.Add("레벨 " + lv + (_cat.StartExp(lv) >= 0 ? "     시작 경험치 " + _cat.StartExp(lv).ToString("N0", CultureInfo.InvariantCulture) : ""));
-            _heroSelect.Changed = delegate (int i) { _heroLevelSel = (uint)i + 1; long s = _cat.StartExp(_heroLevelSel); _amount.Set(s < 0 ? 0 : s); RefreshHero(); };
+            _heroSelect.Changed = delegate (int i) { _heroLevelSel = (uint)i + 1; long s2 = _cat.StartExp(_heroLevelSel); _amount.Set(s2 < 0 ? 0 : s2); RefreshHero(); };
+            _rankSelect = new UiSelectBox(new UiRect(60, 130, 348, 28)) { Placeholder = _cat.Ranks.Count == 0 ? "계급표가 없습니다 (뷰어 GameData 폴더에 Rank.json 이 있어야 합니다)" : "계급을 고르세요", Visible = false };
+            foreach (AdminCatalog.RankEntry rk in _cat.Ranks) _rankSelect.Items.Add(rk.Id + "  " + rk.Name + "     레벨 " + rk.MinLevel + ", 공적치 " + rk.Merit.ToString("N0", CultureInfo.InvariantCulture));
+            _rankSelect.Changed = delegate (int i) { _rankSel = i < _cat.Ranks.Count ? (int)_cat.Ranks[i].Id : -1; RefreshHero(); };
+            p.Add(_rankSelect);
+            _meritAlign = new UiChoiceTile("", new UiRect(0, 238, 408, 28), null) { FontSize = 12, Visible = false };
+            _meritAlign.Click = delegate { _alignMerit = !_alignMerit; RefreshHero(); };
+            p.Add(_meritAlign);
             p.Add(_heroSelect);
-            p.Add(new UiLabel("", new UiRect(0, 104, 408, 64), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true)) { TextFn = delegate { return HeroLine(); } });
-            _apply = new UiButton("적용", new UiRect(16 + 408 - 92, 413, 92, 22), delegate { if (_pages[3].Visible) ApplyPet(); else ApplyHero(); }) { Style = UiButtonStyle.Primary };
+            p.Add(new UiLabel("", new UiRect(0, 170, 408, 64), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true)) { TextFn = delegate { return HeroLine(); } });
+            _apply = new UiButton("적용", new UiRect(16 + 408 - 92, 413, 92, 22), delegate { if (_pages[PetPage].Visible) ApplyPet(); else ApplyHero(); }) { Style = UiButtonStyle.Primary };
             Add(_apply);
             SetHeroMode(1);
 
@@ -514,8 +545,8 @@ namespace GameViewer.Core.Ui
             Add(_add); Add(_set);
 
             // 아이템: 분류 단추로 목록을 좁히고, 고르기 상자에서 아이템을 고른다. ID 칸으로 목록에 없는 ID 도 만들 수 있다
-            p = _pages[2];
-            p.Add(new UiLabel(HelpText("수량", "값"), new UiRect(0, 0, 408, 34), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            p = _pages[ItemPage];
+            p.Add(new UiLabel(HelpText("수량", "값"), new UiRect(0, 0, 408, 34), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)) { TextFn = delegate { return _kindSel == 1 ? "장비: 부위 슬롯을 고르고 [지급]을 누를 때마다 그 부위 장비가 한 개씩 늘어납니다(낮은 단계부터 차례로, 단계는 직접 고를 수도 있습니다)." : HelpText("수량", "값"); } });
             float kw = (408f - 4 * 6f) / 5f;
             for (int k = 0; k < KindNames.Length; ++k)
             {
@@ -524,17 +555,17 @@ namespace GameViewer.Core.Ui
                 kt.Click = delegate { SetKind(kk); };
                 p.Add(kt); _kindTiles.Add(kt);
             }
-            p.Add(new UiLabel("아이템", new UiRect(0, 78, 60, 28), new UiTextStyle(12, UiTheme.TextDim)));
+            _itemLabel = p.Add(new UiLabel("아이템", new UiRect(0, 78, 60, 28), new UiTextStyle(12, UiTheme.TextDim))) as UiLabel;
             _itemSelect = new UiSelectBox(new UiRect(60, 76, 348, 28)) { Placeholder = "아이템을 고르세요" };
             _itemSelect.Changed = delegate (int i3) { if (i3 >= 0 && i3 < _shown.Count) _itemId.Set(_shown[i3].Id); };
             p.Add(_itemSelect);
-            _itemId = p.Add(new UiNumberField("아이템 ID", new UiRect(0, 114, 408, 52), 1, 999999, 1001, new long[] { -1000, -100, -10, -1, 1, 10, 100, 1000 }));
-            p.Add(new UiLabel("", new UiRect(0, 176, 408, 36), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true)) { TextFn = delegate { return ItemLine(); } });
+            _itemId = p.Add(new UiNumberField("아이템 ID", new UiRect(0, 114, 408, 24), 1, 999999, 1001, new long[0]));          // 값은 고르기 상자로 고르거나 칸을 눌러 직접 입력한다(증감 단추 없음)
+            _itemLine = p.Add(new UiLabel("", new UiRect(0, 148, 408, 36), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true)) { TextFn = delegate { return ItemLine(); } }) as UiLabel;
             SetKind(0);
             RefreshAddSet();
 
             // 판다: 단계를 아이콘으로 고르고, 모드(레벨 지정 / 경험치)는 영웅 탭과 같다. 레벨 지정은 고르기 상자(1~최대)에서 레벨을 고르면 값/수량에 시작 경험치가 들어가고 값/수량 옆 [적용]이 레벨과 경험치를 함께 지정한다
-            p = _pages[3];
+            p = _pages[PetPage];
             int n = Math.Min(_cat.PetTiers.Count, 8);
             float tw = n > 0 ? (408f - (n - 1) * 6f) / n : 70f;
             for (int i = 0; i < n; ++i)
@@ -559,12 +590,12 @@ namespace GameViewer.Core.Ui
             RefreshPet();
 
             // 기타
-            p = _pages[4];
+            p = _pages[OtherPage];
             p.Add(new UiLabel("오늘 상점 일일 구매 횟수를 모두 되돌립니다.", new UiRect(0, 4, 408, 22), new UiTextStyle(12, UiTheme.TextDim)));
             p.Add(new UiButton("상점 구매 초기화", new UiRect(0, 34, 160, 32), delegate { Run(AdminOp.ShopReset, true, 0, 0, "상점 구매 횟수 초기화"); }));
 
             // 우편(본인에게 보낸다): 단품은 아이템과 수량(값/수량 칸)을, 패키지는 패키지를 [추가]로 담는다. 한 통에는 둘 중 하나만 담을 수 있다
-            p = _pages[5];
+            p = _pages[MailPage];
             p.Add(new UiLabel("단품은 아이템과 수량(값/수량 칸)을, 패키지는 패키지를 [추가]로 담습니다.\n한 통에는 둘 중 하나만 담을 수 있어 종류를 바꾸면 담은 보상이 비워집니다.", new UiRect(0, 0, 408, 34), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
             string[] kindNames = { "단품 우편", "패키지 우편" };
             for (int k = 0; k < 2; ++k)
@@ -604,6 +635,7 @@ namespace GameViewer.Core.Ui
             Add(new UiLabel("", new UiRect(16, 498, 408, 40), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true)) { TextFn = delegate { return Status(); } });
             Add(new UiButton("닫기", new UiRect(170, 546, 100, 30), Close));
             _heroSelect.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
+            _rankSelect.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
             _petSelect.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
             _itemSelect.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
             _mailTitle.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
@@ -614,7 +646,14 @@ namespace GameViewer.Core.Ui
             Add(_mailDay.Popup);
             Add(_itemSelect.Popup);
             Add(_petSelect.Popup);
+            Add(_rankSelect.Popup);
             Add(_heroSelect.Popup);                       // 목록이 다른 위젯 위에 그려지고 클릭을 먼저 받도록 창의 마지막 자식으로 둔다
+            BuildEquipPanel();
+            _eqTier.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
+            Add(_eqTier.Popup);
+            BuildSimPage();
+            _simBox.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
+            Add(_simBox.Popup);
             ShowPage(_tabs.Selected);                     // 맨 마지막에 한 번: 탭별 단추([적용] [더하기] [지정] [추가])의 보임/숨김과 값/수량 칸 자리를 맞춘다
         }
 
@@ -633,9 +672,14 @@ namespace GameViewer.Core.Ui
         public string Note { get { return _note; } }
         /// <summary>고른 영웅 레벨(없으면 0).</summary>
         public uint HeroLevelSel { get { return _heroLevelSel; } }
-        /// <summary>영웅 모드: 1 레벨 지정(레벨+경험치), 2 경험치 더하기/줄이기.</summary>
+        /// <summary>영웅 모드: 1 레벨 지정(레벨+경험치), 2 경험치 더하기/줄이기, 3 계급, 4 공적치.</summary>
         public int HeroKind { get { return _heroSel; } }
         public UiSelectBox LevelSelect { get { return _heroSelect; } }
+        /// <summary>계급 모드: 계급 고르기 상자, 고른 계급 번호(없으면 -1), 공적치 맞춤 단추와 그 값.</summary>
+        public UiSelectBox RankSelect { get { return _rankSelect; } }
+        public int RankSel { get { return _rankSel; } }
+        public UiChoiceTile MeritAlignTile { get { return _meritAlign; } }
+        public bool AlignMerit { get { return _alignMerit; } }
         public UiButton ApplyButton { get { return _apply; } }
         /// <summary>재화/아이템 탭의 [더하기] [지정] 단추(값/수량 칸 오른쪽).</summary>
         public UiButton AddButton { get { return _add; } }
@@ -659,24 +703,36 @@ namespace GameViewer.Core.Ui
         private void ShowPage(int i)
         {
             for (int k = 0; k < _pages.Length; ++k) _pages[k].Visible = k == i;
-            _heroSelect.Popup.Visible = false; _petSelect.Popup.Visible = false; _itemSelect.Popup.Visible = false; _mailTitle.Popup.Visible = false; _mailPick.Popup.Visible = false; _mailDay.Popup.Visible = false;
+            if (i == SimPage) OnSimOpen();
+            if (_equipPanel != null) _equipPanel.Visible = EquipMode;
+            _heroSelect.Popup.Visible = false; _rankSelect.Popup.Visible = false; _petSelect.Popup.Visible = false; _itemSelect.Popup.Visible = false; _mailTitle.Popup.Visible = false; _mailPick.Popup.Visible = false; _mailDay.Popup.Visible = false; _simBox.Popup.Visible = false; _eqTier.Popup.Visible = false;
             ApplyAmountRules();
         }
 
         private static void Choose(List<UiChoiceTile> group, UiChoiceTile on) { foreach (UiChoiceTile t in group) t.Selected = t == on; }
 
         private bool OnHeroPage { get { return _pages[0].Visible; } }
+        /// <summary>아이템 탭에서 "장비" 분류를 고른 상태(부위 슬롯/가방 칸이 보이고 ID/수량 칸은 숨는다).</summary>
+        public bool EquipMode { get { return _pages != null && _pages[ItemPage].Visible && _kindSel == 1; } }
+        /// <summary>영웅 탭 위쪽의 지금 값(레벨/경험치/계급/공적치)을 읽을 원본. 없으면 "-" 로 보인다.</summary>
+        public IUiHeroSource HeroSource { get { return _hero; } set { _hero = value; } }
 
         /// <summary>값/수량 칸의 규칙: 영웅/판다 탭은 [적용], 재화/아이템 탭은 [더하기] [지정] 이 칸 옆에 선다. 음수(줄이기)는 영웅/판다의 경험치 모드와 재화/아이템 탭에서만 허용한다. 다른 탭은 0 이상.</summary>
         private void ApplyAmountRules()
         {
-            bool hero = OnHeroPage, pet = _pages[3].Visible, cur = _pages[1].Visible, item = _pages[2].Visible, mail = _pages[5].Visible;
-            _amount.ReserveRight = hero || pet || mail ? 100 : (cur || item ? 180 : 0);
-            _amount.Min = (hero && _heroSel == 2) || (pet && _petSel == 2) || cur || item ? -MaxAmount : 0;
+            bool eq = EquipMode;
+            bool hero = OnHeroPage, pet = _pages[PetPage].Visible, cur = _pages[1].Visible, item = _pages[ItemPage].Visible && !eq, mail = _pages[MailPage].Visible, sim = _pages[SimPage].Visible || eq;
+            if (_equipPanel != null) _equipPanel.Visible = eq;
+            bool merit = hero && _heroSel == 4, rankMode = hero && _heroSel == 3;
+            _amount.ReserveRight = (hero && !merit) || pet || mail ? 100 : (cur || item || merit ? 180 : 0);
+            _amount.Min = (hero && _heroSel == 2) || (pet && _petSel == 2) || cur || item || merit ? -MaxAmount : 0;
             _amount.Set(_amount.Value);
-            _apply.Visible = hero || pet;
-            if (_add != null) _add.Visible = _set.Visible = cur || item;
+            _apply.Visible = (hero && !merit) || pet;
+            if (_add != null) _add.Visible = _set.Visible = cur || item || merit;
             if (_mailAdd != null) { _mailAdd.Visible = mail; RefreshMail(); }          // 생성 중(영웅 탭을 먼저 꾸밀 때)에는 아직 없다
+            _amount.Visible = !sim && !rankMode;                                        // 전투력 탭은 자기 입력 칸을 쓰고, 계급 모드는 값을 쓰지 않는다
+            if (_zero != null) _zero.Visible = _amount.Visible;
+            if (_amountHint != null) _amountHint.Visible = _amount.Visible;
             PlaceAmountRow(mail);
             RefreshApply();
             RefreshAddSet();
@@ -789,8 +845,9 @@ namespace GameViewer.Core.Ui
 
         private string AmountHint()
         {
-            if (_pages[1].Visible || _pages[2].Visible) return "−로 만든 값을 더하면 빼기가 됩니다. 지정은 0 이상만 됩니다.";
-            if (OnHeroPage || _pages[3].Visible) return "경험치 모드에서만 −값으로 줄일 수 있습니다.";
+            if (_pages[1].Visible || _pages[ItemPage].Visible) return "−로 만든 값을 더하면 빼기가 됩니다. 지정은 0 이상만 됩니다.";
+            if (OnHeroPage && _heroSel == 4) return "−로 만든 값을 더하면 빼기가 됩니다. 지정은 0 이상만 됩니다.";
+            if (OnHeroPage || _pages[PetPage].Visible) return "경험치 모드에서만 −값으로 줄일 수 있습니다.";
             return "";
         }
 
@@ -805,7 +862,9 @@ namespace GameViewer.Core.Ui
                 if (_curSel == null) { _note = "재화를 먼저 고르세요."; return; }
                 Run(AdminOp.Currency, set, _curSel.Id, v, "재화 " + _curSel.Name + (set ? " =" + v.ToString("N0", CultureInfo.InvariantCulture) : " " + sign + mag));
             }
-            else if (_pages[2].Visible)
+            else if (OnHeroPage && _heroSel == 4)
+                Run(AdminOp.Merit, set, 0, v, "공적치 " + (set ? "=" + v.ToString("N0", CultureInfo.InvariantCulture) : sign + mag));
+            else if (_pages[ItemPage].Visible)
             {
                 uint id = (uint)_itemId.Value;
                 Run(AdminOp.Item, set, id, v, "아이템 " + ItemName(id) + (set ? " =" + v.ToString("N0", CultureInfo.InvariantCulture) : " " + sign + mag));
@@ -840,6 +899,7 @@ namespace GameViewer.Core.Ui
             _itemSelect.Selected = -1;
             for (int i = 0; i < _shown.Count; ++i) if (_itemId != null && _shown[i].Id == (uint)_itemId.Value) _itemSelect.Selected = i;
             _itemSelect.Popup.Visible = false;
+            if (_itemLabel != null) { bool eq = k == 1; _itemLabel.Visible = _itemSelect.Visible = _itemId.Visible = _itemLine.Visible = !eq; ApplyAmountRules(); }
         }
 
         /// <summary>[적용]: 늘 눌러 볼 수 있다(금색 그대로). 레벨/단계를 안 골랐으면 누를 때 안내 글이 나온다(ApplyHero, ApplyPet).</summary>
@@ -851,7 +911,7 @@ namespace GameViewer.Core.Ui
         private void SetHeroMode(int mode)
         {
             _heroSel = mode;
-            _heroSelect.Popup.Visible = false;
+            _heroSelect.Popup.Visible = false; _rankSelect.Popup.Visible = false;
             ApplyAmountRules();
             if (mode == 1) { long s = _heroLevelSel == 0 ? 0 : _cat.StartExp(_heroLevelSel); _amount.Set(s < 0 ? 0 : s); }
             else _amount.Set(100);
@@ -860,10 +920,24 @@ namespace GameViewer.Core.Ui
 
         private void RefreshHero()
         {
-            _heroLevel.Selected = _heroSel == 1; _heroExp.Selected = _heroSel == 2;
+            _heroLevel.Selected = _heroSel == 1; _heroExp.Selected = _heroSel == 2; _heroRank.Selected = _heroSel == 3; _heroMerit.Selected = _heroSel == 4;
+            bool rank = _heroSel == 3;
+            _heroSelect.Visible = _heroSel == 1; _rankSelect.Visible = rank; _meritAlign.Visible = rank;          // 레벨 고르기는 레벨 지정 모드에서만, 경험치/공적치 모드는 값/수량만 쓴다
+            _heroSelLabel.Visible = _heroSel == 1 || rank;
+            _heroSelLabel.Text = rank ? "계급" : "레벨";
             _heroSelect.Enabled = _heroSel == 1;
             _heroSelect.Selected = _heroLevelSel == 0 ? -1 : (int)_heroLevelSel - 1;
+            _rankSelect.Selected = -1;
+            for (int i = 0; i < _cat.Ranks.Count; ++i) if ((int)_cat.Ranks[i].Id == _rankSel) _rankSelect.Selected = i;
+            _meritAlign.Text = "공적치도 그 계급의 필요치로 맞춤: " + (_alignMerit ? "켬" : "끔");
+            _meritAlign.Selected = _alignMerit;
             RefreshApply();
+        }
+
+        private AdminCatalog.RankEntry RankEntryOf(int id)
+        {
+            foreach (AdminCatalog.RankEntry e in _cat.Ranks) if ((int)e.Id == id) return e;
+            return null;
         }
 
         /// <summary>레벨 모드에서 지금 값/수량이 가리키는, 그 레벨 안의 경험치(시작 경험치를 뺀 값, 0 ~ 필요량-1).</summary>
@@ -877,6 +951,14 @@ namespace GameViewer.Core.Ui
 
         private string HeroLine()
         {
+            if (_heroSel == 4) return "공적치: 값/수량을 지금 공적치에 더하거나(−는 빼기) 그 값으로 맞춥니다. 계급은 바뀌지 않습니다.";
+            if (_heroSel == 3)
+            {
+                AdminCatalog.RankEntry re = RankEntryOf(_rankSel);
+                if (re == null) return "계급을 고르세요. 레벨/공적치 조건 없이 그 계급으로 바꿉니다(강등도 됩니다).";
+                return "적용하면 계급을 " + re.Name + "(" + re.Id + ")로 바꿉니다. 필요 레벨 " + re.MinLevel + ", 필요 공적치 " + re.Merit.ToString("N0", CultureInfo.InvariantCulture)
+                    + (_alignMerit ? "\n공적치도 " + re.Merit.ToString("N0", CultureInfo.InvariantCulture) + " 으로 맞춥니다." : "\n공적치는 그대로 둡니다.");
+            }
             if (_heroSel == 2) return "경험치: 값/수량을 지금 경험치에 더합니다. −버튼으로 음수를 만들면 줄입니다(지금 레벨 안에서 0 까지만, 레벨은 그대로).";
             if (_heroLevelSel == 0) return "레벨을 고르면 값/수량에 그 레벨의 시작 경험치가 들어갑니다.";
             long s = _cat.StartExp(_heroLevelSel), n = _cat.ExpToNext(_heroLevelSel);
@@ -886,6 +968,13 @@ namespace GameViewer.Core.Ui
 
         private void ApplyHero()
         {
+            if (_heroSel == 3)
+            {
+                AdminCatalog.RankEntry re = RankEntryOf(_rankSel);
+                if (re == null) { _note = "계급을 먼저 고르세요."; return; }
+                Run(AdminOp.Rank, true, _alignMerit ? 1u : 0u, re.Id, "계급 =" + re.Name + "(" + re.Id + ")" + (_alignMerit ? ", 공적치 =" + re.Merit.ToString("N0", CultureInfo.InvariantCulture) : ""));
+                return;
+            }
             if (_heroSel == 1 && _heroLevelSel == 0) { _note = "레벨을 먼저 고르세요."; return; }
             if (_heroSel == 1)
             {
@@ -953,6 +1042,400 @@ namespace GameViewer.Core.Ui
             }
         }
 
+        // ---- 전투력 탭: 입력(레벨/판다/계급/스킬 수/가중치)을 고르고 값을 바꾸면 서버가 계산 과정을 돌려준다(읽기 전용) ----
+        private const int ItemPage = 2, PetPage = 3, OtherPage = 4, MailPage = 5, SimPage = 6;      // 탭 순서(TabNames)와 같다. 장비는 따로 탭이 없고 아이템 탭의 "장비" 분류가 쓴다
+        private int _eqSlotSel;
+        private int _eqItem;                                                       // 가방에서 고른 장비의 단계(0 = 고르지 않음)
+        private UiSelectBox _eqTier;
+        private UiEquipBag _eqBag;
+        private readonly UiEquipSlot[] _eqSlots = new UiEquipSlot[EquipNames.Slots];
+        private IUiEquipSource _equip;
+        private static readonly UiEquipInfo _noEquip = new UiEquipInfo();
+        /// <summary>장비 탭의 슬롯과 가방이 읽는 장비 현황(없으면 빈 슬롯과 빈 가방이 보인다).</summary>
+        public IUiEquipSource EquipSource { get { return _equip; } set { _equip = value; } }
+        private UiEquipInfo EquipInfo() { return _equip == null ? _noEquip : _equip.Get(); }
+        public UiEquipSlot EquipSlotAt(int i) { return _eqSlots[i]; }
+        public UiEquipBag EquipBag { get { return _eqBag; } }
+        /// <summary>아이템 탭의 장비 분류에서 고른 부위(0~4).</summary>
+        public int EquipSlotSel { get { return _eqSlotSel; } }
+        private UiButton _eqGive, _eqWear, _eqOff;
+        public UiButton EquipGiveButton { get { return _eqGive; } }
+        public UiButton EquipWearButton { get { return _eqWear; } }
+        public UiButton EquipOffButton { get { return _eqOff; } }
+        public UiSelectBox EquipTierBox { get { return _eqTier; } }
+
+        private void ChooseEquipItem(int tier) { _eqItem = tier; if (_eqBag != null) _eqBag.Selected = tier; }
+
+        private void SelectEquipSlot(int sel)
+        {
+            _eqSlotSel = sel;
+            _eqItem = 0;
+            for (int i = 0; i < _eqSlots.Length; ++i) _eqSlots[i].Selected = sel == i;
+            if (_eqBag != null) _eqBag.Selected = 0;
+        }
+
+        /// <summary>
+        /// 아이템 탭의 "장비" 분류: 위에서 아래로 부위 슬롯 5칸(입은 장비 아이콘) - 지급할 단계와 [지급] - 갖고 있는 장비 가방 - [장착] [해제].
+        /// 부위를 고르고 [지급]을 누를 때마다 그 부위 장비가 한 개씩(낮은 단계부터) 늘어난다. 단계를 직접 고르면 그 단계를 지급한다.
+        /// 가방에서 하나를 골라 [장착]하면 그 부위에 입고 있던 장비는 벗겨지고 그것으로 바뀐다.
+        /// </summary>
+        private void BuildEquipPanel()
+        {
+            UiPanel p = _equipPanel = _pages[ItemPage].Add(new UiPanel(new UiRect(0, 76, 408, 296)) { Fill = 0, Border = 0 });
+            for (int i = 0; i < EquipNames.Slots; ++i)                       // 부위 슬롯: 입은 장비의 아이콘으로 채워지고, 누르면 그 부위가 골라진다
+            {
+                int k = i;
+                _eqSlots[i] = new UiEquipSlot(i, new UiRect(i * 83f, 0, 76, 78), delegate { return EquipInfo(); }) { Click = delegate { SelectEquipSlot(k); } };
+                p.Add(_eqSlots[i]);
+            }
+            p.Add(new UiLabel("단계", new UiRect(0, 90, 44, 28), new UiTextStyle(12, UiTheme.TextDim)));
+            _eqTier = new UiSelectBox(new UiRect(44, 88, 256, 28)) { Placeholder = "단계를 고르세요" };
+            _eqTier.Items.Add("자동 (다음 단계)");
+            for (int t = 0; t < EquipNames.Tiers; ++t) _eqTier.Items.Add((t + 1) + "  " + EquipNames.Tier[t]);
+            _eqTier.Selected = 0;
+            p.Add(_eqTier);
+            _eqGive = p.Add(new UiButton("지급", new UiRect(308, 84, 100, 36), delegate
+            {
+                int tier = (int)EquipTierArg();
+                if (tier == 0) { _note = EquipNames.SlotName(_eqSlotSel) + "은(는) 모든 단계를 이미 갖고 있습니다."; return; }
+                ChooseEquipItem(tier);                                        // 지급한 것을 바로 장착할 수 있게 골라 둔다
+                Run(AdminOp.EquipGive, true, (uint)_eqSlotSel, tier, EquipSlotText() + " " + EquipTierText() + " 지급");
+            })) as UiButton;
+            _eqGive.Style = UiButtonStyle.Primary;
+
+            p.Add(new UiLabel("", new UiRect(0, 128, 408, 20), new UiTextStyle(12, UiTheme.Accent, UiAlign.Left, true)) { TextFn = delegate { return EquipBagHead(); } });
+            _eqBag = new UiEquipBag(new UiRect(0, 150, 408, 82), delegate { return EquipInfo(); }, delegate { return _eqSlotSel; });
+            _eqBag.Click = delegate (int tier) { ChooseEquipItem(tier); };
+            p.Add(_eqBag);
+
+            float bw = (408f - 8f) / 2f;
+            _eqWear = p.Add(new UiButton("장착", new UiRect(0, 244, bw, 44), delegate
+            {
+                if (_eqItem == 0) { _note = "가방에서 장착할 장비를 먼저 고르세요."; return; }
+                Run(AdminOp.Equip, true, (uint)_eqSlotSel, _eqItem, EquipSlotText() + " " + EquipNames.TierName(_eqItem) + "(" + _eqItem + ") 장착");
+            })) as UiButton;
+            _eqWear.Style = UiButtonStyle.Primary;
+            _eqOff = p.Add(new UiButton("해제", new UiRect(bw + 8, 244, bw, 44), delegate { Run(AdminOp.Equip, true, (uint)_eqSlotSel, 0, EquipSlotText() + " 해제"); })) as UiButton;
+            p.Visible = false;
+            SelectEquipSlot(0);
+        }
+
+        private string EquipBagHead()
+        {
+            UiEquipInfo i = EquipInfo();
+            int worn = i.Known ? i.Worn[_eqSlotSel] : 0;
+            return "갖고 있는 " + EquipNames.SlotName(_eqSlotSel) + (worn != 0 ? "   (입고 있음: " + EquipNames.ItemName(_eqSlotSel, worn) + ")" : "");
+        }
+
+        /// <summary>그 부위에서 아직 없는 가장 낮은 단계(모두 갖고 있으면 0, 현황을 모르면 1).</summary>
+        private int NextEquipTier(int slot)
+        {
+            UiEquipInfo i = EquipInfo();
+            if (!i.Known) return 1;
+            for (int t = 1; t <= EquipNames.Tiers; ++t) if ((i.Owned[slot] & (1 << t)) == 0) return t;
+            return 0;
+        }
+
+        /// <summary>[지급]이 줄 단계: 단계를 직접 골랐으면 그것, "자동"이면 다음 단계.</summary>
+        private long EquipTierArg() { int i = _eqTier.Selected; return i > 0 ? i : NextEquipTier(_eqSlotSel); }
+        private string EquipSlotText() { return EquipNames.SlotName(_eqSlotSel); }
+        private string EquipTierText() { return EquipNames.TierName((int)EquipTierArg()) + "(" + EquipTierArg() + ")"; }
+
+        private const int SimInputs = 11, SimWeights = 6;                        // 입력 11칸: 레벨, 판다 단계, 판다 레벨, 계급, 스킬 수, 가중치 6
+        private static readonly string[] SimNames = { "레벨", "판다 단계", "판다 레벨", "계급", "스킬 수", "공격 가중치", "방어 가중치", "체력 가중치", "MP 가중치", "회복 가중치", "스킬 가중치" };
+        private static readonly string[] SimShort = { "레벨", "판다 단계", "판다 레벨", "계급", "스킬 수", "공격 ×", "방어 ×", "체력 ×", "MP ×", "회복 ×", "스킬 ×" };
+        private static readonly string[] TermNames = { "공격(초당 공격력)", "방어", "체력", "MP", "회복", "스킬", "합계" };
+        private const long SimWeightScale = 100;                                  // 가중치 칸의 값은 0.01 단위 정수(50 = 0.5)
+        private readonly long[] _simVal = new long[SimInputs];
+        private readonly long[] _wBase = new long[SimWeights];                    // 서버가 알려 준 원래 가중치(0.01 단위). 다르게 바꾼 가중치만 덮어쓰기로 보낸다
+        private bool _wBaseKnown;
+        private readonly List<UiChoiceTile> _simTiles = new List<UiChoiceTile>();
+        private readonly List<UiLabel> _deltaCells = new List<UiLabel>();
+        private UiNumberField _simField;
+        private UiSelectBox _simBox;                                               // 값이 정해진 입력(레벨/판다 단계/판다 레벨/계급)은 고르기 상자로 고른다
+        private readonly List<long> _simOpt = new List<long>();                     // 고르기 상자 항목별 실제 값
+        private UiLabel _simFieldLabel, _simHead;
+        private int _simSel;
+        private int _simSeen;
+        private bool _simInitPending, _simDirty;
+        private long _simLastSent;
+        private ZcCombatSimRes _simRes;
+
+        private long SimMin(int i) { return i == 0 ? 1 : 0; }
+        private long SimMax(int i)
+        {
+            switch (i)
+            {
+                case 0: return Math.Max(1, _cat.HeroMaxLevel);
+                case 1: { long m = 0; foreach (AdminCatalog.Entry e in _cat.PetTiers) m = Math.Max(m, e.Id); return Math.Max(m, 1); }
+                case 2: return Math.Max(1, _cat.PetMaxLevel);
+                case 3: return _cat.Ranks.Count == 0 ? 99 : _cat.Ranks.Count - 1;
+                case 4: return 1000;
+                default: return 1000000L * SimWeightScale;
+            }
+        }
+
+        private static string SimNumber(int i, long v)
+        {
+            if (i >= 5) return (v / (double)SimWeightScale).ToString("0.##", CultureInfo.InvariantCulture);
+            return v.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        private string SimTileText(int i)
+        {
+            long v = _simVal[i];
+            if (i == 1 && v == 0) return SimShort[i] + " 없음";
+            if (i == 2 && _simVal[1] == 0) return SimShort[i] + " -";
+            return SimShort[i] + " " + SimNumber(i, v);
+        }
+
+        private UiLabel Cell(UiPanel p, float x, float y, float w, Func<string> fn, UiAlign align, int argb)
+        {
+            UiLabel l = new UiLabel("", new UiRect(x, y, w, 15), new UiTextStyle(11, argb, align));
+            l.TextFn = fn;
+            p.Add(l);
+            return l;
+        }
+
+        private static string Num(double v) { return v.ToString("N1", CultureInfo.InvariantCulture); }
+        private static string Signed(double v) { return v == 0 ? "0" : (v > 0 ? "+" : "−") + Math.Abs(v).ToString("N1", CultureInfo.InvariantCulture); }
+
+        private void BuildSimPage()
+        {
+            UiPanel p = _pages[SimPage];
+            _simHead = new UiLabel("", new UiRect(0, 0, 408, 18), new UiTextStyle(11, UiTheme.TextDim));
+            _simHead.TextFn = delegate { return SimHead(); };
+            p.Add(_simHead);
+            float tw = (408f - 3 * 4f) / 4f;
+            for (int i = 0; i < SimInputs; ++i)
+            {
+                int k = i;
+                UiChoiceTile t = new UiChoiceTile(SimShort[i], new UiRect((i % 4) * (tw + 4f), 22 + (i / 4) * 34f, tw, 30), delegate { SelectSim(k); }) { FontSize = 11 };
+                p.Add(t); _simTiles.Add(t);
+            }
+            p.Add(new UiButton("현재 값으로", new UiRect(3 * (tw + 4f), 22 + 2 * 34f, tw, 30), delegate { InitSim(); }));
+            _simFieldLabel = new UiLabel("", new UiRect(0, 126, 408, 16), new UiTextStyle(12, UiTheme.Gold));
+            _simFieldLabel.TextFn = delegate { return SimFieldText(); };
+            p.Add(_simFieldLabel);
+            _simField = new UiNumberField("값", new UiRect(0, 144, 408, 52), 0, 100, 0, new long[] { -100, -10, -1, 1, 10, 100 });
+            p.Add(_simField);
+            _simBox = new UiSelectBox(new UiRect(0, 156, 408, 28)) { Visible = false };
+            _simBox.Changed = delegate (int i) { if (i >= 0 && i < _simOpt.Count && !_simInitPending) { _simVal[_simSel] = _simOpt[i]; _simDirty = true; } };
+            p.Add(_simBox);
+
+            float y = 204f;
+            Cell(p, 0, y, 150, delegate { return "항목(점수)"; }, UiAlign.Left, UiTheme.TextDim);
+            Cell(p, 150, y, 90, delegate { return "시험"; }, UiAlign.Right, UiTheme.TextDim);
+            Cell(p, 244, y, 80, delegate { return "지금"; }, UiAlign.Right, UiTheme.TextDim);
+            Cell(p, 328, y, 80, delegate { return "차이"; }, UiAlign.Right, UiTheme.TextDim);
+            for (int r = 0; r < 7; ++r)
+            {
+                int row = r;
+                float ry = y + 15f * (r + 1);
+                int c0 = r == 6 ? UiTheme.Gold : UiTheme.Text;
+                Cell(p, 0, ry, 150, delegate { return TermNames[row]; }, UiAlign.Left, c0);
+                Cell(p, 150, ry, 90, delegate { return SimCell(row, true); }, UiAlign.Right, c0);
+                Cell(p, 244, ry, 80, delegate { return SimCell(row, false); }, UiAlign.Right, c0);
+                _deltaCells.Add(Cell(p, 328, ry, 80, delegate { return SimDelta(row); }, UiAlign.Right, c0));
+            }
+
+            y = 204f + 15f * 8 + 8f;                                                // 단계별 능력치 표
+            string[] cols = { "단계", "체력", "공격", "방어", "MP" };
+            float[] cx = { 0, 130, 205, 280, 345 }, cw = { 126, 70, 70, 62, 63 };
+            for (int c = 0; c < 5; ++c) { int cc = c; Cell(p, cx[c], y, cw[c], delegate { return cols[cc]; }, c == 0 ? UiAlign.Left : UiAlign.Right, UiTheme.TextDim); }
+            string[] rows = { "기본", "레벨 배율", "+ 판다", "+ 계급 = 최종" };
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 5; ++c)
+                {
+                    int rr = r, cc = c;
+                    Cell(p, cx[c], y + 15f * (r + 1), cw[c], delegate { return cc == 0 ? rows[rr] : StageCell(rr, cc); }, c == 0 ? UiAlign.Left : UiAlign.Right, r == 3 ? UiTheme.Gold : UiTheme.Text);
+                }
+
+            for (int i = 0; i < SimInputs; ++i) _simVal[i] = i == 0 ? 1 : 0;
+            SelectSim(0);
+        }
+
+        private string SimHead()
+        {
+            if (_simRes != null && _simRes.Result != 0) return "서버: " + ZcAdminRes.Text(_simRes.Result);
+            if (_simInitPending) return "영웅의 현재 값을 받는 중…";
+            return "입력을 고르고 값을 바꾸면 바로 다시 계산합니다(읽기 전용: 캐릭터는 바뀌지 않습니다).";
+        }
+
+        private string SimFieldText()
+        {
+            string s = SimNames[_simSel];
+            if (_simSel == 3)
+            {
+                AdminCatalog.RankEntry e = RankEntryOf((int)_simVal[3]);
+                if (e != null) s += " = " + e.Name;
+            }
+            else if (_simSel == 1 && _simVal[1] != 0)
+                foreach (AdminCatalog.Entry e in _cat.PetTiers) if (e.Id == (uint)_simVal[1]) s += " = " + e.Name;
+            if (_simSel == 2) s += "   (단계가 없으면 쓰지 않음)";
+            if (_simSel >= 5) s += "   (0.01 단위 정수: 50 = 0.5)";
+            return s;
+        }
+
+        /// <summary>정해진 값 중에서 고르는 입력(레벨/판다 단계/판다 레벨/계급)인가.</summary>
+        private bool SimIsChoice(int i) { return i >= 0 && i <= 3 && !(i == 3 && _cat.Ranks.Count == 0); }     // 계급표가 없으면 계급도 숫자 칸으로 쓴다
+
+        /// <summary>고르기 상자의 항목을 입력 i 에 맞게 채운다(항목 글, 실제 값). 값이 없는 표(계급표 없음 등)면 비워 둔다.</summary>
+        private void FillSimOptions(int i)
+        {
+            _simBox.Items.Clear(); _simOpt.Clear(); _simBox.Selected = -1;
+            switch (i)
+            {
+                case 0:
+                    _simBox.Placeholder = "레벨을 고르세요";
+                    for (uint lv = 1; lv <= Math.Max(1, _cat.HeroMaxLevel); ++lv) { _simBox.Items.Add("레벨 " + lv); _simOpt.Add(lv); }
+                    break;
+                case 1:
+                    _simBox.Placeholder = "판다 단계를 고르세요";
+                    _simBox.Items.Add("없음 (장착 안 함)"); _simOpt.Add(0);
+                    foreach (AdminCatalog.Entry e in _cat.PetTiers) { _simBox.Items.Add(e.Id + "  " + e.Name); _simOpt.Add(e.Id); }
+                    break;
+                case 2:
+                    _simBox.Placeholder = "판다 레벨을 고르세요";
+                    for (uint lv = 1; lv <= Math.Max(1, _cat.PetMaxLevel); ++lv) { _simBox.Items.Add("판다 레벨 " + lv); _simOpt.Add(lv); }
+                    break;
+                case 3:
+                    _simBox.Placeholder = "계급을 고르세요";
+                    foreach (AdminCatalog.RankEntry rk in _cat.Ranks) { _simBox.Items.Add(rk.Id + "  " + rk.Name + "     레벨 " + rk.MinLevel + ", 공적치 " + rk.Merit.ToString("N0", CultureInfo.InvariantCulture)); _simOpt.Add(rk.Id); }
+                    break;
+            }
+            SyncSimBox();
+        }
+
+        /// <summary>현재 입력 값에 맞는 항목을 고른 것으로 표시한다(목록에 없는 값이면 고른 것 없음).</summary>
+        private void SyncSimBox()
+        {
+            if (!SimIsChoice(_simSel)) return;
+            int at = -1;
+            for (int k = 0; k < _simOpt.Count; ++k) if (_simOpt[k] == _simVal[_simSel]) { at = k; break; }
+            _simBox.Selected = at;
+        }
+
+        private void SelectSim(int i)
+        {
+            _simSel = i;
+            for (int k = 0; k < _simTiles.Count; ++k) _simTiles[k].Selected = k == i;
+            bool choice = SimIsChoice(i);
+            _simBox.Visible = choice; _simField.Visible = !choice; _simBox.Popup.Visible = false;
+            if (choice) { FillSimOptions(i); return; }
+            _simField.Min = SimMin(i); _simField.Max = SimMax(i);
+            _simField.Format = i >= 5 ? (Func<long, string>)delegate (long v) { return SimNumber(5, v); } : delegate (long v) { return SimNumber(0, v); };
+            _simField.Set(_simVal[i]);
+        }
+
+        private string SimCell(int row, bool simulated)
+        {
+            ZcCombatSimRes r = _simRes;
+            if (r == null || r.Result != 0) return "-";
+            CombatSimTerms t = simulated ? r.Simulated : r.Current;
+            return row == 6 ? t.Total.ToString("N0", CultureInfo.InvariantCulture) : Num(t.Terms[row]);
+        }
+
+        private string SimDelta(int row)
+        {
+            ZcCombatSimRes r = _simRes;
+            if (r == null || r.Result != 0) return "-";
+            return row == 6 ? Signed((double)r.Simulated.Total - r.Current.Total) : Signed(r.Simulated.Terms[row] - r.Current.Terms[row]);
+        }
+
+        private string StageCell(int row, int col)
+        {
+            ZcCombatSimRes r = _simRes;
+            if (r == null || r.Result != 0) return "-";
+            CombatSimStage s = row == 0 ? r.Base : row == 1 ? r.Scaled : row == 2 ? r.WithPet : r.Final;
+            int v = col == 1 ? s.MaxHp : col == 2 ? s.Attack : col == 3 ? s.Defense : s.MaxMp;
+            return v.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>전투력 탭을 열 때: 영웅의 현재 값(지금 전투력을 만든 입력과 가중치)을 서버에서 받아 입력 칸의 기본값으로 채운다.</summary>
+        private void OnSimOpen()
+        {
+            if (_simField == null) return;                      // 생성 중
+            InitSim();
+        }
+
+        private void InitSim()
+        {
+            int seq; _src.CombatSim(out seq);
+            _simSeen = seq;                                      // 이 번호 이전의 결과(지난번 것)로 채우지 않는다
+            _simDirty = false;
+            CombatSimInput q = new CombatSimInput { UseCurrent = true };
+            if (_src.SendCombatSim(q)) { _simInitPending = true; _note = ""; }
+            else { _simInitPending = false; _note = "서버에 접속한 상태에서만 쓸 수 있습니다."; }
+        }
+
+        private void FillSimFrom(ZcCombatSimRes r)
+        {
+            _simVal[0] = r.Level; _simVal[1] = r.PetTier; _simVal[2] = r.PetLevel; _simVal[3] = r.Rank; _simVal[4] = r.SkillCount;
+            for (int i = 0; i < SimWeights; ++i) { _simVal[5 + i] = (long)Math.Round(r.Weights[i] * SimWeightScale); _wBase[i] = _simVal[5 + i]; }
+            _wBaseKnown = true;
+            _simField.Set(_simVal[_simSel]);
+            SyncSimBox();
+        }
+
+        private void SendSim(long now)
+        {
+            CombatSimInput q = new CombatSimInput { Level = (uint)Math.Max(1, _simVal[0]), PetTier = (uint)_simVal[1], Rank = (uint)_simVal[3], SkillCount = (uint)_simVal[4] };
+            q.PetLevel = q.PetTier == 0 ? 0u : (uint)Math.Max(1, _simVal[2]);
+            bool changed = false;
+            if (_wBaseKnown) for (int i = 0; i < SimWeights; ++i) if (_simVal[5 + i] != _wBase[i]) changed = true;
+            if (changed)
+            {
+                q.Weights = new double[SimWeights];
+                for (int i = 0; i < SimWeights; ++i) q.Weights[i] = _simVal[5 + i] / (double)SimWeightScale;
+            }
+            _simLastSent = now;
+            if (!_src.SendCombatSim(q)) _note = "서버에 접속한 상태에서만 쓸 수 있습니다.";
+        }
+
+        public override void OnOpen()
+        {
+            base.OnOpen();
+            if (_pages[SimPage].Visible) OnSimOpen();
+        }
+
+        public override void OnUpdate(UiContext ctx)
+        {
+            base.OnUpdate(ctx);
+            if (_pages == null || _simField == null || !_pages[SimPage].Visible) return;
+            SimTick(ctx.NowMs);
+        }
+
+        /// <summary>전투력 탭의 매 프레임 일: 새 결과를 받고, 입력 칸의 편집을 값에 반영하고, 바뀌었으면(200ms 간격으로) 다시 요청한다.</summary>
+        public void SimTick(long now)
+        {
+            int seq; ZcCombatSimRes r = _src.CombatSim(out seq);
+            if (seq != _simSeen)
+            {
+                _simSeen = seq;
+                _simRes = r;
+                if (r != null && _simInitPending) { if (r.Result == 0) FillSimFrom(r); _simInitPending = false; }
+            }
+            if (!_simInitPending && !SimIsChoice(_simSel) && _simField.Value != _simVal[_simSel]) { _simVal[_simSel] = _simField.Value; _simDirty = true; }
+            _simBox.Enabled = !(_simSel == 2 && _simVal[1] == 0);                    // 판다를 안 낀 채로는 판다 레벨을 쓰지 않는다
+            for (int i = 0; i < _simTiles.Count; ++i) _simTiles[i].Text = SimTileText(i);
+            if (_simDirty && !_simInitPending && now - _simLastSent >= 200) { _simDirty = false; SendSim(now); }
+            for (int i = 0; i < _deltaCells.Count; ++i)
+            {
+                double d = _simRes == null || _simRes.Result != 0 ? 0 : i == 6 ? (double)_simRes.Simulated.Total - _simRes.Current.Total : _simRes.Simulated.Terms[i] - _simRes.Current.Terms[i];
+                _deltaCells[i].Style = _deltaCells[i].Style.With(d > 0 ? UiTheme.Good : d < 0 ? UiTheme.Bad : i == 6 ? UiTheme.Gold : UiTheme.Text);
+            }
+        }
+
+        /// <summary>전투력 탭 시험용 접근: 입력 칸 값(레벨, 판다 단계, 판다 레벨, 계급, 스킬 수, 가중치 6 x 0.01 단위), 고르기, 최근 결과.</summary>
+        public long SimValue(int i) { return _simVal[i]; }
+        public UiNumberField SimField { get { return _simField; } }
+        public UiSelectBox SimBox { get { return _simBox; } }
+        public void SimSelect(int i) { SelectSim(i); }
+        public ZcCombatSimRes SimResult { get { return _simRes; } }
+        public bool SimInitPending { get { return _simInitPending; } }
+        public IList<UiChoiceTile> SimTiles { get { return _simTiles; } }
+
         private void Run(AdminOp op, bool set, uint arg, long value, string note)
         {
             _note = _src.Send(op, set, arg, value) ? note + " 요청…" : "서버에 접속한 상태에서만 쓸 수 있습니다.";
@@ -961,8 +1444,64 @@ namespace GameViewer.Core.Ui
         private string Status()
         {
             bool ok; string r = _src.Result(out ok);
+            if (OnHeroPage && ok)                                                    // 영웅 탭은 바뀐 값을 위쪽 현재값 카드가 보이므로 성공 결과를 아래에 따로 적지 않는다
+                return _note.EndsWith("요청…", StringComparison.Ordinal) ? "" : _note;
             if (r.Length == 0) return _note;
             return (_note.Length > 0 ? _note + "\n" : "") + r;
+        }
+    }
+
+    /// <summary>영웅 탭 위쪽의 "지금 값" 카드: 레벨 / 경험치 / 계급(휘장) / 공적치를 큰 글씨로 보이고, 고쳐 볼 항목은 테두리를 밝힌다.</summary>
+    public sealed class UiHeroNow : UiWidget
+    {
+        private readonly Func<UiHeroInfo> _info;
+        private readonly Func<int> _sel;
+        private static readonly UiTextStyle Cap = new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, false);
+        private static readonly UiTextStyle Big = new UiTextStyle(18, UiTheme.Gold, UiAlign.Left, true);
+        private static readonly UiTextStyle Sub = new UiTextStyle(10, UiTheme.TextDim, UiAlign.Left, false);
+
+        public UiHeroNow(Func<UiHeroInfo> info, Func<int> sel, UiRect bounds) { _info = info; _sel = sel; Bounds = bounds; }
+
+        /// <summary>시험용: 카드가 보이는 글(레벨, 경험치, 계급, 공적치).</summary>
+        public string[] Values()
+        {
+            UiHeroInfo h = _info();
+            if (h == null) return new string[] { "-", "-", "-", "-" };
+            return new string[]
+            {
+                "Lv " + h.Level.ToString(CultureInfo.InvariantCulture) + (h.MaxLevel ? " (최대)" : ""),
+                h.Exp.ToString("N0", CultureInfo.InvariantCulture),
+                h.RankName.Length > 0 ? h.RankName : "-",
+                h.Merit.ToString("N0", CultureInfo.InvariantCulture),
+            };
+        }
+
+        protected override void DrawSelf(IUiCanvas c, UiContext ctx)
+        {
+            UiRect o = AbsBounds;
+            UiHeroInfo h = _info();
+            string[] v = Values();
+            string[] cap = { "레벨", "경험치", "계급", "공적치" };
+            int sel = _sel();                                                              // 1 레벨, 2 경험치, 3 계급, 4 공적치
+            float cw = (o.W - 3 * 6f) / 4f;
+            for (int i = 0; i < 4; ++i)
+            {
+                UiRect r = new UiRect(o.X + i * (cw + 6f), o.Y, cw, o.H);
+                bool on = sel == i + 1 || (sel == 1 && i == 0);
+                c.Fill(r, unchecked((int)0xFF121821), 6);
+                c.Stroke(r, on ? UiTheme.Gold : unchecked((int)0xFF3A4350), on ? 1.5f : 1f, 6);
+                c.Text(cap[i], new UiRect(r.X + 8, r.Y + 5, r.W - 16, 14), Cap);
+                float tx = r.X + 8;
+                if (i == 2 && h != null && h.RankName.Length > 0)
+                {
+                    UiRect ic = new UiRect(r.X + 6, r.Y + 22, 30, 30);
+                    c.Icon(UiIconKind.Rank, (uint)Math.Max(0, h.Rank), ic, 0);
+                    tx = r.X + 40;
+                }
+                c.Text(v[i], new UiRect(tx, r.Y + 22, r.Right - tx - 4, 24), i == 2 ? new UiTextStyle(15, UiTheme.Gold, UiAlign.Left, true) : Big);
+                if (i == 1 && h != null && h.ExpToNext > 0) c.Text("/ " + h.ExpToNext.ToString("N0", CultureInfo.InvariantCulture), new UiRect(r.X + 8, r.Y + 42, r.W - 16, 13), Sub);
+                if (i == 3 && h != null && h.NextRankName.Length > 0) c.Text("다음 " + h.NextRankMerit.ToString("N0", CultureInfo.InvariantCulture), new UiRect(r.X + 8, r.Y + 42, r.W - 16, 13), Sub);
+            }
         }
     }
 }

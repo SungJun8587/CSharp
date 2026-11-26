@@ -20,12 +20,14 @@ namespace GameViewer.Core.Ui
         private readonly UiIconView _icon;
         private readonly UiLabel _name, _kind, _price, _empty;
         private readonly UiButton _use, _discard;
+        private readonly Func<UiEquipInfo> _equip;
 
-        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend) : base(WindowId, "가방", UiWindowSize.TallW, UiWindowSize.TallH)
+        /// <param name="equip">장비 현황(없으면 장비 탭에 아이템 표의 장비만 나온다). 장비 탭은 갖고 있는 장비(부위 x 단계)를 칸으로 보여 준다.</param>
+        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend, Func<UiEquipInfo> equip = null) : base(WindowId, "가방", UiWindowSize.TallW, UiWindowSize.TallH)
         {
-            _bag = bag; _wallet = wallet; _backend = backend;
+            _bag = bag; _wallet = wallet; _backend = backend; _equip = equip;
             UiTabBar tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 28), OnTab));
-            _view = new UiBagView(bag);
+            _view = new UiBagView(bag, equip);
             _grid = Add(new UiSlotGrid(20, 74, 6, _view) { Cell = 50, Gap = 4 });
             _grid.Fit();
             _grid.SelectChanged = delegate { Refresh(); };
@@ -59,6 +61,9 @@ namespace GameViewer.Core.Ui
         private void Refresh()
         {
             int s = _view.Real(_grid.Selected);
+            int es, et;
+            if (_view.Equip(_grid.Selected, out es, out et)) { ShowEquip(es, et); return; }
+            _icon.Kind = UiIconKind.Item;
             bool has = s >= 0 && s < _bag.SlotCount && _bag.Id[s] != 0;       // 빈 칸을 골라 둔 채로도 키보드로 이동할 수 있다(정보는 비움)
             _empty.Visible = !has;
             _icon.Visible = _name.Visible = _kind.Visible = _price.Visible = _use.Visible = _discard.Visible = has;
@@ -71,6 +76,20 @@ namespace GameViewer.Core.Ui
             _price.Text = info != null && info.SellPrice > 0 ? "판매가 " + info.SellPrice.ToString("N0", CultureInfo.InvariantCulture) + " 골드" : "판매 불가";
             _use.Enabled = info != null && info.Usable;
             _use.Text = info != null && info.Kind == ItemKind.Equip ? "장착" : "사용";
+        }
+
+        /// <summary>장비 칸을 골랐을 때의 정보. 장착/해제는 영웅 정보 창이나 관리 도구에서 하므로 사용/버리기 단추는 감춘다.</summary>
+        private void ShowEquip(int slot, int tier)
+        {
+            UiEquipInfo i = _equip();
+            _empty.Visible = false;
+            _icon.Visible = _name.Visible = _kind.Visible = _price.Visible = true;
+            _use.Visible = _discard.Visible = false;
+            _icon.Kind = UiIconKind.Equip; _icon.Id = (uint)slot; _icon.Grade = tier;
+            _name.Text = EquipNames.ItemName(slot, tier);
+            _name.Style = _name.Style.With(EquipNames.Color(tier));
+            _kind.Text = EquipNames.TierName(tier) + " · 장비" + (i.Known && i.Worn[slot] == tier ? "   착용 중" : "");
+            _price.Text = "판매 불가";
         }
 
         private void Report(UiResult r)
@@ -134,7 +153,9 @@ namespace GameViewer.Core.Ui
     {
         private readonly UiBag _bag;
         private readonly System.Collections.Generic.List<int> _map = new System.Collections.Generic.List<int>(64);
-        public UiBagView(UiBag bag) { _bag = bag; }
+        private readonly Func<UiEquipInfo> _equip;
+        private readonly System.Collections.Generic.List<int> _eq = new System.Collections.Generic.List<int>(32);       // 장비 탭에서 갖고 있는 장비: 부위 * 8 + 단계
+        public UiBagView(UiBag bag, Func<UiEquipInfo> equip = null) { _bag = bag; _equip = equip; }
 
         public int SlotCount { get { return _bag.SlotCount; } }
 
@@ -147,6 +168,23 @@ namespace GameViewer.Core.Ui
                 ItemInfo info = _bag.Catalog.Get(_bag.Id[i]);
                 if (info != null && info.Kind == _bag.Filter.Value) _map.Add(i);
             }
+            _eq.Clear();
+            UiEquipInfo e = _bag.Filter.Value == ItemKind.Equip && _equip != null ? _equip() : null;
+            if (e == null || !e.Known) return;
+            for (int s = 0; s < EquipNames.Slots; ++s)
+                for (int t = 1; t <= EquipNames.Tiers; ++t) if ((e.Owned[s] & (1 << t)) != 0 || e.Worn[s] == t) _eq.Add(s * 8 + t);
+        }
+
+        /// <summary>장비 탭에서 그 칸이 갖고 있는 장비(부위/단계)이면 true. 장비는 가방 칸이 아니라 부위별 보유 현황이라 Real 은 -1 이다.</summary>
+        public bool Equip(int view, out int slot, out int tier)
+        {
+            slot = tier = 0;
+            if (view < 0 || !_bag.Filter.HasValue || _bag.Filter.Value != ItemKind.Equip) return false;
+            Build();
+            int k = view - _map.Count;
+            if (k < 0 || k >= _eq.Count || view >= _bag.Unlocked) return false;
+            slot = _eq[k] / 8; tier = _eq[k] % 8;
+            return true;
         }
 
         /// <summary>화면 칸 번호 -> 실제 가방 칸 번호. 필터 중 아이템이 없는 칸이나 범위 밖이면 -1.</summary>
@@ -163,13 +201,22 @@ namespace GameViewer.Core.Ui
             if (!_bag.Filter.HasValue) return _bag.GetSlot(view);
             int r = Real(view);
             if (r >= 0) return _bag.GetSlot(r);
+            int es, et;
+            if (Equip(view, out es, out et)) return new UiSlotView { ItemId = (uint)es, Count = 1, Grade = et, Icon = UiIconKind.Equip };
             return new UiSlotView { Locked = view >= _bag.Unlocked, Icon = UiIconKind.Item };
         }
 
         public UiTooltip GetSlotTooltip(int view)
         {
             int r = Real(view);
-            return r >= 0 ? _bag.GetSlotTooltip(r) : null;
+            if (r >= 0) return _bag.GetSlotTooltip(r);
+            int es, et;
+            if (!Equip(view, out es, out et)) return null;
+            UiEquipInfo e = _equip();
+            UiTooltip t = new UiTooltip();
+            t.Add(EquipNames.ItemName(es, et), EquipNames.Color(et), 14);
+            t.Add(EquipNames.TierName(et) + " · 장비" + (e.Worn[es] == et ? "   착용 중" : ""), UiTheme.TextDim, 11);
+            return t;
         }
     }
 }

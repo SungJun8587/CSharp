@@ -1,0 +1,274 @@
+{
+  "Equip": [
+    {
+      "Slot": 0,
+      "Tier": 1,
+      "Name": "일반 무기",
+      "AttackPermille": 30,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 0,
+      "Tier": 2,
+      "Name": "고급 무기",
+      "AttackPermille": 60,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 0,
+      "Tier": 3,
+      "Name": "희귀 무기",
+      "AttackPermille": 100,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 0,
+      "Tier": 4,
+      "Name": "영웅 무기",
+      "AttackPermille": 150,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 0,
+      "Tier": 5,
+      "Name": "전설 무기",
+      "AttackPermille": 210,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 0,
+      "Tier": 6,
+      "Name": "신화 무기",
+      "AttackPermille": 260,
+      "DefensePermille": 0,
+      "HpPermille": 0,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 1,
+      "Name": "일반 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 18,
+      "HpPermille": 36,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 2,
+      "Name": "고급 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 36,
+      "HpPermille": 72,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 3,
+      "Name": "희귀 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 60,
+      "HpPermille": 120,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 4,
+      "Name": "영웅 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 90,
+      "HpPermille": 180,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 5,
+      "Name": "전설 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 126,
+      "HpPermille": 252,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 1,
+      "Tier": 6,
+      "Name": "신화 갑옷",
+      "AttackPermille": 0,
+      "DefensePermille": 156,
+      "HpPermille": 312,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 1,
+      "Name": "일반 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 24,
+      "HpPermille": 12,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 2,
+      "Name": "고급 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 48,
+      "HpPermille": 24,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 3,
+      "Name": "희귀 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 80,
+      "HpPermille": 40,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 4,
+      "Name": "영웅 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 120,
+      "HpPermille": 60,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 5,
+      "Name": "전설 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 168,
+      "HpPermille": 84,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 2,
+      "Tier": 6,
+      "Name": "신화 투구",
+      "AttackPermille": 0,
+      "DefensePermille": 208,
+      "HpPermille": 104,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 3,
+      "Tier": 1,
+      "Name": "일반 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 15,
+      "HpPermille": 0,
+      "MpPermille": 24
+    },
+    {
+      "Slot": 3,
+      "Tier": 2,
+      "Name": "고급 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 30,
+      "HpPermille": 0,
+      "MpPermille": 48
+    },
+    {
+      "Slot": 3,
+      "Tier": 3,
+      "Name": "희귀 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 50,
+      "HpPermille": 0,
+      "MpPermille": 80
+    },
+    {
+      "Slot": 3,
+      "Tier": 4,
+      "Name": "영웅 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 75,
+      "HpPermille": 0,
+      "MpPermille": 120
+    },
+    {
+      "Slot": 3,
+      "Tier": 5,
+      "Name": "전설 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 105,
+      "HpPermille": 0,
+      "MpPermille": 168
+    },
+    {
+      "Slot": 3,
+      "Tier": 6,
+      "Name": "신화 신발",
+      "AttackPermille": 0,
+      "DefensePermille": 130,
+      "HpPermille": 0,
+      "MpPermille": 208
+    },
+    {
+      "Slot": 4,
+      "Tier": 1,
+      "Name": "일반 장갑",
+      "AttackPermille": 15,
+      "DefensePermille": 0,
+      "HpPermille": 9,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 4,
+      "Tier": 2,
+      "Name": "고급 장갑",
+      "AttackPermille": 30,
+      "DefensePermille": 0,
+      "HpPermille": 18,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 4,
+      "Tier": 3,
+      "Name": "희귀 장갑",
+      "AttackPermille": 50,
+      "DefensePermille": 0,
+      "HpPermille": 30,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 4,
+      "Tier": 4,
+      "Name": "영웅 장갑",
+      "AttackPermille": 75,
+      "DefensePermille": 0,
+      "HpPermille": 45,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 4,
+      "Tier": 5,
+      "Name": "전설 장갑",
+      "AttackPermille": 105,
+      "DefensePermille": 0,
+      "HpPermille": 63,
+      "MpPermille": 0
+    },
+    {
+      "Slot": 4,
+      "Tier": 6,
+      "Name": "신화 장갑",
+      "AttackPermille": 130,
+      "DefensePermille": 0,
+      "HpPermille": 78,
+      "MpPermille": 0
+    }
+  ]
+}

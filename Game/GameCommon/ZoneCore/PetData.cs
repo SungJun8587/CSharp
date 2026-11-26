@@ -124,12 +124,10 @@ public sealed class PetData
         if (t == null || _levels.Count == 0)
             return s;
         long progress = _levels[(int)ClampLevel(level) - 1].BonusPermille;
-        s.MaxHp = AddPermille(s.MaxHp, (long)t.HpBonusPermille * progress / 1000);
-        s.Defense = AddPermille(s.Defense, (long)t.DefenseBonusPermille * progress / 1000);
+        s.MaxHp = CombatStats.AddPermille(s.MaxHp, (long)t.HpBonusPermille * progress / 1000);
+        s.Defense = CombatStats.AddPermille(s.Defense, (long)t.DefenseBonusPermille * progress / 1000);
         return s;
     }
-
-    private static int AddPermille(int v, long permille) => (int)Math.Min((long)int.MaxValue, v + (long)v * permille / 1000);
 
     /// <summary>
     /// 값 범위와 참조를 검사한다. 첫 번째 오류만 설명으로 돌려준다.

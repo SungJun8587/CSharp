@@ -26,6 +26,7 @@ namespace GameViewer.App.Render
         private readonly EffectRenderer _fx;
         private readonly PetAttackFx _petFx;                 // 판다 공격 장면 연출(마법진/궤적/충격/별)
         private readonly GateRenderer _gates;
+        private readonly NpcRenderer _npc;
         private readonly MonsterFx _monFx;
         public readonly TreeRenderer Trees;
         public readonly DesertProps Props;
@@ -64,6 +65,7 @@ namespace GameViewer.App.Render
             _fx = new EffectRenderer(res);
             _petFx = new PetAttackFx(res, _fx);
             _gates = new GateRenderer(res, _fx);
+            _npc = new NpcRenderer(res);
             Trees = new TreeRenderer(res);
             Props = new DesertProps(res);
             Biome = new BiomeProps(res);
@@ -148,6 +150,12 @@ namespace GameViewer.App.Render
                 if (x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
                 Drawable dr = new Drawable(); dr.X = x; dr.WY = y; dr.Y = e.Dead ? y - 1000f : y; dr.Kind = 1; dr.Ent = e; _sorted.Add(dr);      // 시체는 항상 살아있는 것 뒤
             }
+            for (int i = 0; i < d.Npcs.Count; ++i)
+            {
+                NpcRow np = d.Npcs[i];
+                if (np.X < wx0 || np.X > wx1 || np.Y < wy0 || np.Y > wy1) continue;
+                Drawable dr = new Drawable(); dr.X = np.X; dr.WY = np.Y; dr.Y = np.Y; dr.Kind = 5; dr.Index = i; _sorted.Add(dr);
+            }
             PetFollow pet = w.Pet;
             if (w.PetEnabled && pet.Active && PetView.ShownIn(ZoneTheme.CurrentZoneId) && pet.X >= wx0 && pet.X <= wx1 && pet.Y >= wy0 && pet.Y <= wy1)
             {
@@ -189,6 +197,7 @@ namespace GameViewer.App.Render
                 }
                 else if (dr.Kind == 2) { _decor.Draw(g, v, _decor.Item(dr.Index)); Sub(4); }
                 else if (dr.Kind == 3) { DrawPet(g, w, v, now); Sub(5); }
+                else if (dr.Kind == 5) { _npc.DrawFigure(g, v, d.Npcs[dr.Index], now, v.HoverNpcId == d.Npcs[dr.Index].Id); Sub(5); }
                 else { DrawEntity(g, s, dr.Ent, v, now); Sub(5); }
                 if (local) v.EndLocal();
             }
@@ -198,6 +207,7 @@ namespace GameViewer.App.Render
             if (w.PetEnabled && w.Pet.Active && w.Pet.Look.Phase != PetPhase.None) _petFx.Air(g, v, w.Pet.Look, w.MyPets != null ? w.MyPets.Equipped : 1, now);
             Sub(6);
             DrawOverheads(g, s, v, now);
+            for (int i = 0; i < d.Npcs.Count; ++i) { NpcRow np = d.Npcs[i]; bool loc = v.BeginLocal(np.X, np.Y); _npc.DrawPlate(g, v, np, now, GameViewer.Core.Logic.NpcLogic.HasGift(np, d, w), v.HoverNpcId == np.Id, (np.IsPetGift || np.IsPromote) && GameViewer.Core.Logic.NpcLogic.State(np, d, w) == GameViewer.Core.Ui.NpcTalkState.TooLow); if (loc) v.EndLocal(); }
             Sub(7);
         }
 
@@ -869,10 +879,14 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>내 닉네임: 어두운 유리판 + 금테 + 양끝 마름모 장식 위에 굵은 글씨. 죽으면 장식 없이 흐리게.</summary>
-        private void DrawNickname(IGfx g, string nick, Color c, float cx, float cy, bool dead, bool self = true)
+        /// <summary>닉네임 앞에 그릴 계급 번호(계급 표가 없거나 서버가 계급을 알려 주지 않았으면 -1 = 그리지 않는다).</summary>
+        private static int RankShown(ViewerSession s, WorldModel w, Entity e) { return w.RankIconOf(e, s.Data.Ranks.Count > 0); }
+
+        private void DrawNickname(IGfx g, string nick, Color c, float cx, float cy, bool dead, bool self = true, int rank = -1)
         {
             Font font = self ? _res.Bold : _res.Small;
-            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + (self ? 30f : 24f)), h = self ? 20f : 16f, x = cx - w / 2f, y = cy - h / 2f;
+            float ic = rank >= 0 ? RankIcon.Width + 2f : 0f;                                  // 계급 휘장 자리(닉네임 앞)
+            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : 16f, x = cx - w / 2f, y = cy - h / 2f;
             if (!dead)
             {
                 using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
@@ -886,7 +900,8 @@ namespace GameViewer.App.Render
                 g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dl - 4, dy), new PointF(dl, dy - 4), new PointF(dl + 4, dy), new PointF(dl, dy + 4) });
                 g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dr - 4, dy), new PointF(dr, dy - 4), new PointF(dr + 4, dy), new PointF(dr, dy + 4) });
             }
-            _res.OutlinedText(g, nick, font, c, cx, cy, _res.Center);
+            _res.OutlinedText(g, nick, font, c, cx + ic / 2f, cy, _res.Center);
+            if (rank >= 0 && !dead) RankIcon.Draw(g, _res, rank, cx + ic / 2f - tw / 2f - RankIcon.Width / 2f - 1f, cy);
         }
 
         private void DrawOverheads(IGfx g, ViewerSession s, ViewState v, long now)
@@ -934,8 +949,8 @@ namespace GameViewer.App.Render
 
                 float barW = e.IsBoss ? Math.Max(80f, v.Px(5f)) : (self ? Math.Max(96f, v.Px(4.4f)) : Math.Max(34f, v.Px(2.6f))), barH = e.IsBoss ? 8f : (self ? 14f : 7f);
                 bool heroPlate = self && !e.Dead && e.MaxHp > 0;                                // 살아 있는 내 영웅은 명판(이름+레벨 배지+체력바)을 한 번에 그린다
-                if (self) { if (!heroPlate) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead); }
-                else if (e.IsPlayer) DrawNickname(g, name, nameColor, sx, sy - 12, e.Dead, false);
+                if (self) { if (!heroPlate) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead, true, RankShown(s, w, e)); }
+                else if (e.IsPlayer) DrawNickname(g, name, nameColor, sx, sy - 12, e.Dead, false, RankShown(s, w, e));
                 else
                 {
                     Font nf = e.IsBoss ? _res.Bold : _res.Small;
@@ -957,7 +972,7 @@ namespace GameViewer.App.Render
                         using (GraphicsPath sel = P.RoundPath(sx - barW / 2 - 3, sy - 4, barW + 6, barH + 6, 6))
                             g.DrawPath(_res.Pen(210, 255, 232, 130, 2f), sel);
                     if (self)
-                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now);
+                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now, RankShown(s, w, e));
                     else
                     {
                         Ui.HpBar(g, _res, sx - barW / 2, sy - 1, barW, barH, ratio, ghost, ptop, pbot, true);

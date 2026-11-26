@@ -281,8 +281,9 @@ namespace Core.Ui
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect r = AbsBounds;
-            UiDraw.SlotFrame(c, r, Id != 0, Grade, 6);
-            if (Id != 0) c.Icon(Kind, Id, r.Inset(6, 6, 6, 6), Grade);
+            bool filled = Id != 0 || Kind == UiIconKind.Equip;       // 장비의 Id 는 부위 번호(0 = 무기)
+            UiDraw.SlotFrame(c, r, filled, Grade, 6);
+            if (filled) c.Icon(Kind, Id, r.Inset(6, 6, 6, 6), Grade);
         }
     }
 

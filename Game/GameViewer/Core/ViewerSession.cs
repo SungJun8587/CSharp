@@ -115,6 +115,12 @@ namespace GameViewer.Core
         /// <summary>스킬 구매를 요청한다. 검증과 결제는 서버가 하고 결과는 ZcSkillOpResNotify 로 온다.</summary>
         public bool BuyPet(byte tier) { return State == SessionState.InZone && tier >= 1 && tier <= ZcPetNotify.MaxEntries && Send(ZcPetBuyReq.ToBytes(tier)); }
 
+        /// <summary>NPC 에게 선물(판다)을 받겠다고 요청한다. 거리/레벨/보유는 서버가 검증하고 결과는 ZcNpcGiftRes 로 온다(World.LastNpcGift).</summary>
+        public bool GiftFromNpc(uint npcId) { return State == SessionState.InZone && npcId != 0 && Send(ZcNpcGiftReq.ToBytes(npcId)); }
+
+        /// <summary>진급을 신청한다. 거리/레벨/공적치는 서버가 검증하고 결과는 ZcRankPromoteRes 로 온다(World.LastPromote).</summary>
+        public bool PromoteAtNpc(uint npcId) { return State == SessionState.InZone && npcId != 0 && Send(ZcRankPromoteReq.ToBytes(npcId)); }
+
         /// <summary>판다 장착을 요청한다(tier 0 = 해제).</summary>
         public bool EquipPet(byte tier) { return State == SessionState.InZone && tier <= ZcPetNotify.MaxEntries && Send(ZcPetEquipReq.ToBytes(tier)); }
 
@@ -129,6 +135,15 @@ namespace GameViewer.Core
 
         /// <summary>관리(치트) 명령을 요청한다. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. set 이면 value 로 지정하고 아니면 더한다.</summary>
         public bool SendAdmin(AdminOp op, bool set, uint arg, long value) { return State == SessionState.InZone && Send(ZcAdminReq.ToBytes(op, set, arg, value)); }
+
+        /// <summary>전투력 시험을 요청한다(읽기 전용). 결과는 World.LastCombatSim 으로 온다. 서버의 AdminCommands 가 꺼져 있으면 Disabled.</summary>
+        public bool SendCombatSim(CombatSimInput q) { return State == SessionState.InZone && Send(ZcCombatSimReq.ToBytes(q)); }
+
+        /// <summary>판다 전투력 미리보기를 요청한다(읽기 전용, 관리 명령 아님). 결과는 World.LastPowerPreview 로 온다.</summary>
+        /// <summary>전투력 정보(출처별 전투력, 항목별 점수, 강해지는 길)를 요청한다(읽기 전용, 관리 명령 아님). 결과는 World.LastPowerInfo 로 온다.</summary>
+        public bool SendPowerInfo() { return State == SessionState.InZone && Send(ZcPowerInfoReq.ToBytes()); }
+
+        public bool SendPowerPreview() { return State == SessionState.InZone && Send(ZcPowerPreviewReq.ToBytes(PowerPreviewKind.Pets)); }
 
         /// <summary>우편함을 다시 받는다(우편함 창을 열 때). 응답은 ZcMailNotify 로 온다(World.Mails).</summary>
         public bool RequestMailBox() { return State == SessionState.InZone && Send(ZcMailListReq.ToBytes()); }

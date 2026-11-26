@@ -45,7 +45,7 @@ namespace GameViewer.App.Render
                 case 1: return KeyBindings.KeyName(Keys.Get(BindAction.Skill1)) + "~" + KeyBindings.KeyName(Keys.Get(BindAction.Skill9)) + " 키로 영웅 스킬을 쓰고, " + a + " 키로 자동 전투를 켤 수 있습니다";
                 case 2: return "게임 중 " + hh + " 키로 언제든 다른 영웅으로 다시 접속할 수 있습니다";
                 case 3: return b + " 키는 가장 가까운 보스에게 몬스터를 무시하고 돌진합니다 (다른 키나 클릭으로 멈춤)";
-                case 4: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 설정(F2)에서 바꿀 수 있습니다";
+                case 4: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 오른쪽 위 환경설정 단추에서 바꿀 수 있습니다";
                 case 5: return "배경의 숲길에서 대나무를 먹거나 뒹굴며 노는 아기 판다들을 찾아보세요";
                 default: return "영웅 선택 화면에서 영웅을 끌어 돌리면 360도로 둘러볼 수 있습니다";
             }

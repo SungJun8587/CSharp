@@ -95,6 +95,8 @@ namespace GameViewer.Core.Logic
         /// <summary>(sx,sy) 에서 (tx,ty) 까지 경유점 목록(출발점 제외, 도착점 포함). 길이 없으면 null. 목적지가 막힌 칸이면 가장 가까운 빈 칸까지 간다.</summary>
         public List<RoutePoint> Find(float sx, float sy, float tx, float ty)
         {
+            List<RoutePoint> fine = FindFine(sx, sy, tx, ty);          // 서버와 같은 1칸 격자로 먼저 찾는다(서버가 줄이지 않는 길)
+            if (fine != null) return fine;
             List<RoutePoint> r = FindCore(sx, sy, tx, ty);
             if (r != null || _pad <= TightPad) return r;
             if (_tight == null) _tight = new RoutePlanner(_blocks, _minX, _minY, _maxX, _maxY, TightPad);
@@ -151,6 +153,328 @@ namespace GameViewer.Core.Logic
                 res.Add(cells[j]); i0 = j;
             }
             return res;
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // 서버 차단 맵과 같은 1칸 격자(서버: 원은 반경+0.5 와 조금이라도 겹치는 칸, 사각형은 사방 0.5 확장)
+        // 성긴 격자(Cell=2) 계획은 서버 판정보다 느슨한 곳이 있어, 서버가 한 걸음도 못 가게 거부하고(Blocked) 영웅이 나무 둘레를 맴돌았다.
+        // 여기서는 서버가 쓰는 칸을 그대로 칠하고 서버와 같은 격자 순회로 구간을 검사하므로 계획한 구간은 서버가 그대로 받아 준다.
+        // ----------------------------------------------------------------------------------------
+        public const float ServerMargin = 0.5f;     // 서버 BlockMap.DefaultMargin 과 같은 값
+        private const int FineMaxNodes = 250000;
+
+        private byte[] _fine; private int _fw, _fh;
+        private float[] _fcost; private int[] _ffrom, _fstamp; private int _fgen;
+
+        private void BuildFine()
+        {
+            _fw = Math.Max(1, (int)Math.Ceiling(_maxX - _minX)); _fh = Math.Max(1, (int)Math.Ceiling(_maxY - _minY));
+            _fine = new byte[_fw * _fh];
+            for (int i = 0; i < _blocks.Count; ++i)
+            {
+                BlockRow b = _blocks[i];
+                if (b.IsCircle)
+                {
+                    double r = b.R + ServerMargin;
+                    if (!(r > 0)) continue;
+                    int x0 = FX(b.X - r), x1 = FX(b.X + r), y0 = FY(b.Y - r), y1 = FY(b.Y + r);
+                    for (int iy = y0; iy <= y1; ++iy)
+                    {
+                        double cy0 = _minY + iy, ny = Math.Min(Math.Max(b.Y, cy0), cy0 + 1);
+                        for (int ix = x0; ix <= x1; ++ix)
+                        {
+                            double cx0 = _minX + ix, nx = Math.Min(Math.Max(b.X, cx0), cx0 + 1);
+                            double dx = nx - b.X, dy = ny - b.Y;
+                            if (dx * dx + dy * dy < r * r) _fine[iy * _fw + ix] = 1;
+                        }
+                    }
+                }
+                else
+                {
+                    double rx = b.X - ServerMargin, ry = b.Y - ServerMargin, rw = b.W + 2.0 * ServerMargin, rh = b.H + 2.0 * ServerMargin;
+                    if (!(rw > 0) || !(rh > 0)) continue;
+                    double ex = rx + rw, ey = ry + rh;
+                    if (ex <= _minX || ey <= _minY || rx >= _maxX || ry >= _maxY) continue;
+                    double eps = 1e-6;
+                    int x0 = FX(rx), y0 = FY(ry), x1 = Math.Max(x0, FX(ex - eps)), y1 = Math.Max(y0, FY(ey - eps));
+                    for (int iy = y0; iy <= y1; ++iy)
+                        for (int ix = x0; ix <= x1; ++ix) _fine[iy * _fw + ix] = 1;
+                }
+            }
+        }
+
+        private int FX(double x) { double v = Math.Floor(x - _minX); return (int)Math.Min(Math.Max(v, 0.0), _fw - 1); }
+        private int FY(double y) { double v = Math.Floor(y - _minY); return (int)Math.Min(Math.Max(v, 0.0), _fh - 1); }
+
+        /// <summary>서버 BlockMap.FindHit 과 같은 격자 순회. 시작 칸은 보지 않고, 칸이 막혀 있으면 그 직전에서 막힌 것이다.</summary>
+        private bool FineClear(float x0, float y0, float x1, float y1)
+        {
+            double dx = (double)x1 - x0, dy = (double)y1 - y0;
+            if (dx == 0.0 && dy == 0.0) return true;
+            int cx = FX(x0), cy = FY(y0), endX = FX(x1), endY = FY(y1);
+            if (cx == endX && cy == endY) return true;
+            const double kInf = double.PositiveInfinity;
+            int stepX = dx > 0.0 ? 1 : -1, stepY = dy > 0.0 ? 1 : -1;
+            double deltaX = dx != 0.0 ? 1.0 / Math.Abs(dx) : kInf, deltaY = dy != 0.0 ? 1.0 / Math.Abs(dy) : kInf;
+            double maxX = kInf, maxY = kInf;
+            if (dx != 0.0) maxX = (_minX + (stepX > 0 ? cx + 1 : cx) - x0) / dx;
+            if (dy != 0.0) maxY = (_minY + (stepY > 0 ? cy + 1 : cy) - y0) / dy;
+            int limit = Math.Abs(endX - cx) + Math.Abs(endY - cy);
+            for (int i = 0; i < limit; ++i)
+            {
+                double t;
+                if (maxX < maxY) { t = maxX; maxX += deltaX; cx += stepX; }
+                else { t = maxY; maxY += deltaY; cy += stepY; }
+                if (t > 1.0 || cx < 0 || cy < 0 || cx >= _fw || cy >= _fh) return true;
+                if (_fine[cy * _fw + cx] != 0) return false;
+            }
+            return true;
+        }
+
+        private bool FineFree(int cx, int cy) { return cx >= 0 && cy >= 0 && cx < _fw && cy < _fh && _fine[cy * _fw + cx] == 0; }
+
+        /// <summary>서버 칸 기준 경로. 시작 칸이 막혀 있어도(장애물 가장자리에 끼어 있어도) 이웃 빈 칸으로 빠져나가고, 길이 없거나 탐색이 너무 크면 null.</summary>
+        private List<RoutePoint> FindFine(float sx, float sy, float tx, float ty)
+        {
+            if (_fine == null) BuildFine();
+            List<RoutePoint> res = new List<RoutePoint>();
+            if (FineClear(sx, sy, tx, ty)) { res.Add(new RoutePoint(tx, ty)); return res; }
+
+            int scx = FX(sx), scy = FY(sy);
+            int gcx = FX(tx), gcy = FY(ty);
+            if (!FineFree(gcx, gcy))
+            {
+                // 목적지가 막힌 칸이면 가장 가까운 빈 칸으로(몬스터가 나무 속에 있을 때)
+                int bx = -1, by = -1; float bd = float.MaxValue;
+                for (int r = 1; r <= 8 && bx < 0; ++r)
+                    for (int dy = -r; dy <= r; ++dy)
+                        for (int dx = -r; dx <= r; ++dx)
+                        {
+                            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r || !FineFree(gcx + dx, gcy + dy)) continue;
+                            float d = dx * dx + dy * dy; if (d < bd) { bd = d; bx = gcx + dx; by = gcy + dy; }
+                        }
+                if (bx < 0) return null;
+                gcx = bx; gcy = by;
+            }
+            int s = scy * _fw + scx, g = gcy * _fw + gcx;
+            if (_fcost == null) { _fcost = new float[_fw * _fh]; _ffrom = new int[_fw * _fh]; _fstamp = new int[_fw * _fh]; }
+            if (++_fgen == int.MaxValue) { Array.Clear(_fstamp, 0, _fstamp.Length); _fgen = 1; }
+            float[] cost = _fcost; int[] from = _ffrom, stamp = _fstamp; int gen = _fgen;
+            PriorityQueue<int, float> open = new PriorityQueue<int, float>();
+            stamp[s] = gen; cost[s] = 0f; from[s] = -1; open.Enqueue(s, FineHeur(scx, scy, gcx, gcy));
+            bool found = false; int expanded = 0;
+            while (open.TryDequeue(out int cur, out float pr))
+            {
+                if (cur == g) { found = true; break; }
+                if (++expanded > FineMaxNodes) return null;
+                int cx = cur % _fw, cy = cur / _fw;
+                if (pr - FineHeur(cx, cy, gcx, gcy) > cost[cur] + 0.001f) continue;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        int nx = cx + dx, ny = cy + dy;
+                        if (!FineFree(nx, ny)) continue;
+                        if (dx != 0 && dy != 0 && (!FineFree(nx, cy) || !FineFree(cx, ny))) continue;     // 모서리를 베고 지나가지 않는다
+                        int ni = ny * _fw + nx;
+                        float nc = cost[cur] + (dx != 0 && dy != 0 ? 1.4142f : 1f);
+                        if (stamp[ni] != gen || nc < cost[ni]) { stamp[ni] = gen; cost[ni] = nc; from[ni] = cur; open.Enqueue(ni, nc + FineHeur(nx, ny, gcx, gcy)); }
+                    }
+            }
+            if (!found) return null;
+
+            List<RoutePoint> cells = new List<RoutePoint>();
+            for (int c = g; c >= 0; c = from[c]) cells.Add(new RoutePoint(_minX + c % _fw + 0.5f, _minY + c / _fw + 0.5f));
+            cells.Reverse();                                   // cells[0] = 시작 칸 중심(같은 칸 안이라 항상 갈 수 있다)
+            bool exactGoal = g == FY(ty) * _fw + FX(tx);
+            if (exactGoal) cells[cells.Count - 1] = new RoutePoint(tx, ty);
+
+            float px = sx, py = sy; int i0 = -1;               // 직선으로 갈 수 있는 가장 먼 점으로 건너뛴다
+            while (i0 < cells.Count - 1)
+            {
+                int j = cells.Count - 1;
+                while (j > i0 + 1 && !FineClear(px, py, cells[j].X, cells[j].Y)) --j;
+                res.Add(cells[j]); px = cells[j].X; py = cells[j].Y; i0 = j;
+            }
+            return res;
+        }
+
+        // ----------------------------------------------------------------------------------------
+        // 트인 길 고르기: 같은 목적지라도 나무가 빽빽한 곳을 돌아가고, 흙/돌/다리 같은 길 타일이 있으면 그 위로 간다.
+        // 성긴 격자(Cell)마다 비용 = 1 + DensityCost x (둘레에서 막힌 칸의 비율), 길 타일이면 RoadCost 배(싼 길)로 A* 를 돌린 뒤,
+        // 그 길을 따라 서버가 받아 주는(FineClear) 가장 먼 점을 다음 경유점으로 돌려준다. 격자 경로 자체는 서버 판정이 아니라 안내선일 뿐이라
+        // 실제로 걸을 구간은 항상 FineClear 로 다시 확인한다.
+        // ----------------------------------------------------------------------------------------
+        public const float DensityCost = 3.0f;      // 막힌 칸이 가득한 곳은 4 배 비싸다
+        public const float RoadCost = 0.6f;         // 길 타일은 40% 싸다(길로 조금 돌아가도 이득)
+        public const float DensityRadius = 2.5f;    // 밀도를 보는 반경(unit)
+        private const int ScenicMaxNodes = 120000;
+
+        private Func<float, float, bool> _isRoad;
+        private int[] _sat;                         // 서버 칸 격자의 누적합(막힌 칸 수). 밀도를 O(1)로 구한다
+
+        /// <summary>길 타일 판별을 정한다(월드 좌표 -> 길인가).</summary>
+        public void SetRoad(Func<float, float, bool> isRoad) { _isRoad = isRoad; }
+
+        public bool IsRoad(float x, float y) { return _isRoad != null && _isRoad(x, y); }
+
+        private void EnsureSat()
+        {
+            if (_sat != null) return;
+            if (_fine == null) BuildFine();
+            int w = _fw + 1;
+            _sat = new int[w * (_fh + 1)];
+            for (int y = 0; y < _fh; ++y)
+            {
+                int row = 0;
+                for (int x = 0; x < _fw; ++x)
+                {
+                    row += _fine[y * _fw + x];
+                    _sat[(y + 1) * w + x + 1] = _sat[y * w + x + 1] + row;
+                }
+            }
+        }
+
+        /// <summary>점 둘레(한 변 2r 의 정사각형)에서 막힌 칸의 비율(0 = 탁 트임, 1 = 꽉 참).</summary>
+        public float Density(float x, float y, float r)
+        {
+            EnsureSat();
+            int x0 = FX(x - r), x1 = FX(x + r), y0 = FY(y - r), y1 = FY(y + r), w = _fw + 1;
+            int area = (x1 - x0 + 1) * (y1 - y0 + 1);
+            int sum = _sat[(y1 + 1) * w + x1 + 1] - _sat[y0 * w + x1 + 1] - _sat[(y1 + 1) * w + x0] + _sat[y0 * w + x0];
+            return area > 0 ? sum / (float)area : 1f;
+        }
+
+        /// <summary>이 점을 지나는 데 드는 비용 배율(트인 평지 1, 빽빽한 숲 4, 길 RoadCost).</summary>
+        public float StepCost(float x, float y)
+        {
+            if (IsRoad(x, y)) return RoadCost;
+            return 1f + DensityCost * Density(x, y, DensityRadius);
+        }
+
+        private bool CoarseFree(int cx, int cy)
+        {
+            if (cx < 0 || cy < 0 || cx >= _w || cy >= _h) return false;
+            int fx = cx * (int)Cell, fy = cy * (int)Cell;
+            for (int dy = 0; dy < (int)Cell; ++dy)
+                for (int dx = 0; dx < (int)Cell; ++dx)
+                    if (!FineFree(fx + dx, fy + dy)) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// 목적지까지 트인 길(밀도/길 타일 비용)을 따라 갈 때의 다음 경유점. 서버가 그대로 받아 주는 직선 구간(maxLeg 이내)만 돌려준다.
+        /// 길을 못 찾거나 첫 걸음도 직선으로 갈 수 없으면 false(호출자가 평소 계획기를 쓴다).
+        /// </summary>
+        public bool ScenicStep(float sx, float sy, float tx, float ty, float maxLeg, out float wx, out float wy)
+        {
+            wx = tx; wy = ty;
+            if (_fine == null) BuildFine();
+            EnsureSat();
+            int scx = Math.Max(0, Math.Min(_w - 1, CellX(sx))), scy = Math.Max(0, Math.Min(_h - 1, CellY(sy)));
+            int gcx = Math.Max(0, Math.Min(_w - 1, CellX(tx))), gcy = Math.Max(0, Math.Min(_h - 1, CellY(ty)));
+            if (!CoarseFree(gcx, gcy))
+            {
+                int bx = -1, by = -1; float bd = float.MaxValue;
+                for (int r = 1; r <= 4 && bx < 0; ++r)
+                    for (int dy = -r; dy <= r; ++dy)
+                        for (int dx = -r; dx <= r; ++dx)
+                        {
+                            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r || !CoarseFree(gcx + dx, gcy + dy)) continue;
+                            float d = dx * dx + dy * dy; if (d < bd) { bd = d; bx = gcx + dx; by = gcy + dy; }
+                        }
+                if (bx < 0) return false;
+                gcx = bx; gcy = by;
+            }
+            int s = scy * _w + scx, g = gcy * _w + gcx;
+            if (_cost == null) { _cost = new float[_w * _h]; _from = new int[_w * _h]; _stamp = new int[_w * _h]; }
+            if (++_gen == int.MaxValue) { Array.Clear(_stamp, 0, _stamp.Length); _gen = 1; }
+            float[] cost = _cost; int[] from = _from, stamp = _stamp; int gen = _gen;
+            PriorityQueue<int, float> open = new PriorityQueue<int, float>();
+            float minStep = Math.Min(1f, RoadCost);                 // 한 걸음 비용의 하한(휴리스틱이 넘지 않게)
+            stamp[s] = gen; cost[s] = 0f; from[s] = -1; open.Enqueue(s, Heur(s, g) * minStep);
+            bool found = false; int expanded = 0;
+            while (open.TryDequeue(out int cur, out float pr))
+            {
+                if (cur == g) { found = true; break; }
+                if (++expanded > ScenicMaxNodes) return false;
+                int cx = cur % _w, cy = cur / _w;
+                if (pr - Heur(cur, g) * minStep > cost[cur] + 0.001f) continue;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        int nx = cx + dx, ny = cy + dy;
+                        if (!CoarseFree(nx, ny)) continue;
+                        if (dx != 0 && dy != 0 && (!CoarseFree(nx, cy) || !CoarseFree(cx, ny))) continue;
+                        int ni = ny * _w + nx;
+                        float step = (dx != 0 && dy != 0 ? 1.4142f : 1f) * StepCost(_minX + (nx + 0.5f) * Cell, _minY + (ny + 0.5f) * Cell);
+                        float nc = cost[cur] + step;
+                        if (stamp[ni] != gen || nc < cost[ni]) { stamp[ni] = gen; cost[ni] = nc; from[ni] = cur; open.Enqueue(ni, nc + Heur(ni, g) * minStep); }
+                    }
+            }
+            if (!found) return false;
+
+            List<RoutePoint> cells = new List<RoutePoint>(); List<float> costs = new List<float>();
+            for (int c = g; c >= 0; c = from[c]) { cells.Add(new RoutePoint(_minX + (c % _w + 0.5f) * Cell, _minY + (c / _w + 0.5f) * Cell)); costs.Add(cost[c]); }
+            cells.Reverse(); costs.Reverse();                   // cells[0] = 시작 칸, costs = 시작에서 그 칸까지 비용(칸 단위)
+            bool exactGoal = g == CellY(ty) * _w + CellX(tx);
+            if (exactGoal) cells[cells.Count - 1] = new RoutePoint(tx, ty);
+            // 안내선을 곧게 편다: 서버가 받아 주는 직선이면서, 그 직선의 비용이 안내선을 따라 간 비용보다 크게 나쁘지 않은 가장 먼 점.
+            // (그냥 가장 먼 직선을 고르면 길/트인 곳을 버리고 숲을 가로지른다. 탁 트인 곳이면 목적지로 곧장 가는 한 구간이 된다)
+            int best = -1;
+            for (int j = cells.Count - 1; j >= 1 && best < 0; --j)
+            {
+                float ddx = cells[j].X - sx, ddy = cells[j].Y - sy;
+                if (ddx * ddx + ddy * ddy > maxLeg * maxLeg) continue;
+                if (!FineClear(sx, sy, cells[j].X, cells[j].Y)) continue;
+                if (LineCost(sx, sy, cells[j].X, cells[j].Y) <= costs[j] * 1.12f + 0.5f) best = j;
+            }
+            if (best < 0)
+                for (int j = 1; j < cells.Count && best < 0; ++j)          // 먼 점이 다 안 되면 가장 가까운 갈 수 있는 점이라도(첫 걸음)
+                    if (FineClear(sx, sy, cells[j].X, cells[j].Y)) best = j;
+            if (best < 0) return false;
+            wx = cells[best].X; wy = cells[best].Y;
+            return true;
+        }
+
+        /// <summary>두 점을 직선으로 갈 때의 비용(칸 단위, 격자 경로 비용과 같은 단위): 1.5 unit 마다 StepCost 를 더한다.</summary>
+        private float LineCost(float x0, float y0, float x1, float y1)
+        {
+            float dx = x1 - x0, dy = y1 - y0, len = (float)Math.Sqrt(dx * dx + dy * dy);
+            int n = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
+            float sum = 0f;
+            for (int i = 0; i < n; ++i) { float t = (i + 0.5f) / n; sum += StepCost(x0 + dx * t, y0 + dy * t); }
+            return sum / n * (len / Cell);
+        }
+
+        /// <summary>
+        /// (cx,cy) 둘레 radius 안에서 가장 트인 서 있을 만한 점(막히지 않은 칸 중 밀도가 낮고, 길 타일이면 더 좋다. 중심에서 멀수록 조금 불리).
+        /// 어디에도 없으면 false.
+        /// </summary>
+        public bool OpenPointNear(float cx, float cy, float radius, out float px, out float py)
+        {
+            px = cx; py = cy;
+            if (_fine == null) BuildFine();
+            EnsureSat();
+            float bestScore = float.MaxValue; bool any = false;
+            const float step = 3f;
+            for (float oy = -radius; oy <= radius; oy += step)
+                for (float ox = -radius; ox <= radius; ox += step)
+                {
+                    float x = cx + ox, y = cy + oy;
+                    if (ox * ox + oy * oy > radius * radius || x < _minX || y < _minY || x >= _maxX || y >= _maxY) continue;
+                    if (!FineFree(FX(x), FY(y))) continue;
+                    float score = Density(x, y, DensityRadius + 1.5f) + (IsRoad(x, y) ? -0.15f : 0f) + 0.3f * (float)Math.Sqrt(ox * ox + oy * oy) / Math.Max(1f, radius);
+                    if (score < bestScore) { bestScore = score; px = x; py = y; any = true; }
+                }
+            return any;
+        }
+
+        private static float FineHeur(int ax, int ay, int bx, int by)
+        {
+            float dx = Math.Abs(ax - bx), dy = Math.Abs(ay - by);
+            return Math.Max(dx, dy) + 0.4142f * Math.Min(dx, dy);
         }
 
         private float Heur(int a, int b)

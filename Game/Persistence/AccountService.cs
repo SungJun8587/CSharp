@@ -16,6 +16,8 @@ public sealed class AccountOptions
     public long TokenTtlMs = 12L * 3600 * 1000;                     // 비밀번호 로그인 때 주는 재접속 토큰의 유효 시간
     public int LoginAttemptsPerMinutePerName = 6;                   // 같은 계정 이름으로 시도할 수 있는 횟수(성공 포함)
     public int LoginAttemptsPerMinutePerRemote = 30;                // 같은 접속 주소에서 시도할 수 있는 횟수(가입 포함)
+    public int MaxConcurrentHashes = Math.Max(1, Environment.ProcessorCount / 2);   // 동시에 돌릴 비밀번호 해시 수(해시는 CPU 를 오래 쓰므로 여러 주소에서 몰려도 스레드 풀을 채우지 못하게)
+    public int MaxQueuedHashes = 64;                                // 해시 차례를 기다릴 수 있는 요청 수. 넘으면 TooManyAttempts 로 바로 거절한다
     public Func<uint, bool>? IsValidHero;                           // null 이면 0 이 아닌 값은 모두 허용(영웅 데이터는 존 서버가 최종 판정)
     public Func<long> NowMs = TimeUtil.NowMillis;                   // 벽시계(UTC ms): 토큰 발급/만료처럼 프로세스 밖과 비교하는 시각
     public Func<long> MonotonicMs = TimeUtil.MonotonicNowMillis;    // 단조 시계(ms): 시도 제한/스윕처럼 경과 시간만 보는 곳(시계가 조정돼도 토큰 보충이 흔들리지 않는다)
@@ -41,6 +43,8 @@ public sealed class AccountService
     private readonly KeyedRateLimiter<string> _byName, _byRemote;
     private readonly Lazy<string> _dummyHash;                       // 없는 계정에도 같은 시간만큼 해시를 계산해, 응답 시간으로 계정 존재 여부가 새지 않게 한다
     private long _lastSweepMs;
+    private readonly SemaphoreSlim _hashGate;
+    private int _hashInFlight;                                      // 해시 중이거나 차례를 기다리는 요청 수
 
     public AccountService(IAccountStore store, AuthTokenSigner signer, AccountOptions? options = null)
     {
@@ -51,6 +55,7 @@ public sealed class AccountService
             throw new ArgumentOutOfRangeException(nameof(options), "MaxCharactersPerAccount 는 1~" + AccountLimits.MaxListed);
         _byName = new KeyedRateLimiter<string>(Math.Max(1, _o.LoginAttemptsPerMinutePerName), Math.Max(1, _o.LoginAttemptsPerMinutePerName) / 60.0);
         _byRemote = new KeyedRateLimiter<string>(Math.Max(1, _o.LoginAttemptsPerMinutePerRemote), Math.Max(1, _o.LoginAttemptsPerMinutePerRemote) / 60.0);
+        _hashGate = new SemaphoreSlim(Math.Max(1, _o.MaxConcurrentHashes));
         _dummyHash = new Lazy<string>(() => PasswordHasher.Hash("dummy-password-for-timing", _o.PasswordIterations), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -99,7 +104,8 @@ public sealed class AccountService
         if (!IsValidPassword(password)) return new AuthOutcome(AccountResult.InvalidPassword);
         try
         {
-            string hash = PasswordHasher.Hash(password!, _o.PasswordIterations);
+            (bool ran, string hash) = await HashedAsync(() => PasswordHasher.Hash(password!, _o.PasswordIterations), ct).ConfigureAwait(false);
+            if (!ran) return new AuthOutcome(AccountResult.TooManyAttempts);
             ulong id = await _store.CreateAccountAsync(n, hash, ct).ConfigureAwait(false);
             return id == 0 ? new AuthOutcome(AccountResult.NameTaken) : new AuthOutcome(AccountResult.Ok, id);
         }
@@ -122,15 +128,23 @@ public sealed class AccountService
             AccountInfo? a = await _store.FindByNameAsync(n, ct).ConfigureAwait(false);
             if (a == null)
             {
-                PasswordHasher.Verify(password, _dummyHash.Value);
-                return new AuthOutcome(AccountResult.BadCredentials);
+                (bool ranDummy, _) = await HashedAsync(() => PasswordHasher.Verify(password, _dummyHash.Value), ct).ConfigureAwait(false);
+                return new AuthOutcome(ranDummy ? AccountResult.BadCredentials : AccountResult.TooManyAttempts);
             }
-            if (!PasswordHasher.Verify(password, a.PasswordHash))
+            (bool ranVerify, bool good) = await HashedAsync(() => PasswordHasher.Verify(password, a.PasswordHash), ct).ConfigureAwait(false);
+            if (!ranVerify)
+                return new AuthOutcome(AccountResult.TooManyAttempts);
+            if (!good)
                 return new AuthOutcome(AccountResult.BadCredentials);
 
             if (PasswordHasher.NeedsRehash(a.PasswordHash, _o.PasswordIterations))
             {
-                try { await _store.UpdatePasswordHashAsync(a.AccountId, PasswordHasher.Hash(password, _o.PasswordIterations), ct).ConfigureAwait(false); }
+                try
+                {
+                    (bool ranHash, string newHash) = await HashedAsync(() => PasswordHasher.Hash(password, _o.PasswordIterations), ct).ConfigureAwait(false);
+                    if (ranHash)        // 바쁘면 이번에는 건너뛴다(다음 로그인에서 다시 시도한다)
+                        await _store.UpdatePasswordHashAsync(a.AccountId, newHash, ct).ConfigureAwait(false);
+                }
                 catch (Exception e) when (e is not OperationCanceledException) { LogManager.Warning("[AccountService] rehash save failed: {0}", e.Message); }
             }
             long exp = _o.NowMs() + _o.TokenTtlMs;
@@ -196,6 +210,38 @@ public sealed class AccountService
 
     /// <summary>이 계정의 캐릭터를 읽는다(없거나 남의 것이면 null). 저장소 오류는 예외로 올린다(호출자가 ServerError 로 답한다).</summary>
     public Task<CharacterInfo?> GetCharacterAsync(ulong accountId, ulong charId, CancellationToken ct = default) => _store.GetCharacterAsync(accountId, charId, ct);
+
+    // ---------------------------------------------------------------- 해시 동시성 제한
+
+    /// <summary>
+    /// 해시 작업을 동시 실행 상한(MaxConcurrentHashes) 안에서 돌린다. 기다리는 요청이 MaxQueuedHashes 를 넘으면 실행하지 않고 (false, 기본값)을 돌려준다.
+    /// </summary>
+    private async Task<(bool Ran, T Value)> HashedAsync<T>(Func<T> work, CancellationToken ct)
+    {
+        if (Interlocked.Increment(ref _hashInFlight) > Math.Max(1, _o.MaxConcurrentHashes) + Math.Max(0, _o.MaxQueuedHashes))
+        {
+            Interlocked.Decrement(ref _hashInFlight);
+            return (false, default!);
+        }
+        try
+        {
+            await _hashGate.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            Interlocked.Decrement(ref _hashInFlight);
+            throw;
+        }
+        try
+        {
+            return (true, work());
+        }
+        finally
+        {
+            _hashGate.Release();
+            Interlocked.Decrement(ref _hashInFlight);
+        }
+    }
 
     // ---------------------------------------------------------------- 시도 제한
 

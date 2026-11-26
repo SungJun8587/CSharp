@@ -1,5 +1,5 @@
 ﻿// BattleZone.Pets.cs : 판다 펫. 보유/장착/구매, 영웅 능력치 보정, 지면의 먹이(대나무)를 먹고 경험치를 얻는 판정. 모두 서버가 정하며 클라이언트 요청은 검증한다.
-// 규칙: 무료 단계(Price 0)는 영웅이 UnlockLevel 에 이르면 자동 지급하고, 나머지는 UnlockLevel 이상에서 구매한다(존 서버는 유료 재화를 쓰지 않는다).
+// 규칙: 무료 단계(Price 0)는 영웅이 UnlockLevel 에 이르면 자동 지급하고(NPC 가 주는 단계는 NPC 에게서 받고), 나머지는 UnlockLevel 이상에서 구매한다(존 서버는 유료 재화를 쓰지 않는다).
 // 장착한 판다 한 마리만 영웅 능력치(MaxHp/Defense)를 보정하고 경험치를 얻는다. 판다 공격력은 영웅 공격력에 더해지지 않고, 영웅이 싸우는 몬스터를 판다가 따로 때린다(피해 출처는 영웅).
 // 먹이: 먹이 표(PetFood)의 아이템이 지면에 생기면 DropSystem.Tracked 에 올라가고, PetRules.FeedIntervalMs 마다 그 목록만 훑는다.
 //   소유권 시간 중에는 처치자의 판다만(OwnerEatRange 안), 지난 뒤에는 EatRange 안의 가장 가까운 플레이어(무적 포함)의 판다가 먹는다. 영웅은 먹이를 줍지 못한다(줍기 요청은 NotFound 로 거부).
@@ -23,12 +23,27 @@ public sealed partial class BattleZone
     private readonly byte[] _bookTiers = new byte[ZcPetNotify.MaxEntries], _bookLevels = new byte[ZcPetNotify.MaxEntries];
     private readonly uint[] _bookExps = new uint[ZcPetNotify.MaxEntries], _bookNeed = new uint[ZcPetNotify.MaxEntries];
 
-    /// <summary>레벨 배율에 장착한 판다의 영웅 보정을 더한 영웅 능력치. 입장, 레벨 업, 판다 장착/레벨 업 때 같은 식으로 구한다.</summary>
+    /// <summary>레벨 배율에 장착한 판다의 영웅 보정, 장비 보너스, 계급 보너스를 더한 영웅 능력치. 입장, 레벨 업, 판다 장착/레벨 업, 진급 때 같은 식으로 구한다.</summary>
     private CombatStats HeroStatsOf(ZonePlayer player, HeroTemplate hero)
     {
-        CombatStats s = _levels.Scale(hero.Stats, player.Level);
         uint tier = player.Pets.Equipped;
-        return tier == 0 ? s : _pets.ApplyHeroBonus(s, tier, player.Pets.LevelOf(tier));
+        return StatsFor(hero, player.Level, tier, tier != 0 ? player.Pets.LevelOf(tier) : 0u, player.Rank, player.Equip);
+    }
+
+    /// <summary>입력만으로 영웅 능력치를 구한다(캐릭터 상태를 읽지 않는다). 실제 경로(HeroStatsOf)와 관리 도구의 전투력 시험이 같이 쓴다.</summary>
+    private CombatStats StatsFor(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip) => StatsStaged(hero, level, petTier, petLevel, rank, equip, out _, out _);
+
+    /// <summary>StatsFor 와 같은 계산이며 중간 단계도 돌려준다: scaled = 레벨 배율 뒤, withPet = 판다 보정 뒤. 반환값은 장비와 계급 보너스까지 더한 최종 값.</summary>
+    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, out CombatStats scaled, out CombatStats withPet)
+        => StatsStaged(hero, level, petTier, petLevel, rank, equip, out scaled, out withPet, out _);
+
+    /// <summary>위와 같고 장비 보너스를 더한 뒤의 값(withEquip)도 돌려준다. 최종 = withEquip 에 계급 보너스를 더한 값.</summary>
+    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip)
+    {
+        scaled = _levels.Scale(hero.Stats, level);
+        withPet = petTier != 0 ? _pets.ApplyHeroBonus(scaled, petTier, petLevel) : scaled;
+        withEquip = Equips.ApplyHeroBonus(withPet, equip);
+        return Ranks.ApplyHeroBonus(withEquip, rank);
     }
 
     /// <summary>입장 때 저장된 판다를 복원한다. 표에서 사라진 단계는 버리고, 레벨/경험치는 표에 맞게 보정한 뒤 무료 단계를 지급한다.</summary>
@@ -55,7 +70,7 @@ public sealed partial class BattleZone
         for (uint tier = 1; tier <= (uint)PetRules.MaxTier; ++tier)
         {
             PetTierTemplate? t = _pets.FindTier(tier);
-            if (t == null || !t.IsFree || player.Level < t.UnlockLevel || !player.Pets.Add(tier))
+            if (t == null || !t.IsFree || _npcs.IsGiftTier(tier) || player.Level < t.UnlockLevel || !player.Pets.Add(tier))        // NPC 가 주는 단계는 NPC 를 만나야 받는다
                 continue;
             if (player.Pets.Equipped == 0)
                 player.Pets.Equip(tier);
@@ -68,13 +83,14 @@ public sealed partial class BattleZone
     /// 장착/레벨 변화로 달라진 영웅 능력치를 반영한다. 값이 그대로면 아무것도 보내지 않는다.
     /// 체력은 채우지 않는다(최대 체력이 줄면 현재 체력이 최대 체력으로 깎인다). 존 스레드에서만 부른다.
     /// </summary>
-    private void ApplyPetStats(ZonePlayer player)
+    /// <summary>레벨 외의 원인(판다 장착/레벨, 계급)으로 영웅 능력치가 바뀌었으면 다시 적용하고 알린다. 바뀐 게 없으면 아무것도 보내지 않는다.</summary>
+    private void ApplyHeroStats(ZonePlayer player)
     {
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);
         if (hero == null)
             return;
         CombatStats now = HeroStatsOf(player, hero), cur = player.CombatStats;
-        if (now.MaxHp == cur.MaxHp && now.Defense == cur.Defense)
+        if (now.MaxHp == cur.MaxHp && now.Defense == cur.Defense && now.Attack == cur.Attack)
             return;
 
         if (ChangeStats(player.Id, now, false))
@@ -133,7 +149,7 @@ public sealed partial class BattleZone
 
         SendCurrency(player, currencyId, 0);
         SendPetBook(player);
-        ApplyPetStats(player);
+        ApplyHeroStats(player);
         SaveNow(player);
     }
 
@@ -184,7 +200,7 @@ public sealed partial class BattleZone
             player.SaveDirty = true;
             SendPetOpResult(player, PetOp.Equip, r, req.Tier);
             SendPetBook(player);
-            ApplyPetStats(player);
+            ApplyHeroStats(player);
             SaveNow(player);
             return;
         }
@@ -405,7 +421,7 @@ public sealed partial class BattleZone
         });
         if (up)
         {
-            ApplyPetStats(player);
+            ApplyHeroStats(player);
             SaveNow(player);            // 판다 레벨 업은 드물어 바로 저장한다(자동 저장 전에 존이 죽어도 잃지 않는다)
         }
         return true;

@@ -38,7 +38,7 @@ public sealed partial class BattleZone
     {
         value = 0;
         AdminOp op = (AdminOp)q.Op;
-        if (!player.IsAlive && op is AdminOp.HeroLevel or AdminOp.HeroExp or AdminOp.PetGive or AdminOp.PetLevel or AdminOp.PetExp)
+        if (!player.IsAlive && op is AdminOp.HeroLevel or AdminOp.HeroExp or AdminOp.PetGive or AdminOp.PetLevel or AdminOp.PetExp or AdminOp.Rank or AdminOp.Equip)
             return AdminResult.Dead;                    // 능력치를 다시 계산하며 체력을 채우므로 사망 중에는 거절한다(재화/아이템/상점은 사망 중에도 된다)
         switch (op)
         {
@@ -49,6 +49,10 @@ public sealed partial class BattleZone
             case AdminOp.PetGive: return AdminPetGive(player, q.Arg, out value);
             case AdminOp.PetLevel: return AdminPetLevel(player, q.Arg, q.Value, out value);
             case AdminOp.PetExp: return AdminPetExp(player, q.Arg, q.Value, out value);
+            case AdminOp.Rank: return AdminRank(player, q.Arg, q.Value, out value);
+            case AdminOp.Merit: return AdminMerit(player, q.Set, q.Value, out value);
+            case AdminOp.Equip: return AdminEquip(player, q.Arg, q.Value, out value);
+            case AdminOp.EquipGive: return AdminEquipGive(player, q.Arg, q.Value, out value);
             case AdminOp.ShopReset:
                 player.ShopBuys.Clear();
                 player.SaveDirty = true;
@@ -177,12 +181,118 @@ public sealed partial class BattleZone
         return AdminResult.Ok;
     }
 
+    /// <summary>계급을 번호로 맞춘다(승급/강등, 레벨/공적치 조건 없음). alignMerit 가 1 이면 공적치도 그 계급의 필요치로 맞춘다. 표가 꺼져 있거나 바뀐 게 없으면 NoEffect, 표에 없는 번호는 BadArg.</summary>
+    private AdminResult AdminRank(ZonePlayer player, uint alignMerit, long rank, out long value)
+    {
+        value = player.Rank;
+        if (rank < 0 || rank > byte.MaxValue || (Ranks.Enabled && rank >= Ranks.Count))
+            return AdminResult.BadArg;
+        RankRow? row = Ranks.Enabled ? Ranks.Find((uint)rank) : null;
+        if (row == null)
+            return AdminResult.NoEffect;                // 계급표가 꺼진 서버
+        bool align = (alignMerit & 1) != 0;
+        if (rank == player.Rank && (!align || player.Merit == row.Merit))
+            return AdminResult.NoEffect;
+
+        player.Rank = (byte)rank;
+        if (align)
+            player.Merit = row.Merit;
+        player.SaveDirty = true;
+        ApplyRankChange(player);
+        value = player.Rank;
+        return AdminResult.Ok;
+    }
+
+    /// <summary>공적치를 지정하거나 더한다(0 미만이 되지 않고 uint 상한에서 멈춘다). 계급은 바꾸지 않는다.</summary>
+    private AdminResult AdminMerit(ZonePlayer player, bool set, long v, out long value)
+    {
+        value = player.Merit;
+        if (!Ranks.Enabled)
+            return AdminResult.NoEffect;
+        uint next = (uint)AdminTarget(player.Merit, set, v, uint.MaxValue);
+        if (next == player.Merit)
+            return AdminResult.NoEffect;
+        player.Merit = next;
+        player.SaveDirty = true;
+        SendRank(player);
+        value = next;
+        return AdminResult.Ok;
+    }
+
+    /// <summary>
+    /// 전투력 시험(읽기 전용): 입력으로 영웅 능력치를 단계별로 구하고 항목별 전투력을 계산해 돌려준다. 캐릭터는 바뀌지 않는다.
+    /// UseCurrent 면 입력을 영웅의 현재 값으로 채우고 서버 가중치를 쓴다(내 값을 읽기만 하므로 AdminCommands 가 꺼져 있어도 답한다). 아니면 요청의 값을 검사해 쓰며 관리 명령이 켜져 있어야 한다(범위 밖이면 BadArg).
+    /// </summary>
+    private void HandleCombatSim(ZonePlayer player, ReadOnlySpan<byte> packet)
+    {
+        if (!ZcCombatSimReq.TryRead(packet, out ZcCombatSimReq q))
+        {
+            Reject(player, Limits.MalformedWeight);
+            return;
+        }
+
+        ZcCombatSimRes res = default;
+        HeroTemplate? hero = _heroes.Resolve(player.HeroId);
+        res.Result = (byte)(!AdminEnabled && !q.UseCurrent ? AdminResult.Disabled : hero == null ? AdminResult.Unknown : RunCombatSim(player, hero, q, ref res));
+        SendPacket(player, res.Result == (byte)AdminResult.Ok ? res : new ZcCombatSimRes { Result = res.Result });
+    }
+
+    private AdminResult RunCombatSim(ZonePlayer player, HeroTemplate hero, in ZcCombatSimReq q, ref ZcCombatSimRes res)
+    {
+        uint level = q.Level, petTier = q.PetTier, petLevel = q.PetLevel, rank = q.Rank, skills = q.SkillCount;
+        if (q.UseCurrent)
+        {
+            level = player.Level;
+            petTier = player.Pets.Equipped;
+            petLevel = petTier != 0 ? player.Pets.LevelOf(petTier) : 0u;
+            rank = player.Rank;
+            skills = (uint)player.Skills.Count;
+        }
+        else if (level < 1 || level > _levels.MaxLevel
+            || petTier > PetRules.MaxTier || (petTier != 0 && (_pets.FindTier(petTier) == null || petLevel < 1 || petLevel > _pets.MaxLevel))
+            || (Ranks.Enabled ? rank >= (uint)Ranks.Count : rank != 0)
+            || skills > MaxSimSkills)
+            return AdminResult.BadArg;
+        if (petTier == 0)
+            petLevel = 0;
+
+        CombatPowerData weights = _combatPower;
+        if (q.HasWeights && !q.UseCurrent)
+        {
+            weights = new CombatPowerData
+            {
+                OffenseWeight = q.Offense, DefenseWeight = q.Defense, MaxHpWeight = q.Hp, MaxMpWeight = q.Mp, RegenWeight = q.Regen, SkillWeight = q.Skill,
+            };
+            if (!weights.Validate(out _))
+                return AdminResult.BadArg;
+        }
+
+        CombatStats fin = StatsStaged(hero, level, petTier, petLevel, rank, player.Equip, out CombatStats scaled, out CombatStats withPet);
+        // 전투력의 입력은 SetCombatStats 가 보정한 값이다. 회복량/간격은 단계와 무관하게 영웅 기본 그대로다.
+        static CombatSimStage St(in CombatStats s) => new CombatSimStage { MaxHp = s.MaxHp, Attack = s.Attack, Defense = s.Defense, MaxMp = s.MaxMp };
+        res.PetTier = (byte)petTier; res.Rank = (byte)rank; res.Level = level; res.PetLevel = petLevel; res.SkillCount = skills;
+        res.AttackIntervalMs = fin.AttackIntervalMs; res.HpRegen = fin.HpRegen; res.MpRegen = fin.MpRegen;
+        res.Base = St(hero.Stats); res.Scaled = St(scaled); res.WithPet = St(withPet); res.Final = St(fin);
+        res.WOffense = weights.OffenseWeight; res.WDefense = weights.DefenseWeight; res.WHp = weights.MaxHpWeight;
+        res.WMp = weights.MaxMpWeight; res.WRegen = weights.RegenWeight; res.WSkill = weights.SkillWeight;
+        res.Simulated = Terms(weights.Explain(fin, (int)skills));
+        res.Current = Terms(_combatPower.Explain(player.CombatStats, player.Skills.Count));
+        return AdminResult.Ok;
+    }
+
+    private const uint MaxSimSkills = 10000;
+
+    private static CombatSimTerms Terms(in CombatPowerData.Breakdown b) => new CombatSimTerms
+    {
+        Offense = b.Offense, Defense = b.Defense, Hp = b.Hp, Mp = b.Mp, Regen = b.Regen, Skill = b.Skill, Total = b.Total,
+    };
+
     /// <summary>판다 상태가 바뀐 뒤: 현황 통지, 영웅 능력치 보정. 저장은 HandleAdmin 이 한 번 한다.</summary>
     private void PetChanged(ZonePlayer player)
     {
         player.SaveDirty = true;
         SendPetBook(player);
-        ApplyPetStats(player);
+        ApplyHeroStats(player);
     }
 
     /// <summary>지정이면 v, 더하기면 have + v 를 0..max 로 보정한다. 더하기는 넘침 없이 계산한다(v 가 아주 크면 상한에 멈춘다).</summary>

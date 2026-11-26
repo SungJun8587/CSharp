@@ -1,4 +1,4 @@
-﻿// Inventory.cs : 플레이어의 메모리 인벤토리. 접속 중에만 유지된다(저장소 연동 전).
+﻿// Inventory.cs : 플레이어의 메모리 인벤토리. 접속 중의 상태이며, 저장은 PlayerState 의 가방 구역(CopyTo)으로 한다.
 using System.Collections.Generic;
 using Game.Generated;
 

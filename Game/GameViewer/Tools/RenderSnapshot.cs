@@ -725,10 +725,9 @@ public static class RenderSnapshot
     }
 
     /// <summary>
-    /// 라이브 UI 장면용 환경변수: SNAP_MAP=1(월드맵; SNAP_MAPZOOM=배율, SNAP_MAPCAM=x,y), SNAP_SETTINGS=1(SNAP_SETIDX=줄), SNAP_LOG=0..3(탭 로그 창),
+    /// 라이브 UI 장면용 환경변수: SNAP_MAP=1(월드맵; SNAP_MAPZOOM=배율, SNAP_MAPCAM=x,y), SNAP_LOG=0..3(탭 로그 창),
     /// SNAP_INTRO=경과ms(존 입장 연출), SNAP_QUALITY=0..2, SNAP_FX=1(콤보/상태 효과/피격 번쩍임), SNAP_NOFPS=1.
     /// </summary>
-    private static GameViewer.Core.Logic.BindAction _snapSwap;
 
     private static void ApplyLiveEnv(ViewerSession s, ViewState v, long now)
     {
@@ -736,18 +735,8 @@ public static class RenderSnapshot
         v.MapOpen = Environment.GetEnvironmentVariable("SNAP_MAP") == "1";
         string z = Environment.GetEnvironmentVariable("SNAP_MAPZOOM"); if (!string.IsNullOrEmpty(z)) v.MapZoom = float.Parse(z, ci);
         string mc = Environment.GetEnvironmentVariable("SNAP_MAPCAM"); if (!string.IsNullOrEmpty(mc)) { string[] p = mc.Split(','); v.MapCx = float.Parse(p[0], ci); v.MapCy = float.Parse(p[1], ci); }
-        v.SettingsOpen = Environment.GetEnvironmentVariable("SNAP_SETTINGS") == "1";
-        string si = Environment.GetEnvironmentVariable("SNAP_SETIDX"); if (!string.IsNullOrEmpty(si)) v.SettingsIndex = int.Parse(si);
         string lg = Environment.GetEnvironmentVariable("SNAP_LOG"); if (!string.IsNullOrEmpty(lg)) { v.LogMode = 1; v.LogTabSel = (GameViewer.Core.Logic.LogTab)int.Parse(lg); }
         string intro = Environment.GetEnvironmentVariable("SNAP_INTRO"); if (!string.IsNullOrEmpty(intro)) { v.IntroStartMs = now - long.Parse(intro); v.IntroBanner = true; }
-        if (Environment.GetEnvironmentVariable("SNAP_KEYS") == "1")
-        {
-            v.SettingsOpen = true; v.KeysOpen = true; v.KeysIndex = int.Parse(Environment.GetEnvironmentVariable("SNAP_KEYIDX") ?? "2");
-            v.KeysCapture = Environment.GetEnvironmentVariable("SNAP_KEYCAP") == "1";
-            v.Settings.Keys.Set(GameViewer.Core.Logic.BindAction.BasicAttack, 90, out _snapSwap);
-            v.Settings.Keys.Set(GameViewer.Core.Logic.BindAction.Skill2, 69, out _snapSwap);
-            v.KeysMsg = "E 키는 '스킬 3' 이 쓰고 있어 서로 맞바꿨습니다 (스킬 3 = 2)";
-        }
         string tipn = Environment.GetEnvironmentVariable("SNAP_TIP");
         if (!string.IsNullOrEmpty(tipn))
         {

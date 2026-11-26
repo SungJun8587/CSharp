@@ -53,6 +53,16 @@ public static class GameDataLoader
         return ReadTable(dir, fileName, out table, validate) ? ReadResult.Ok : ReadResult.Failed;
     }
 
+    /// <summary>
+    /// 선택 파일을 읽어 load 에 넘긴다. 파일이 없으면 load 를 부르지 않고 true(빈 데이터로 둔다).
+    /// 읽기/검증에 실패했거나 load 가 false 를 돌려주면 false.
+    /// </summary>
+    private static bool LoadOptional<TTable>(string dir, string fileName, Action<TTable, List<string>> validate, Func<TTable, bool> load) where TTable : class
+    {
+        ReadResult read = ReadOptional(dir, fileName, out TTable? table, validate);
+        return read != ReadResult.Failed && (read == ReadResult.Missing || load(table!));
+    }
+
     /// <summary>템플릿 등록 결과를 확인한다. 중복이면 로그를 남기고 false.</summary>
     private static bool Registered(bool added, string kind, uint id)
     {
@@ -88,88 +98,86 @@ public static class GameDataLoader
                 return null;
         }
 
-        ReadResult statusRead = ReadOptional(dir, StatusRow.FileName, out StatusTable? statuses, (t, e) => t.Validate(e));
-        if (statusRead == ReadResult.Failed)
-            return null;
-        if (statusRead == ReadResult.Ok)
-        {
-            foreach (StatusRow r in statuses!.Status)
+        if (!LoadOptional(dir, StatusRow.FileName, (t, e) => t.Validate(e), (StatusTable statuses) =>
             {
-                StatusTemplate t = new StatusTemplate
+                foreach (StatusRow r in statuses!.Status)
                 {
-                    Id = r.Id,
-                    Name = r.Name,
-                    Kind = r.Kind,
-                    Target = r.Target,
-                    DurationMs = r.DurationMs,
-                    TickMs = r.TickMs,
-                    DamagePercent = r.DamagePercent,
-                    FlatDamage = r.FlatDamage,
-                    AttackPercent = r.AttackPercent,
-                    DefensePercent = r.DefensePercent,
-                    SpeedPercent = r.SpeedPercent,
-                    HealPercent = r.HealPercent,
-                    FlatHeal = r.FlatHeal,
-                };
-                if (!Registered(data.AddStatus(t), "status", r.Id))
-                    return null;
-            }
-        }
-
-        ReadResult skillRead = ReadOptional(dir, SkillRow.FileName, out SkillTable? skills, (t, e) => t.Validate(e));
-        if (skillRead == ReadResult.Failed)
-            return null;
-        if (skillRead == ReadResult.Ok)
-        {
-            foreach (SkillRow r in skills!.Skill)
-            {
-                SkillTemplate s = new SkillTemplate
-                {
-                    Id = r.Id,
-                    Name = r.Name,
-                    Shape = r.Shape,
-                    DamagePercent = r.DamagePercent,
-                    FlatDamage = r.FlatDamage,
-                    Range = (float)r.Range,
-                    Radius = (float)r.Radius,
-                    CooldownMs = r.CooldownMs,
-                    MaxTargets = r.MaxTargets,
-                    CastTimeMs = r.CastTimeMs,
-                    ProjectileSpeed = (float)r.ProjectileSpeed,
-                    StatusId = r.StatusId,
-                    Target = r.Target,
-                    HealPercent = r.HealPercent,
-                    FlatHeal = r.FlatHeal,
-                    Angle = (float)r.Angle,
-                    MpCost = r.MpCost,
-                    ThreatBonusPercent = r.ThreatBonusPercent,
-                    TauntMs = r.TauntMs,
-                    KnockbackDistance = (float)r.KnockbackDistance,
-                };
-                if (!Registered(data.AddSkill(s), "skill", r.Id))
-                    return null;
-            }
-
-            ReadResult linkRead = ReadOptional(dir, HeroSkillRow.FileName, out HeroSkillTable? links, (t, e) => t.Validate(e));
-            if (linkRead == ReadResult.Failed)
-                return null;
-            if (linkRead == ReadResult.Ok)
-            {
-                foreach (HeroSkillRow r in links!.HeroSkill)
-                {
-                    if ((r.Price > 0 && r.PriceCurrencyId == 0) || !data.AssignSkill(r.HeroId, r.SkillId, r.UnlockLevel, r.PriceCurrencyId, r.Price, r.Slot))
+                    StatusTemplate t = new StatusTemplate
                     {
-                        LogManager.Error("[GameData] hero-skill link rejected (unknown hero/skill, duplicate, more than {0} skills, a price without a currency, a shop skill with a fixed slot, or a bad/duplicate fixed slot). heroId={1}, skillId={2}",
-                            GameConsts.MaxHeroSkills, r.HeroId, r.SkillId);
-                        return null;
+                        Id = r.Id,
+                        Name = r.Name,
+                        Kind = r.Kind,
+                        Target = r.Target,
+                        DurationMs = r.DurationMs,
+                        TickMs = r.TickMs,
+                        DamagePercent = r.DamagePercent,
+                        FlatDamage = r.FlatDamage,
+                        AttackPercent = r.AttackPercent,
+                        DefensePercent = r.DefensePercent,
+                        SpeedPercent = r.SpeedPercent,
+                        HealPercent = r.HealPercent,
+                        FlatHeal = r.FlatHeal,
+                    };
+                    if (!Registered(data.AddStatus(t), "status", r.Id))
+                        return false;
+                }
+                return true;
+            }))
+            return null;
+
+        if (!LoadOptional(dir, SkillRow.FileName, (t, e) => t.Validate(e), (SkillTable skills) =>
+            {
+                foreach (SkillRow r in skills!.Skill)
+                {
+                    SkillTemplate s = new SkillTemplate
+                    {
+                        Id = r.Id,
+                        Name = r.Name,
+                        Shape = r.Shape,
+                        DamagePercent = r.DamagePercent,
+                        FlatDamage = r.FlatDamage,
+                        Range = (float)r.Range,
+                        Radius = (float)r.Radius,
+                        CooldownMs = r.CooldownMs,
+                        MaxTargets = r.MaxTargets,
+                        CastTimeMs = r.CastTimeMs,
+                        ProjectileSpeed = (float)r.ProjectileSpeed,
+                        StatusId = r.StatusId,
+                        Target = r.Target,
+                        HealPercent = r.HealPercent,
+                        FlatHeal = r.FlatHeal,
+                        Angle = (float)r.Angle,
+                        MpCost = r.MpCost,
+                        ThreatBonusPercent = r.ThreatBonusPercent,
+                        TauntMs = r.TauntMs,
+                        KnockbackDistance = (float)r.KnockbackDistance,
+                    };
+                    if (!Registered(data.AddSkill(s), "skill", r.Id))
+                        return false;
+                }
+
+                ReadResult linkRead = ReadOptional(dir, HeroSkillRow.FileName, out HeroSkillTable? links, (t, e) => t.Validate(e));
+                if (linkRead == ReadResult.Failed)
+                    return false;
+                if (linkRead == ReadResult.Ok)
+                {
+                    foreach (HeroSkillRow r in links!.HeroSkill)
+                    {
+                        if ((r.Price > 0 && r.PriceCurrencyId == 0) || !data.AssignSkill(r.HeroId, r.SkillId, r.UnlockLevel, r.PriceCurrencyId, r.Price, r.Slot))
+                        {
+                            LogManager.Error("[GameData] hero-skill link rejected (unknown hero/skill, duplicate, more than {0} skills, a price without a currency, a shop skill with a fixed slot, or a bad/duplicate fixed slot). heroId={1}, skillId={2}",
+                                GameConsts.MaxHeroSkills, r.HeroId, r.SkillId);
+                            return false;
+                        }
                     }
                 }
-            }
-            else
-            {
-                LogManager.Warning("[GameData] {0} has skills but {1} is missing: no hero can use them.", SkillRow.FileName, HeroSkillRow.FileName);
-            }
-        }
+                else
+                {
+                    LogManager.Warning("[GameData] {0} has skills but {1} is missing: no hero can use them.", SkillRow.FileName, HeroSkillRow.FileName);
+                }
+                return true;
+            }))
+            return null;
 
         if (!data.Validate(out string error))
         {
@@ -281,45 +289,43 @@ public static class GameDataLoader
     public static LevelData? LoadLevels(string dir, MonsterData monsters)
     {
         LevelData data = new LevelData();
-        ReadResult lv = ReadOptional(dir, LevelRow.FileName, out LevelTable? levels, (t, e) => { });
-        if (lv == ReadResult.Failed)
-            return null;
-        if (lv == ReadResult.Ok)
-        {
-            foreach (LevelRow r in levels!.Level)
+        if (!LoadOptional(dir, LevelRow.FileName, (t, e) => { }, (LevelTable levels) =>
             {
-                if (!data.AddLevel(new LevelData.Row { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent }))
+                foreach (LevelRow r in levels!.Level)
                 {
-                    LogManager.Error("[GameData] level rows must be consecutive from 1. level={0}", r.Level);
-                    return null;
+                    if (!data.AddLevel(new LevelData.Row { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent }))
+                    {
+                        LogManager.Error("[GameData] level rows must be consecutive from 1. level={0}", r.Level);
+                        return false;
+                    }
                 }
-            }
-            if (!data.Validate(out string error))
-            {
-                LogManager.Error("[GameData] level validation failed. {0}", error);
-                return null;
-            }
-        }
+                if (!data.Validate(out string error))
+                {
+                    LogManager.Error("[GameData] level validation failed. {0}", error);
+                    return false;
+                }
+                return true;
+            }))
+            return null;
 
-        ReadResult ex = ReadOptional(dir, MonsterExpRow.FileName, out MonsterExpTable? exps, (t, e) => t.Validate(e));
-        if (ex == ReadResult.Failed)
-            return null;
-        if (ex == ReadResult.Ok)
-        {
-            foreach (MonsterExpRow r in exps!.MonsterExp)
+        if (!LoadOptional(dir, MonsterExpRow.FileName, (t, e) => t.Validate(e), (MonsterExpTable exps) =>
             {
-                if (monsters.FindMonster(r.MonsterId) == null)
+                foreach (MonsterExpRow r in exps!.MonsterExp)
                 {
-                    LogManager.Error("[GameData] MonsterExp: unknown monster id. id={0}", r.MonsterId);
-                    return null;
+                    if (monsters.FindMonster(r.MonsterId) == null)
+                    {
+                        LogManager.Error("[GameData] MonsterExp: unknown monster id. id={0}", r.MonsterId);
+                        return false;
+                    }
+                    if (!data.AddMonsterExp(r.MonsterId, r.Exp))
+                    {
+                        LogManager.Error("[GameData] MonsterExp: duplicate monster id. id={0}", r.MonsterId);
+                        return false;
+                    }
                 }
-                if (!data.AddMonsterExp(r.MonsterId, r.Exp))
-                {
-                    LogManager.Error("[GameData] MonsterExp: duplicate monster id. id={0}", r.MonsterId);
-                    return null;
-                }
-            }
-        }
+                return true;
+            }))
+            return null;
 
         LogManager.Info("[GameData] loaded. levels={0}, monsterExp={1}", data.MaxLevel, data.MonsterExpCount);
         return data;
@@ -333,55 +339,52 @@ public static class GameDataLoader
     {
         PetData data = new PetData();
 
-        ReadResult tr = ReadOptional(dir, PetTierRow.FileName, out PetTierTable? tiers, (t, e) => { });
-        if (tr == ReadResult.Failed)
-            return null;
-        if (tr == ReadResult.Ok)
-        {
-            foreach (PetTierRow r in tiers!.PetTier)
+        if (!LoadOptional(dir, PetTierRow.FileName, (t, e) => { }, (PetTierTable tiers) =>
             {
-                PetTierTemplate t = new PetTierTemplate
+                foreach (PetTierRow r in tiers!.PetTier)
                 {
-                    Tier = r.Tier, Name = r.Name, UnlockLevel = r.UnlockLevel, PriceCurrencyId = r.PriceCurrencyId, Price = r.Price,
-                    Attack = r.Attack, AttackIntervalMs = r.AttackIntervalMs, HpBonusPermille = r.HpBonusPermille, DefenseBonusPermille = r.DefenseBonusPermille,
-                };
-                if (!data.AddTier(t))
-                {
-                    LogManager.Error("[GameData] PetTier: tier out of range or duplicate. tier={0}", r.Tier);
-                    return null;
+                    PetTierTemplate t = new PetTierTemplate
+                    {
+                        Tier = r.Tier, Name = r.Name, UnlockLevel = r.UnlockLevel, PriceCurrencyId = r.PriceCurrencyId, Price = r.Price,
+                        Attack = r.Attack, AttackIntervalMs = r.AttackIntervalMs, HpBonusPermille = r.HpBonusPermille, DefenseBonusPermille = r.DefenseBonusPermille,
+                    };
+                    if (!data.AddTier(t))
+                    {
+                        LogManager.Error("[GameData] PetTier: tier out of range or duplicate. tier={0}", r.Tier);
+                        return false;
+                    }
                 }
-            }
-        }
+                return true;
+            }))
+            return null;
 
-        ReadResult lr = ReadOptional(dir, PetLevelRow.FileName, out PetLevelTable? levels, (t, e) => { });
-        if (lr == ReadResult.Failed)
-            return null;
-        if (lr == ReadResult.Ok)
-        {
-            foreach (PetLevelRow r in levels!.PetLevel)
+        if (!LoadOptional(dir, PetLevelRow.FileName, (t, e) => { }, (PetLevelTable levels) =>
             {
-                if (!data.AddLevel(new PetData.LevelRow { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent, BonusPermille = r.BonusPermille }))
+                foreach (PetLevelRow r in levels!.PetLevel)
                 {
-                    LogManager.Error("[GameData] pet level rows must be consecutive from 1. level={0}", r.Level);
-                    return null;
+                    if (!data.AddLevel(new PetData.LevelRow { Level = r.Level, ExpToNext = r.ExpToNext, StatPercent = r.StatPercent, BonusPermille = r.BonusPermille }))
+                    {
+                        LogManager.Error("[GameData] pet level rows must be consecutive from 1. level={0}", r.Level);
+                        return false;
+                    }
                 }
-            }
-        }
+                return true;
+            }))
+            return null;
 
-        ReadResult fr = ReadOptional(dir, PetFoodRow.FileName, out PetFoodTable? foods, (t, e) => { });
-        if (fr == ReadResult.Failed)
-            return null;
-        if (fr == ReadResult.Ok)
-        {
-            foreach (PetFoodRow r in foods!.PetFood)
+        if (!LoadOptional(dir, PetFoodRow.FileName, (t, e) => { }, (PetFoodTable foods) =>
             {
-                if (!data.AddFood(r.ItemId, r.Exp))
+                foreach (PetFoodRow r in foods!.PetFood)
                 {
-                    LogManager.Error("[GameData] PetFood: itemId is 0 or duplicate. itemId={0}", r.ItemId);
-                    return null;
+                    if (!data.AddFood(r.ItemId, r.Exp))
+                    {
+                        LogManager.Error("[GameData] PetFood: itemId is 0 or duplicate. itemId={0}", r.ItemId);
+                        return false;
+                    }
                 }
-            }
-        }
+                return true;
+            }))
+            return null;
 
         if (!data.Validate(currencies, out string error))
         {
@@ -400,34 +403,32 @@ public static class GameDataLoader
     public static CurrencyData? LoadCurrencies(string dir, MonsterData monsters)
     {
         CurrencyData data = new CurrencyData();
-        ReadResult cr = ReadOptional(dir, CurrencyRow.FileName, out CurrencyTable? currencies, (t, e) => { });
-        if (cr == ReadResult.Failed)
-            return null;
-        if (cr == ReadResult.Ok)
-        {
-            foreach (CurrencyRow r in currencies!.Currency)
-                if (!data.AddCurrency(new CurrencyData.Currency { Id = r.Id, Name = r.Name, MaxAmount = r.MaxAmount, Paid = r.Paid }))
-                {
-                    LogManager.Error("[GameData] Currency: id is zero or duplicated. id={0}", r.Id);
-                    return null;
-                }
-        }
-
-        ReadResult mr = ReadOptional(dir, MonsterCurrencyRow.FileName, out MonsterCurrencyTable? rewards, (t, e) => { });
-        if (mr == ReadResult.Failed)
-            return null;
-        if (mr == ReadResult.Ok)
-        {
-            foreach (MonsterCurrencyRow r in rewards!.MonsterCurrency)
+        if (!LoadOptional(dir, CurrencyRow.FileName, (t, e) => { }, (CurrencyTable currencies) =>
             {
-                if (monsters.FindMonster(r.MonsterId) == null)
+                foreach (CurrencyRow r in currencies!.Currency)
+                    if (!data.AddCurrency(new CurrencyData.Currency { Id = r.Id, Name = r.Name, MaxAmount = r.MaxAmount, Paid = r.Paid }))
+                    {
+                        LogManager.Error("[GameData] Currency: id is zero or duplicated. id={0}", r.Id);
+                        return false;
+                    }
+                return true;
+            }))
+            return null;
+
+        if (!LoadOptional(dir, MonsterCurrencyRow.FileName, (t, e) => { }, (MonsterCurrencyTable rewards) =>
+            {
+                foreach (MonsterCurrencyRow r in rewards!.MonsterCurrency)
                 {
-                    LogManager.Error("[GameData] MonsterCurrency: unknown monster id. id={0}", r.MonsterId);
-                    return null;
+                    if (monsters.FindMonster(r.MonsterId) == null)
+                    {
+                        LogManager.Error("[GameData] MonsterCurrency: unknown monster id. id={0}", r.MonsterId);
+                        return false;
+                    }
+                    data.AddReward(new CurrencyData.Reward { MonsterId = r.MonsterId, CurrencyId = r.CurrencyId, MinAmount = r.MinAmount, MaxAmount = r.MaxAmount, ChancePermille = r.ChancePermille });
                 }
-                data.AddReward(new CurrencyData.Reward { MonsterId = r.MonsterId, CurrencyId = r.CurrencyId, MinAmount = r.MinAmount, MaxAmount = r.MaxAmount, ChancePermille = r.ChancePermille });
-            }
-        }
+                return true;
+            }))
+            return null;
 
         if (!data.Validate(out string error))
         {
@@ -446,22 +447,21 @@ public static class GameDataLoader
     public static ConsumableData? LoadConsumables(string dir, HeroData heroes)
     {
         ConsumableData data = new ConsumableData();
-        ReadResult read = ReadOptional(dir, ConsumableRow.FileName, out ConsumableTable? table, (t, e) => { });
-        if (read == ReadResult.Failed)
-            return null;
-        if (read == ReadResult.Ok)
-        {
-            foreach (ConsumableRow r in table!.Consumable)
+        if (!LoadOptional(dir, ConsumableRow.FileName, (t, e) => { }, (ConsumableTable table) =>
             {
-                ConsumableTemplate t = new ConsumableTemplate
+                foreach (ConsumableRow r in table!.Consumable)
                 {
-                    ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
-                    StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
-                };
-                if (!Registered(data.Add(t), "consumable", r.Id))
-                    return null;
-            }
-        }
+                    ConsumableTemplate t = new ConsumableTemplate
+                    {
+                        ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
+                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
+                    };
+                    if (!Registered(data.Add(t), "consumable", r.Id))
+                        return false;
+                }
+                return true;
+            }))
+            return null;
 
         if (!data.Validate(heroes, out string error))
         {
@@ -474,6 +474,117 @@ public static class GameDataLoader
     }
 
     /// <summary>
+    /// Rank.json(계급표)과 RankRule.json(공적치 규칙)을 읽는다. 둘 다 선택이며 없으면 계급 기능이 꺼진다. 계급 번호가 0부터 이어지고 레벨/공적치/보너스가 줄지 않아야 한다.
+    /// 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static RankData? LoadRanks(string dir, LevelData? levels = null)
+    {
+        RankData data = new RankData();
+        if (!LoadOptional(dir, RankRow.FileName, (t, e) => { }, (RankTable table) =>
+            {
+                foreach (RankRow r in table!.Rank)
+                {
+                    if (levels != null && levels.MaxLevel != 0 && r.MinLevel > levels.MaxLevel)
+                    {
+                        LogManager.Error("[GameData] Rank: MinLevel is above the max level, so the rank can never be reached. rank={0}, minLevel={1}", r.Rank, r.MinLevel);
+                        return false;
+                    }
+                    if (!data.Add(r))
+                    {
+                        LogManager.Error("[GameData] Rank: rows must be numbered 0.. in order, named, with the first rank free and level/merit/bonus never decreasing. rank={0}", r.Rank);
+                        return false;
+                    }
+                }
+                return true;
+            }))
+            return null;
+        ReadResult ruleRead = ReadOptional(dir, RankRuleRow.FileName, out RankRuleTable? rules, (t, e) => { });
+        if (ruleRead == ReadResult.Failed)
+            return null;
+        if (ruleRead == ReadResult.Ok && rules!.RankRule.Count > 0 && !data.SetRule(rules.RankRule[0].MeritExpDivisor, rules.RankRule[0].BossMeritMultiplier))
+        {
+            LogManager.Error("[GameData] RankRule: MeritExpDivisor must be 1 or more and BossMeritMultiplier 1..10000");
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. ranks={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>Equip.json(장비표)을 읽는다. 파일이 없으면 내장 기본표(EquipDefaults)를 쓴다. 형식이 틀리거나 검증에 실패하면 null.</summary>
+    public static EquipData? LoadEquips(string dir)
+    {
+        EquipData data = new EquipData();
+        ReadResult read = ReadOptional(dir, EquipRow.FileName, out EquipTable? table, (t, e) => { });
+        if (read == ReadResult.Failed)
+            return null;
+        if (read == ReadResult.Ok)
+        {
+            foreach (EquipRow r in table!.Equip)
+            {
+                if (!data.Add(r))
+                {
+                    LogManager.Error("[GameData] Equip: slot 0..4, tier 1..6, named, no duplicates, bonuses 0..10000 and never decreasing as the tier rises. slot={0}, tier={1}", r.Slot, r.Tier);
+                    return null;
+                }
+            }
+        }
+        if (read == ReadResult.Missing)
+        {
+            // 파일이 없어도 장비 기능은 켠다: 내장 기본표(EquipDefaults)를 쓴다. 파일을 두면 그 표가 우선한다.
+            foreach (EquipRow r in EquipDefaults.Rows())
+                data.Add(r);
+            LogManager.Warning("[GameData] Equip.json not found; using the built-in equipment table. dir={0}", dir);
+        }
+        else if (data.Count == 0)
+            LogManager.Warning("[GameData] Equip.json is empty; the equipment feature is off (give/equip admin commands answer NoData). dir={0}", dir);
+        LogManager.Info("[GameData] loaded. equips={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>
+    /// Npc.json(NPC 배치와 선물)을 읽는다. 선택이며 없으면 NPC 없이 구동한다. PetGift 의 판다 단계는 PetTier 표에 있어야 한다.
+    /// 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static NpcData? LoadNpcs(string dir, PetData pets)
+    {
+        NpcData data = new NpcData();
+        ReadResult read = ReadOptional(dir, NpcRow.FileName, out NpcTable? table, (t, e) => { });
+        if (read == ReadResult.Failed)
+            return null;
+        if (read == ReadResult.Ok)
+        {
+            foreach (NpcRow r in table!.Npc)
+            {
+                if (!NpcData.TryParseKind(r.Kind, out NpcKind kind))
+                {
+                    LogManager.Error("[GameData] Npc: unknown Kind (PetGift|Talk|Shop|Promote). id={0}, kind={1}", r.Id, r.Kind);
+                    return null;
+                }
+                if (!float.IsFinite(r.X) || !float.IsFinite(r.Y))
+                {
+                    LogManager.Error("[GameData] Npc: position must be finite (거리 검사가 NaN 이면 통과해 버린다). id={0}", r.Id);
+                    return null;
+                }
+                bool gift = kind == NpcKind.PetGift;
+                if (gift && pets.FindTier(r.PetTier) == null)
+                {
+                    LogManager.Error("[GameData] Npc: PetGift needs an existing pet tier. id={0}, tier={1}", r.Id, r.PetTier);
+                    return null;
+                }
+                if (!data.Add(new NpcData.Npc { Id = r.Id, ZoneId = r.ZoneId, X = r.X, Y = r.Y, PetTier = gift ? r.PetTier : 0u, MinLevel = r.MinLevel, Kind = kind }))
+                {
+                    LogManager.Error("[GameData] Npc: id is 0 or duplicate. id={0}", r.Id);
+                    return null;
+                }
+            }
+        }
+        if (read == ReadResult.Missing)
+            LogManager.Warning("[GameData] {0} is missing in {1}: no NPCs, so free pet tiers are granted by level instead of by the pet npc.", NpcRow.FileName, dir);
+        LogManager.Info("[GameData] loaded. npcs={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>
     /// Shop.json(상점 상품)과 Package.json/PackageReward.json(패키지 상품)을 읽는다. 모두 선택이며 없으면 빈 상점을 돌려준다.
     /// 상품의 가격 재화는 재화 표에 있는 유료가 아닌 재화, 지급 아이템은 소모품 표에 있어야 한다. 패키지는 보상이 재화/소모품이고, levels 가 있으면 보상 레벨이 최대 레벨 이하여야 한다.
     /// 형식이 틀리거나 검증에 실패하면 null.
@@ -481,17 +592,16 @@ public static class GameDataLoader
     public static ShopData? LoadShop(string dir, CurrencyData currencies, ConsumableData consumables, LevelData? levels = null)
     {
         ShopData data = new ShopData();
-        ReadResult read = ReadOptional(dir, ShopRow.FileName, out ShopTable? table, (t, e) => { });
-        if (read == ReadResult.Failed)
-            return null;
-        if (read == ReadResult.Ok)
-        {
-            foreach (ShopRow r in table!.Shop)
+        if (!LoadOptional(dir, ShopRow.FileName, (t, e) => { }, (ShopTable table) =>
             {
-                if (!Registered(data.Add(new ShopData.Product { Id = r.Id, ItemId = r.ItemId, Count = r.Count == 0 ? 1u : r.Count, CurrencyId = r.CurrencyId, Price = r.Price, DailyLimit = r.DailyLimit }), "shop product", r.Id))
-                    return null;
-            }
-        }
+                foreach (ShopRow r in table!.Shop)
+                {
+                    if (!Registered(data.Add(new ShopData.Product { Id = r.Id, ItemId = r.ItemId, Count = r.Count == 0 ? 1u : r.Count, CurrencyId = r.CurrencyId, Price = r.Price, DailyLimit = r.DailyLimit }), "shop product", r.Id))
+                        return false;
+                }
+                return true;
+            }))
+            return null;
 
         ReadResult pkgRead = ReadOptional(dir, PackageRow.FileName, out PackageTable? packages, (t, e) => { });
         ReadResult rewardRead = ReadOptional(dir, PackageRewardRow.FileName, out PackageRewardTable? rewards, (t, e) => { });

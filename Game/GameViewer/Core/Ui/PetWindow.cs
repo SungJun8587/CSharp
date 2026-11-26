@@ -18,6 +18,8 @@ namespace GameViewer.Core.Ui
         public uint UnlockLevel;
         public bool Owned, Equipped, MaxLevel, CanAfford = true;
         public uint Level, Exp, ExpToNext;
+        public bool HasPreview;                     // 서버가 알려 준 전투력 미리보기가 있다(없으면 줄을 그리지 않는다)
+        public int EquipDelta, LevelDelta;          // 지금 장착하면 / 장착한 채 한 레벨 오르면 달라지는 전투력(지금 값과의 차이)
         public PetAction Action;
         public readonly List<string> Tip = new List<string>();
     }
@@ -151,6 +153,9 @@ namespace GameViewer.Core.Ui
             c.Text(b.Message.Length > 0 ? b.Message : "보유 " + owned + " / " + b.Rows.Count, new UiRect(bar.X + 200, bar.Y + 4, bar.W - 208, 16), new UiTextStyle(11, b.Message.Length > 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right));
         }
 
+        /// <summary>전투력 변화 글자: ▲ +320 / ▼ -45 / 변화 없음 이면 "-".</summary>
+        public static string DeltaText(int d) { return d > 0 ? "▲ +" + ((long)d).ToString("N0", CultureInfo.InvariantCulture) : d < 0 ? "▼ -" + (-(long)d).ToString("N0", CultureInfo.InvariantCulture) : "-"; }
+
         private void DrawCard(IUiCanvas c, UiContext ctx, UiRect o, UiPetRow r, int accent, bool locked)
         {
             UiRect card = new UiRect(o.X, o.Y, W, CardH);
@@ -187,6 +192,14 @@ namespace GameViewer.Core.Ui
                 c.Text(r.MaxLevel ? "더 이상 경험치를 먹지 않습니다" : "다음 레벨까지 " + (r.ExpToNext - Math.Min(r.Exp, r.ExpToNext)).ToString("N0", CultureInfo.InvariantCulture), new UiRect(x, bar.Bottom + 3, w, 14), new UiTextStyle(10, UiTheme.TextDim));
             }
             else c.Stroke(bar, unchecked((int)0x30FFFFFF), 1, 7);
+            // 전투력 변화 미리보기: 장착 중이면 다음 레벨, 갖고만 있으면 장착했을 때
+            if (!locked && r.HasPreview && (r.Equipped ? !r.MaxLevel : r.Owned))
+            {
+                int d = r.Equipped ? r.LevelDelta : r.EquipDelta;
+                UiRect line = new UiRect(x, card.Y + 111, w, 16);
+                c.Text(r.Equipped ? "다음 레벨 전투력" : "장착 시 전투력", new UiRect(line.X, line.Y, w - 70, 16), new UiTextStyle(10, UiTheme.TextDim));
+                c.Text(DeltaText(d), new UiRect(line.X + w - 70, line.Y, 70, 16), new UiTextStyle(11, d > 0 ? UiTheme.Good : d < 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right, true));
+            }
             // 능력 칸 넷
             string[] label = { "공격", "간격", "체력", "방어" };
             string[] val = { r.AttackText, r.IntervalText, r.HpText, r.DefText };

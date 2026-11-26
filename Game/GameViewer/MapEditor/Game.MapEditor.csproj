@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 맵 에디터: OpenTK + OpenGL 3.3 core. 맵 형식과 충돌/스폰 내보내기는 Game.MapCore 를 쓴다(뷰어와 같은 코드).
+       실행: dotnet run (인자) 맵.json [GameData 폴더] [존 ID]. 맵 파일이 없으면 존 ID 로 400x500 빈 맵을 만든다. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Game.MapEditor</RootNamespace>
+    <AssemblyName>MapEditor</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTK" Version="4.8.2" />
+    <PackageReference Include="StbImageSharp" Version="2.27.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MapCore\Game.MapCore.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -101,6 +101,25 @@ namespace GameViewer.Core.World
             if (dx * dx + dy * dy > 0.0001f) { FaceX = dx; FaceY = dy; }
         }
 
+        /// <summary>
+        /// 공격/스킬 때 대상 쪽을 보게 한다. 다만 걷는 중에 대상이 걸어가는 방향과 많이 어긋나면(뒤쪽/옆쪽, 72도 넘게) 걷는 방향을 그대로 둔다:
+        /// 우회로 때문에 대상 반대로 걸으면서 대상을 보면 뒷걸음질 치는 것처럼 보인다.
+        /// </summary>
+        public void FaceAim(float tx, float ty, long now)
+        {
+            float x, y; PosAt(now, out x, out y);
+            float dx = tx - x, dy = ty - y;
+            if (dx * dx + dy * dy <= 0.0001f) return;
+            float walked;
+            if (WalkingAt(now, out walked))
+            {
+                float mx = DestX - X, my = DestY - Y;
+                float ml = (float)Math.Sqrt(mx * mx + my * my), al = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (ml > 0.01f && mx * dx + my * dy < 0.3f * ml * al) return;
+            }
+            FaceX = dx; FaceY = dy;
+        }
+
         public bool HasStatus(uint id) { return Statuses.ContainsKey(id); }
         public bool IsBoss { get { return Boss != null; } }
         public bool IsEnraged { get { return Boss != null && Boss.EnrageStatusId != 0 && Statuses.ContainsKey(Boss.EnrageStatusId); } }

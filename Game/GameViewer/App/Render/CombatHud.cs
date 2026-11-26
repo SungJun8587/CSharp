@@ -221,7 +221,9 @@ namespace GameViewer.App.Render
                 float ratio = e.MaxHp > 0 ? Math.Max(0f, Math.Min(1f, e.Hp / (float)e.MaxHp)) : 0f;
                 float ghost = e.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, e.GhostHp / (float)e.MaxHp)) : ratio;
                 Color nc = e.Dead ? Color.FromArgb(140, 140, 140) : Color.FromArgb(190, 225, 255);
-                _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + 12, yy + 2, _left);
+                int rk = w.RankIconOf(e, s.Data.Ranks.Count > 0);
+                if (rk >= 0) RankIcon.Draw(g, _res, rk, x + 14, yy + 8);
+                _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + (rk >= 0 ? 24 : 12), yy + 2, _left);
                 Color pt, pb;
                 if (e.Dead) { pt = Color.FromArgb(120, 120, 124); pb = Color.FromArgb(50, 50, 56); } else Ui.HpColors(ratio, out pt, out pb);
                 Ui.HpBar(g, _res, x + 108, yy + 3, 132, 11, ratio, ghost, pt, pb, true);

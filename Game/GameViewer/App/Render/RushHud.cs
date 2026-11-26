@@ -272,7 +272,7 @@ namespace GameViewer.App.Render
                     case RushStep.Arrived: accent = Color.FromArgb(255, 206, 90); accent2 = Color.FromArgb(255, 244, 190); title = "목표 도착"; sub = _name; break;
                     case RushStep.Danger: accent = Color.FromArgb(240, 70, 60); accent2 = Color.FromArgb(255, 170, 150); title = "위험 - 돌진 중단"; sub = "체력 물약이 없습니다"; break;
                     case RushStep.NoBoss: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "보스를 찾지 못했습니다"; sub = "이 존에 보스가 없거나 재출현 대기 중"; break;
-                    case RushStep.TimedOut: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "돌진 중단"; sub = "보스에게 닿지 못했습니다"; break;
+                    case RushStep.TimedOut: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "돌진 중단"; sub = r.Npc != null ? "만나러 가지 못했습니다" : "보스에게 닿지 못했습니다"; break;
                     default: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "돌진 중단"; sub = _name; break;
                 }
             int Al(int a) { return Resources.Clamp((int)(a * ease)); }
@@ -313,7 +313,7 @@ namespace GameViewer.App.Render
             }
 
             float tx0 = x + 68f;
-            _res.OutlinedText(g, outro ? (sub ?? "") : "B O S S   R U S H", _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
+            _res.OutlinedText(g, outro ? (sub ?? "") : (r.Npc != null ? "G U I D E" : "B O S S   R U S H"), _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
             _res.OutlinedText(g, title, _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 24f, _left);
             if (outro) return;
 

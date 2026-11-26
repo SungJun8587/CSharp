@@ -11,7 +11,7 @@
     },
     {
       "Tier": 2,
-      "Name": "갈색 판다",
+      "Name": "초록 판다",
       "UnlockLevel": 20,
       "PriceCurrencyId": 3,
       "Price": 200,
@@ -33,7 +33,7 @@
     },
     {
       "Tier": 4,
-      "Name": "분홍 판다",
+      "Name": "보라 판다",
       "UnlockLevel": 40,
       "PriceCurrencyId": 2,
       "Price": 800,

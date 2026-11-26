@@ -1,0 +1,132 @@
+{
+  "PackageReward": [
+    {
+      "PackageId": 1,
+      "No": 1,
+      "ItemId": 1001,
+      "Count": 30
+    },
+    {
+      "PackageId": 1,
+      "No": 2,
+      "ItemId": 1002,
+      "Count": 30
+    },
+    {
+      "PackageId": 1,
+      "No": 3,
+      "ItemId": 1003,
+      "Count": 10
+    },
+    {
+      "PackageId": 1,
+      "No": 4,
+      "ItemId": 1101,
+      "Count": 3
+    },
+    {
+      "PackageId": 2,
+      "No": 1,
+      "Level": 5,
+      "ItemId": 1101,
+      "Count": 2
+    },
+    {
+      "PackageId": 2,
+      "No": 2,
+      "Level": 10,
+      "CurrencyId": 3,
+      "Count": 30
+    },
+    {
+      "PackageId": 2,
+      "No": 3,
+      "Level": 15,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "PackageId": 2,
+      "No": 4,
+      "Level": 20,
+      "CurrencyId": 3,
+      "Count": 50
+    },
+    {
+      "PackageId": 2,
+      "No": 5,
+      "Level": 25,
+      "ItemId": 1101,
+      "Count": 5
+    },
+    {
+      "PackageId": 2,
+      "No": 6,
+      "Level": 30,
+      "CurrencyId": 3,
+      "Count": 80
+    },
+    {
+      "PackageId": 2,
+      "No": 7,
+      "Level": 35,
+      "ItemId": 1102,
+      "Count": 10
+    },
+    {
+      "PackageId": 2,
+      "No": 8,
+      "Level": 40,
+      "CurrencyId": 3,
+      "Count": 100
+    },
+    {
+      "PackageId": 2,
+      "No": 9,
+      "Level": 45,
+      "ItemId": 1101,
+      "Count": 10
+    },
+    {
+      "PackageId": 2,
+      "No": 10,
+      "Level": 50,
+      "CurrencyId": 3,
+      "Count": 200
+    },
+    {
+      "PackageId": 3,
+      "No": 1,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "PackageId": 3,
+      "No": 2,
+      "Level": 20,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "PackageId": 3,
+      "No": 3,
+      "Level": 30,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "PackageId": 3,
+      "No": 4,
+      "Level": 40,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "PackageId": 3,
+      "No": 5,
+      "Level": 50,
+      "ItemId": 1102,
+      "Count": 5
+    }
+  ]
+}

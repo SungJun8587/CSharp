@@ -13,7 +13,7 @@
     <ProjectReference Include="..\..\..\Library\Core\Gfx\Core.Gfx.csproj" />
     <ProjectReference Include="..\..\..\Library\Core\Util\Core.Util.csproj" />
     <ProjectReference Include="..\..\..\Library\Core\Ui\Core.Ui.csproj" />
-    <ProjectReference Include="..\..\MapCore\Game.MapCore.csproj" />
+    <ProjectReference Include="..\MapCore\Game.MapCore.csproj" />
   </ItemGroup>
 
 </Project>

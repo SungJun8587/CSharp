@@ -18,6 +18,7 @@ namespace GameViewer.App.Render
         public bool HasMouse;
         public int MouseX = -1, MouseY = -1;     // 화면 좌표의 마우스(창 안의 호버 표시용)
         public float MouseWorldX, MouseWorldY;
+        public uint HoverNpcId;                 // 마우스가 올라간 NPC(없으면 0)
         public bool ShowInfo = false;       // 경험치바 아래 정보 창(입장 상태/위치/전투 기록)은 기본으로 꺼 두고 단축키(기본 I)로 연다
         public int BagFlashSeq, BagFlashArgb;             // 아이템이 가방 단추에 닿을 때마다 오르는 번호와 반짝일 색(GameCanvas 가 위쪽 단추를 반짝이게 한다)
         public PointF BagTarget = new PointF(-1f, -1f);   // 위쪽 단추 줄의 가방 단추 가운데(획득 아이템이 날아가 들어가는 곳). x < 0 이면 모름
@@ -32,11 +33,6 @@ namespace GameViewer.App.Render
         public bool ChatActive;                 // 채팅 입력 중(입력 칸은 컨트롤이 그린다)
         public string ChatDraft = "";
         public GameViewer.Core.Logic.ViewSettings Settings = new GameViewer.Core.Logic.ViewSettings();
-        public bool SettingsOpen; public int SettingsIndex;
-        public bool KeysOpen;                   // 키 설정 창
-        public int KeysIndex;                   // 키 설정 창에서 가리키는 동작(BindAction 번호)
-        public bool KeysCapture;                // 새 키를 기다리는 중
-        public string KeysMsg = "";             // 키 설정 창 아래 안내(맞바꿈/예약 키 등)
         public string WeatherLabel;             // 지도 밑에 적는 날씨/시간대 문구(없으면 null)
         public string BgmLabel;                 // 지금 흐르는 배경음악 이름(없으면 null)
         public bool IntroBanner = true;         // 존 이름 배너를 보일지(재접속은 검은 화면 페이드만)
@@ -53,6 +49,7 @@ namespace GameViewer.App.Render
         public int HeroSelectIndex;             // 영웅 선택 창에서 가리키는 줄
         public double Fps;
         public readonly long[] PotionDeniedMs = { -100000, -100000 };   // 물약 칸(체력, 마나)을 못 쓰는 상태에서 누른 시각 - 칸이 좌우로 떤다
+        public GameViewer.Core.Logic.NpcGuide NpcGuide;   // 판다를 받으러 가라는 안내(NpcGuideHud 가 그린다)
         public GameViewer.Core.Logic.BossRush Rush;   // 보스 돌진 상태(RushHud 가 표시한다). 세션을 새로 만들 때마다 GameCanvas 가 채운다
 
         // ------------------------------------------------------------------ 좌표 변환

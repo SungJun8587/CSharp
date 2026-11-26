@@ -39,6 +39,7 @@ namespace GameViewer.App.Render
         private readonly HudRenderer _hud;
         private readonly TensionHud _tension;
         private readonly RushHud _rush;
+        private readonly NpcGuideHud _npcGuide;
 
         public SceneRenderer()
         {
@@ -48,6 +49,7 @@ namespace GameViewer.App.Render
             _hud = new HudRenderer(Res);
             _tension = new TensionHud(Res);
             _rush = new RushHud(Res);
+            _npcGuide = new NpcGuideHud(Res);
         }
 
         /// <summary>존 데이터에 맵 파일이 있으면 그 장면을 만들고, 없거나 데이터가 바뀌면 치운다.</summary>
@@ -109,6 +111,7 @@ namespace GameViewer.App.Render
             Lap(5);
             _tension.Draw(g, s, v, now);
             _rush.Draw(g, s, v, now);
+            _npcGuide.Draw(g, s, v, now);
             if (flashA > 0.01f && v.Settings.ShowScreenFx)
                 using (SolidBrush fb = new SolidBrush(Color.FromArgb((int)(120 * flashA), flashR, flashG, flashB))) g.FillRectangle(fb, 0, 0, v.Width, v.Height);
             Lap(6);

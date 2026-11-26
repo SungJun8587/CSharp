@@ -53,12 +53,25 @@ namespace GameViewer.Core.World
         public bool ShopStateKnown;                                         // 상점 상태 통지를 받은 적이 있는가
         public ZcShopBuyRes LastShopBuy; public int ShopBuySeq;             // 마지막 상품 구매 결과
         public ZcPackageRes LastPackageRes; public int PackageSeq;          // 마지막 패키지 결과
+        public uint MyCombatPowerFrom; public int CombatPowerDelta; public long CombatPowerChangedMs, CombatPowerDeltaMs;   // 전투력 변화 연출: 숫자 세어 올리기의 시작 값/시각, 누적 변화량과 마지막 변화 시각
+        public ZcPowerPreviewRes LastPowerPreview; public ZcPowerInfoRes LastPowerInfo; public int PowerPreviewDirty;      // 판다 전투력 미리보기 결과와, 다시 물어야 하는 변화 번호(전투력/판다 현황이 바뀔 때마다 오른다)
+        public ZcCombatSimRes LastCombatSim; public int CombatSimSeq;      // 마지막 전투력 시험 결과와 그 번호(관리 창의 전투력 탭)
         public byte LastAdminOp, LastAdminResult; public long LastAdminValue, LastAdminMs; public int AdminSeq;      // 마지막 관리 명령 결과(관리 창이 보여 준다). AdminSeq 는 결과를 받을 때마다 오른다
         // 우편: 서버가 알려 준 우편함 전체(MailVersion 은 통지를 받을 때마다 오른다)와 마지막 요청/보내기 결과(*Seq 는 결과를 받을 때마다 오른다)
         public readonly List<MailEntry> Mails = new List<MailEntry>();
         public uint MailNow; public int MailVersion; public bool MailKnown;
         public ZcMailRes LastMailRes; public int MailResSeq;
         public byte LastMailSendResult; public uint LastMailSendId; public int MailSendSeq;
+        public readonly System.Collections.Generic.Dictionary<ulong, byte> PlayerRanks = new System.Collections.Generic.Dictionary<ulong, byte>();      // 플레이어 엔티티 ID -> 계급(이름 통지로 안다)
+        public readonly byte[] MyEquip = new byte[ZcEquipNotify.Slots], MyEquipOwned = new byte[ZcEquipNotify.Slots];     // 내 장비 현황(서버가 알려 준 뒤 EquipKnown): 부위별 입은 단계 / 갖고 있는 단계 비트
+        public bool EquipKnown; public int EquipSeq;
+        public byte MyRank; public uint MyMerit; public bool RankKnown;     // 내 계급/공적치(서버가 알려 준 뒤 RankKnown)
+        public ZcRankPromoteRes LastPromote; public int PromoteSeq;         // 마지막 진급 결과와 그 번호
+        /// <summary>닉네임 앞에 그릴 계급 번호. 그리지 않으면 -1: 계급 기능이 꺼져 있으면(뷰어에 계급표가 없고 서버도 내 계급을 알려 주지 않았으면) 그리지 않고, 내 계급은 서버가 알려 준 뒤에만 그린다.
+        /// 서버는 계급 기능이 켜져 있을 때만 내 계급을 알려 주므로, 뷰어의 GameData 에 Rank.json 이 없어도 그 통지가 오면 휘장이 나온다.</summary>
+        public int RankIconOf(Entity e, bool tableLoaded) { return !(tableLoaded || RankKnown) || (e.Id == SelfId && !RankKnown) ? -1 : RankOf(e); }
+        public byte RankOf(Entity e) { byte r; if (e == null || !e.IsPlayer) return 0; if (e.Id == SelfId) return MyRank; return PlayerRanks.TryGetValue(e.Id, out r) ? r : (byte)0; }
+        public ZcNpcGiftRes LastNpcGift; public int NpcGiftSeq;             // 마지막 NPC 선물 결과와 그 번호(받을 때마다 오른다)
         public byte LastPetOp, LastPetResult; public long LastPetOpMs;      // 마지막 판다 구매/장착 결과(창에 사유를 보여 준다)
         /// <summary>서버가 알려 준 내 가방(아이템 ID -> 수량). 입장 때 전체를, 줍거나 쓸 때마다 그 아이템을 갱신한다. ItemsKnown 이 false 면 받은 적이 없다.</summary>
         public readonly Dictionary<uint, uint> Items = new Dictionary<uint, uint>();
@@ -124,10 +137,46 @@ namespace GameViewer.Core.World
             AddLog(now, 0, "입장: 스폰 (" + x.ToString("0.0") + ", " + y.ToString("0.0") + ")");
         }
 
+        public const long CpCountUpMs = 700, CpDeltaShowMs = 2600, CpDeltaChainMs = 2000;
+
+        /// <summary>
+        /// 전투력 통지를 받는다. 처음 받은 값은 연출 없이 그대로 두고, 이후 값이 바뀌면 숫자를 세어 올리고(DisplayedCombatPower) 변화량을 보인다(CombatPowerDelta).
+        /// 변화가 연달아 오면(레벨 업 뒤 판다 보정 등) 한 덩어리로 합친다. 오른 경우만 반짝임(CombatPowerRaisedMs)을 켠다.
+        /// </summary>
+        private void OnCombatPower(uint cp, long now)
+        {
+            if (MyCombatPower != 0 && cp != MyCombatPower)
+            {
+                MyCombatPowerFrom = DisplayedCombatPower(now);
+                long d = (long)cp - MyCombatPower;
+                bool chain = CombatPowerDeltaMs > 0 && now - CombatPowerDeltaMs < CpDeltaChainMs;
+                CombatPowerDelta = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, (chain ? CombatPowerDelta : 0L) + d));
+                CombatPowerDeltaMs = now; CombatPowerChangedMs = now;
+                if (cp > MyCombatPower) CombatPowerRaisedMs = now;
+                ++PowerPreviewDirty;
+            }
+            else { MyCombatPowerFrom = cp; CombatPowerChangedMs = 0; }
+            MyCombatPower = cp;
+        }
+
+        /// <summary>HUD 에 보일 전투력: 값이 바뀐 뒤 CpCountUpMs 동안 이전 값에서 새 값까지 빠르게 시작해 천천히 닿는다.</summary>
+        public uint DisplayedCombatPower(long now)
+        {
+            if (CombatPowerChangedMs <= 0 || MyCombatPower == 0) return MyCombatPower;
+            double t = (now - CombatPowerChangedMs) / (double)CpCountUpMs;
+            if (t >= 1.0) return MyCombatPower;
+            if (t < 0.0) t = 0.0;
+            double e = 1.0 - Math.Pow(1.0 - t, 3.0);
+            return (uint)Math.Round(MyCombatPowerFrom + ((double)MyCombatPower - MyCombatPowerFrom) * e);
+        }
+
+        /// <summary>전투력 변화량 표시가 아직 보여야 하는 동안의 변화량. 끝났거나 0 이면 0.</summary>
+        public int CombatPowerDeltaShown(long now) { return CombatPowerDeltaMs > 0 && now - CombatPowerDeltaMs < CpDeltaShowMs ? CombatPowerDelta : 0; }
+
         public void Clear()
         {
-            Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -294,11 +343,14 @@ namespace GameViewer.Core.World
             ++PacketCount;
             try
             {
-                if (f.Type == ZcPlayerNameNotify.Type) { ZcPlayerNameNotify nn = ZcPlayerNameNotify.Parse(f.Data); PlayerNames[nn.EntityId] = nn.Name; return; }
+                if (f.Type == ZcPlayerNameNotify.Type) { ZcPlayerNameNotify nn = ZcPlayerNameNotify.Parse(f.Data); PlayerNames[nn.EntityId] = nn.Name; PlayerRanks[nn.EntityId] = nn.Rank; return; }
+                if (f.Type == ZcEquipNotify.Type) { ZcEquipNotify en = ZcEquipNotify.Parse(f.Data); Array.Copy(en.Worn, MyEquip, ZcEquipNotify.Slots); Array.Copy(en.Owned, MyEquipOwned, ZcEquipNotify.Slots); EquipKnown = true; ++EquipSeq; return; }
+                if (f.Type == ZcRankNotify.Type) { ZcRankNotify rk = ZcRankNotify.Parse(f.Data); if (rk.Rank != MyRank) ++PowerPreviewDirty; MyRank = rk.Rank; MyMerit = rk.Merit; RankKnown = true; return; }
+                if (f.Type == ZcRankPromoteRes.Type) { LastPromote = ZcRankPromoteRes.Parse(f.Data); ++PromoteSeq; if (LastPromote.Result != 0) AddLog(now, 1, "진급하지 못했습니다: " + ZcRankPromoteRes.Text(LastPromote.Result)); else AddLog(now, 0, "진급했습니다: " + Data.RankName(LastPromote.Rank)); return; }
                 if (f.Type == ZcExpNotify.Type) { OnExp(ZcExpNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcCurrencyNotify.Type) { OnCurrency(ZcCurrencyNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillBookNotify.Type) { OnSkillBook(ZcSkillBookNotify.Parse(f.Data)); return; }
-                if (f.Type == ZcCombatPowerNotify.Type) { uint cp = ZcCombatPowerNotify.Parse(f.Data).CombatPower; if (MyCombatPower != 0 && cp > MyCombatPower) CombatPowerRaisedMs = now; MyCombatPower = cp; return; }
+                if (f.Type == ZcCombatPowerNotify.Type) { OnCombatPower(ZcCombatPowerNotify.Parse(f.Data).CombatPower, now); return; }
                 if (f.Type == ZcHeroStatsNotify.Type) { MyStats = ZcHeroStatsNotify.Parse(f.Data); return; }
                 if (f.Type == ZcPetResNotify.Type) { ZcPetResNotify pr = ZcPetResNotify.Parse(f.Data); LastPetOp = pr.Op; LastPetResult = pr.Result; LastPetOpMs = now; if (pr.Result != 0) AddLog(now, 1, (pr.Op == ZcPetResNotify.OpBuy ? "판다 구매 실패: " : "판다 장착 실패: ") + ZcPetResNotify.Text(pr.Result)); return; }
                 if (f.Type == ZcShopStateNotify.Type) { OnShopState(ZcShopStateNotify.Parse(f.Data)); return; }
@@ -307,8 +359,12 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcMailNotify.Type) { ZcMailNotify mn = ZcMailNotify.Parse(f.Data); Mails.Clear(); Mails.AddRange(mn.Mails); MailNow = mn.Now; MailKnown = true; ++MailVersion; return; }
                 if (f.Type == ZcMailRes.Type) { LastMailRes = ZcMailRes.Parse(f.Data); ++MailResSeq; return; }
                 if (f.Type == ZcMailSendRes.Type) { ZcMailSendRes ms = ZcMailSendRes.Parse(f.Data); LastMailSendResult = ms.Result; LastMailSendId = ms.MailId; ++MailSendSeq; return; }
+                if (f.Type == ZcCombatSimRes.Type) { LastCombatSim = ZcCombatSimRes.Parse(f.Data); ++CombatSimSeq; return; }
                 if (f.Type == ZcAdminRes.Type) { ZcAdminRes ar = ZcAdminRes.Parse(f.Data); LastAdminOp = ar.Op; LastAdminResult = ar.Result; LastAdminValue = ar.Value; LastAdminMs = now; ++AdminSeq; return; }
-                if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); return; }
+                if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); ++PowerPreviewDirty; return; }
+                if (f.Type == ZcPowerPreviewRes.Type) { LastPowerPreview = ZcPowerPreviewRes.Parse(f.Data); return; }
+                if (f.Type == ZcPowerInfoRes.Type) { LastPowerInfo = ZcPowerInfoRes.Parse(f.Data); return; }
+                if (f.Type == ZcNpcGiftRes.Type) { LastNpcGift = ZcNpcGiftRes.Parse(f.Data); ++NpcGiftSeq; if (LastNpcGift.Result != 0) AddLog(now, 1, "선물을 받지 못했습니다: " + ZcNpcGiftRes.Text(LastNpcGift.Result)); else AddLog(now, 0, "판다를 맡았습니다"); return; }
                 if (f.Type == ZcPetAttackNotify.Type) { OnPetAttack(ZcPetAttackNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcPetFeedNotify.Type) { OnPetFeed(ZcPetFeedNotify.Parse(f.Data), now); return; }
                 if (f.Type == ZcSkillOpResNotify.Type) { OnSkillOp(ZcSkillOpResNotify.Parse(f.Data), now); return; }
@@ -678,7 +734,7 @@ namespace GameViewer.Core.World
 
             if (attacker != null && target != null)
             {
-                attacker.Face(tx, ty, now);
+                attacker.FaceAim(tx, ty, now);
                 long lastSkill;
                 bool fromSkill = _lastSkillMs.TryGetValue(p.AttackerId, out lastSkill) && now - lastSkill < 400;
                 // 스킬의 동작은 시전/발사 알림 때 이미 시작했다. 적중 알림(투사체는 한참 뒤)으로 다시 시작하지 않는다.
@@ -778,7 +834,7 @@ namespace GameViewer.Core.World
             EndCast(c);
             c.CastSkillId = p.SkillId; c.CastStartMs = now; c.CastTimeMs = p.CastTimeMs;
             c.CastTargetId = p.TargetId; c.CastX = p.X; c.CastY = p.Y;
-            c.Face(p.X, p.Y, now);
+            c.FaceAim(p.X, p.Y, now);
 
             SkillRow sk = Data.Skill(p.SkillId);
             if (sk != null && sk.IsBurst)
@@ -804,7 +860,7 @@ namespace GameViewer.Core.World
             if (p.SkillId >= BasicAttackSkillIdBase)
             {
                 // 예비 동작이 끝나고 기본 공격이 들어가는 순간. 스킬 연출(베기 궤적 등)은 없고 몬스터의 기본 공격 동작만 시작한다.
-                if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 0; c.Face(p.X, p.Y, now); }
+                if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 0; c.FaceAim(p.X, p.Y, now); }
                 return;
             }
             _lastSkillMs[p.CasterId] = now;
@@ -812,7 +868,7 @@ namespace GameViewer.Core.World
             {
                 EndCast(c);
                 c.AttackAnimMs = now; c.AttackKind = 1;
-                c.Face(p.X, p.Y, now);
+                c.FaceAim(p.X, p.Y, now);
             }
             SkillRow sk = Data.Skill(p.SkillId);
             SkillFxInfo fxi = SkillFxTable.For(Data, p.SkillId);
@@ -866,7 +922,7 @@ namespace GameViewer.Core.World
         {
             Entity c = Find(p.CasterId);
             _lastSkillMs[p.CasterId] = now;
-            if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 2; c.Face(p.X1, p.Y1, now); }
+            if (c != null) { EndCast(c); c.AttackAnimMs = now; c.AttackKind = 2; c.FaceAim(p.X1, p.Y1, now); }
             ViewEffect fx = NewFx(EffectKind.Projectile, now, (int)p.FlightMs + 600, p.X0, p.Y0);
             fx.X2 = p.X1; fx.Y2 = p.Y1; fx.EntityId = p.CasterId; fx.TargetId = p.TargetId;
             fx.SkillId = p.SkillId; fx.ProjectileId = p.ProjectileId; fx.Value = (int)p.FlightMs;

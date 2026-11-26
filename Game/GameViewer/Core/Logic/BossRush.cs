@@ -29,6 +29,7 @@ namespace GameViewer.Core.Logic
         public bool ResumeAuto;                 // 시작할 때 자동 전투가 켜져 있었으면, 끝난 뒤 이어 간다
         public ulong BossId;                    // 시야에 보스가 있으면 그 보스(없으면 0)
         public string BossName = "";
+        public NpcRow Npc;                      // 보스 대신 이 NPC 에게 간다(NPC 안내). 도착 거리는 NpcLogic.TalkRange. 보스 돌진을 시작하면 비워진다
 
         // ---- 화면 표시용(읽기 전용으로 쓴다): 목표 위치, 남은 거리, 처음 거리, 시작 시각, 남은 경유점
         public float TargetX, TargetY;          // 목표(보스 또는 보스 출현 위치)의 월드 좌표
@@ -48,8 +49,15 @@ namespace GameViewer.Core.Logic
             ResumeAuto = Active ? ResumeAuto : resumeAuto;
             Active = true; _startMs = now; _nextThink = 0; _nextSend = 0; _replanAfter = 0;
             _path = null; _pi = 0; _goalX = float.NaN; _goalY = float.NaN; BossId = 0; BossName = "";
-            Distance = 0f; StartDistance = 0f; AtSpawn = false; LastEnd = RushStep.None;
+            Npc = null; Distance = 0f; StartDistance = 0f; AtSpawn = false; LastEnd = RushStep.None;
             _seenCorrect = _s.World.LastCorrectMs;
+        }
+
+        /// <summary>NPC 에게 간다(보스 돌진과 같은 이동/취소/위험 규칙). 길은 RoutePlanner 로 돌아가고 NpcLogic.TalkRange 안에 들면 Arrived.</summary>
+        public void BeginNpc(long now, bool resumeAuto, NpcRow npc)
+        {
+            Begin(now, resumeAuto);
+            Npc = npc; BossName = npc.Name;
         }
 
         public void Cancel() { if (Active) LastEnd = RushStep.Cancelled; Active = false; _path = null; }
@@ -93,8 +101,15 @@ namespace GameViewer.Core.Logic
             WorldModel w = _s.World;
             float sx, sy; w.Self.PosAt(now, out sx, out sy);
             float gx, gy;
-            Entity boss = FindBoss(now, sx, sy);
-            if (boss != null)
+            Entity boss = Npc != null ? null : FindBoss(now, sx, sy);
+            if (Npc != null)
+            {
+                float dist = Dist(sx, sy, Npc.X, Npc.Y);
+                BossId = 0; BossName = Npc.Name; TargetX = Npc.X; TargetY = Npc.Y; AtSpawn = false; Track(dist);
+                if (dist <= NpcLogic.TalkRange - ArriveSlack) { End(RushStep.Arrived); _s.StopMoving(now); return RushStep.Arrived; }
+                NpcLogic.StandPoint(Npc, sx, sy, out gx, out gy);
+            }
+            else if (boss != null)
             {
                 BossId = boss.Id; BossName = boss.Boss != null ? boss.Boss.Name : "";
                 float bx, by; boss.PosAt(now, out bx, out by);
@@ -129,13 +144,16 @@ namespace GameViewer.Core.Logic
             float mx = gx, my = gy;                               // 경로가 없으면(길을 못 찾음) 그냥 곧장
             if (_path != null && _path.Count > 0)
             {
-                while (_pi < _path.Count - 1 && Dist(sx, sy, _path[_pi].X, _path[_pi].Y) < 1.5f) { ++_pi; _nextSend = 0; }
+                while (_pi < _path.Count - 1 && WaypointSkips(sx, sy, _path[_pi].X, _path[_pi].Y)) { ++_pi; _nextSend = 0; }
                 mx = _path[_pi].X; my = _path[_pi].Y;
                 if (_pi == _path.Count - 1) { mx = _path[_pi].X; my = _path[_pi].Y; }
             }
             if (now >= _nextSend && _s.MoveTo(mx, my, now, true)) _nextSend = now + 300;
             return RushStep.Moving;
         }
+
+        /// <summary>이 경유점을 건너뛰는가: 발밑(0.05 이내)에 닿은 경유점만이다. 그보다 먼 경유점을 건너뛰면 다음 경유점으로 가는 직선이 모퉁이의 나무를 가로질러 서버가 줄인다(위치 보정 Blocked). 자동 전투와 같은 규칙.</summary>
+        public static bool WaypointSkips(float sx, float sy, float wx, float wy) { return Dist(sx, sy, wx, wy) < 0.05f; }
 
         /// <summary>체력이 위험한데(DangerPercent 이하) 쓸 체력 물약이 없으면 true. 가방 현황을 아직 모르면 false.</summary>
         public static bool IsDanger(int hpPercent, uint hpPotions, bool itemsKnown) { return itemsKnown && hpPotions == 0 && hpPercent <= DangerPercent; }

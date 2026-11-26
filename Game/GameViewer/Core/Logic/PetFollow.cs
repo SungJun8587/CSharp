@@ -38,7 +38,7 @@ namespace GameViewer.Core.Logic
         /// <summary>단계별 강조색(ARGB). 창의 테두리, 경험치 막대, 빛에 쓴다.</summary>
         public static int AccentOf(int tier)
         {
-            switch (tier) { case 2: return unchecked((int)0xFFC89A6A); case 3: return unchecked((int)0xFF6AA8F0); case 4: return unchecked((int)0xFFF08CB8); case 5: return unchecked((int)0xFFF2C94C); default: return unchecked((int)0xFF7FC8A0); }
+            switch (tier) { case 1: return unchecked((int)0xFFDCE4F2); case 2: return unchecked((int)0xFF7FC8A0); case 3: return unchecked((int)0xFF6AA8F0); case 4: return unchecked((int)0xFFB48CF0); case 5: return unchecked((int)0xFFF2C94C); default: return unchecked((int)0xFFDCE4F2); }
         }
 
         /// <summary>펫을 그리는 존. 모든 존에서 보여 준다(서버도 존과 상관없이 펫 정보를 보낸다).</summary>
@@ -51,9 +51,9 @@ namespace GameViewer.Core.Logic
         {
             switch (tier)
             {
-                case 2: r = 1.00f; g = 0.78f; b = 0.58f; break;      // 갈색
+                case 2: r = 0.78f; g = 1.10f; b = 0.76f; break;      // 초록 빛
                 case 3: r = 0.72f; g = 0.88f; b = 1.18f; break;      // 푸른 빛
-                case 4: r = 1.18f; g = 0.78f; b = 1.02f; break;      // 분홍/보라
+                case 4: r = 1.02f; g = 0.82f; b = 1.22f; break;      // 보라 빛
                 case 5: r = 1.30f; g = 1.06f; b = 0.50f; break;      // 금빛
                 default: r = 1f; g = 1f; b = 1f; break;
             }

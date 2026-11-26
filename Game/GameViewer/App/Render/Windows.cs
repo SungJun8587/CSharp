@@ -63,7 +63,7 @@ namespace GameViewer.App.Render
             _res.OutlinedText(g, "월드맵", _res.Big, Color.FromArgb(255, 238, 190), win.X + 18, win.Y + 10, _left);
             float tw = g.MeasureString("월드맵", _res.Big).Width;
             MapChip(g, "존 " + s.ZoneId + "  " + ZoneTheme.NameOf(s.ZoneId), win.X + 18 + tw + 12f, win.Y + 15f, false, Color.FromArgb(246, 232, 186), pal.Accent);
-            MapChip(g, "휠 확대   드래그 이동   클릭 이동   M / Esc 닫기", win.Right - 16f, win.Y + 15f, true, Color.FromArgb(214, 224, 214), pal.Accent);
+            MapChip(g, "휠 확대   드래그 이동   클릭 이동   NPC 클릭 찾아가기   M / Esc 닫기", win.Right - 16f, win.Y + 15f, true, Color.FromArgb(214, 224, 214), pal.Accent);
 
             MapProjection m = MapProj(d, v);
             RectangleF area = MapArea(v);
@@ -183,6 +183,22 @@ namespace GameViewer.App.Render
                 g.FillEllipse(_res.Brush(70, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
                 MapMarks.Star(g, _res, sx, sy, 9f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
                 _res.OutlinedText(g, s.World.NameOf(e), _res.Small, Color.FromArgb(255, 226, 140), sx, sy + 11, _center);
+            }
+            // NPC: 종류 색 점 + 이름. 마우스를 올리면 고리가 켜진다(누르면 그 NPC 에게 찾아간다)
+            NpcRow hoverNpc = v.HasMouse ? NpcLogic.AtMapPoint(d.Npcs, m, v.MouseX, v.MouseY) : null;
+            for (int i = 0; i < d.Npcs.Count; ++i)
+            {
+                NpcRow n = d.Npcs[i];
+                float nx = m.ToScreenX(n.X), ny = m.ToScreenY(n.Y);
+                if (nx < area.X - 6 || nx > area.Right + 6 || ny < area.Y - 6 || ny > area.Bottom + 6) continue;
+                Color ac = Color.FromArgb(unchecked((int)n.AccentArgb));
+                bool hot = ReferenceEquals(n, hoverNpc);
+                float pr = hot ? 9f : 7f;
+                g.FillEllipse(_res.Brush(70, ac.R, ac.G, ac.B), nx - pr - 4f, ny - pr - 4f, (pr + 4f) * 2, (pr + 4f) * 2);
+                MapMarks.Dot(g, _res, nx, ny, pr - 2f, Color.FromArgb(255, ac), Color.FromArgb(235, 28, 20, 8));
+                _res.OutlinedText(g, "!", _res.Small, Color.FromArgb(255, 40, 28, 8), nx, ny - 7f, _center);
+                if (hot) g.DrawEllipse(_res.Pen(230, 255, 255, 255, 1.6f), nx - pr - 3f, ny - pr - 3f, (pr + 3f) * 2, (pr + 3f) * 2);
+                _res.OutlinedText(g, n.Name + (hot ? "  - 클릭: 찾아가기" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, ac), nx, ny + pr + 2f, _center);
             }
             // 이동 목적지
             Entity meE = s.World.Self;
@@ -480,93 +496,6 @@ namespace GameViewer.App.Render
             }
         }
 
-        // ================================================================== 설정
-
-        public static readonly string[] SettingNames = { "그래픽 품질", "효과음", "효과음 크기", "배경음악", "배경음악 크기", "FPS / 네트워크 정보", "피해 숫자", "화면 효과 (저체력/피격)", "화면 흔들림 줄이기", "타격감 세기", "날씨 / 낮밤", "키 설정" };
-        public const int RowQuality = 0, RowSfx = 1, RowSfxVol = 2, RowBgm = 3, RowBgmVol = 4, RowFps = 5, RowDmg = 6, RowFx = 7, RowShake = 8, RowFeedback = 9, RowWeather = 10, RowKeys = 11;
-
-        /// <summary>슬라이더 줄인가, 그렇다면 최댓값과 한 칸 크기.</summary>
-        public static bool IsSlider(int row, out int max, out int step)
-        {
-            max = row == RowFeedback ? 150 : 100; step = row == RowFeedback ? 25 : 10;
-            return row == RowSfxVol || row == RowBgmVol || row == RowFeedback;
-        }
-
-        public static RectangleF SettingsWindow(ViewState v)
-        {
-            float w = 500f, h = 62f + SettingNames.Length * 34f + 54f;
-            return new RectangleF((v.Width - w) / 2f, Math.Max(10f, (v.Height - h) / 2f), w, h);
-        }
-
-        public static RectangleF SettingsRow(ViewState v, int i)
-        {
-            RectangleF win = SettingsWindow(v);
-            return new RectangleF(win.X + 16, win.Y + 52 + i * 34f, win.Width - 32, 30f);
-        }
-
-        /// <summary>슬라이더 줄의 막대 영역(행 오른쪽 부분).</summary>
-        public static RectangleF SliderTrack(ViewState v, int i)
-        {
-            RectangleF r = SettingsRow(v, i);
-            return new RectangleF(r.Right - 218, r.Y + 11, 150, 8);
-        }
-
-        public void DrawSettings(IGfx g, ViewState v, long now)
-        {
-            ViewSettings st = v.Settings;
-            g.FillRectangle(_res.Brush(150, 0, 0, 0), 0, 0, v.Width, v.Height);
-            RectangleF win = SettingsWindow(v);
-            Ui.Frame(g, _res, win.X, win.Y, win.Width, win.Height, 12, Color.FromArgb(222, 188, 112));
-            _res.OutlinedText(g, "설정", _res.Big, Color.FromArgb(255, 238, 190), win.X + 18, win.Y + 14, _left);
-            for (int i = 0; i < SettingNames.Length; ++i)
-            {
-                RectangleF r = SettingsRow(v, i);
-                bool sel = i == v.SettingsIndex;
-                if (sel) { g.FillRectangle(_res.Brush(70, 120, 180, 130), r); }
-                g.DrawRectangle(_res.Pen(sel ? 200 : 70, 200, 220, 190, 1f), r.X, r.Y, r.Width, r.Height);
-                g.DrawString(SettingNames[i], _res.Normal, _res.Brush(Color.FromArgb(245, 245, 235)), r.X + 12, r.Y + 6);
-                if (i == RowBgm && st.BgmGain > 0f && v.BgmLabel != null) g.DrawString("♪ " + v.BgmLabel, _res.Small, _res.Brush(Color.FromArgb(150, 190, 220)), r.X + 96, r.Y + 8);
-                string val;
-                switch (i)
-                {
-                    case RowQuality: val = ViewSettings.QualityName(st.Quality); break;
-                    case RowSfx: val = st.SfxOn ? "켜짐" : "꺼짐"; break;
-                    case RowSfxVol: val = st.VolumePercent + "%"; break;
-                    case RowBgm: val = st.BgmOn ? "켜짐" : "꺼짐"; break;
-                    case RowBgmVol: val = st.BgmVolumePercent + "%"; break;
-                    case RowFps: val = st.ShowFps ? "표시" : "숨김"; break;
-                    case RowDmg: val = st.ShowDamageNumbers ? "표시" : "숨김"; break;
-                    case RowFx: val = st.ShowScreenFx ? "켜짐" : "꺼짐"; break;
-                    case RowShake: val = st.ReduceShake ? "켜짐" : "꺼짐"; break;
-                    case RowWeather: val = st.WeatherOn ? "켜짐" : "꺼짐"; break;
-                    case RowFeedback: val = st.FeedbackPercent + "%"; break;
-                    default: val = "변경..."; break;
-                }
-                int smax, sstep;
-                if (IsSlider(i, out smax, out sstep))
-                {
-                    RectangleF t = SliderTrack(v, i);
-                    int cur = i == RowSfxVol ? st.VolumePercent : (i == RowBgmVol ? st.BgmVolumePercent : st.FeedbackPercent);
-                    bool on = i == RowSfxVol ? st.SfxOn : (i == RowBgmVol ? st.BgmOn : true);
-                    g.FillRectangle(_res.Brush(150, 10, 12, 14), t);
-                    float fr = cur / (float)smax;
-                    g.FillRectangle(_res.Brush(on ? Color.FromArgb(235, 222, 188, 112) : Color.FromArgb(140, 120, 120, 120)), t.X, t.Y, t.Width * fr, t.Height);
-                    if (i == RowFeedback) g.DrawLine(_res.Pen(160, 255, 255, 255, 1f), t.X + t.Width * (100f / smax), t.Y - 3, t.X + t.Width * (100f / smax), t.Y + t.Height + 3);       // 기본(100%) 눈금
-                    g.FillEllipse(_res.Brush(Color.White), t.X + t.Width * fr - 6, t.Y + t.Height / 2 - 6, 12, 12);
-                    g.DrawString(val, _res.Bold, _res.Brush(Color.FromArgb(255, 232, 150)), new RectangleF(r.Right - 44, r.Y + 5, 42, 20), _right);
-                }
-                else
-                {
-                    bool good = i == RowQuality || i == RowKeys || val == "켜짐" || val == "표시";
-                    Color vc = good ? Color.FromArgb(255, 232, 150) : Color.FromArgb(170, 176, 184);
-                    g.DrawString(i == RowKeys ? val + "  >" : "<  " + val + "  >", _res.Bold, _res.Brush(vc), new RectangleF(r.X, r.Y + 5, r.Width - 12, 20), _right);
-                }
-            }
-            string q = st.Quality == GfxQuality.Low ? "낮음: 대기 연출과 화면 가장자리 어둡게 하기를 끕니다" : (st.Quality == GfxQuality.Medium ? "중간: 대기 연출(안개/먼지/눈보라 등)을 끕니다" : "높음: 모든 연출을 그립니다");
-            g.DrawString(q, _res.Small, _res.Brush(Color.FromArgb(190, 205, 190)), new RectangleF(win.X + 18, win.Bottom - 46, win.Width - 36, 16), _left);
-            g.DrawString("↑↓ 선택    ←→ / 클릭 변경    Enter: 키 설정 열기    F2 / Esc 닫기    (바꾼 값은 바로 저장됩니다)", _res.Small, _res.Brush(Color.FromArgb(200, 210, 200)), new RectangleF(win.X + 18, win.Bottom - 26, win.Width - 36, 16), _left);
-        }
-
         // ================================================================== 탭 로그 창
 
         public static RectangleF LogPanel(ViewState v, int skillCount)
@@ -625,67 +554,6 @@ namespace GameViewer.App.Render
             RectangleF ci = ChatInputRect(v, skills);
             if (v.ChatActive) { /* 입력 칸은 컨트롤이 위에 그린다 */ }
             else g.DrawString("Enter: 채팅 입력 (서버로 보내지 않고 이 창에만 표시)", _res.Small, _res.Brush(Color.FromArgb(150, 165, 152)), ci.X + 2, ci.Y + 4);
-        }
-
-        // ================================================================== 키 설정
-
-        public const int KeyRowsLeft = 16;       // 키 설정 창 왼쪽 열의 줄 수(나머지는 오른쪽 열). 동작이 늘면 두 열이 같은 높이가 되게 맞춘다
-
-        public static RectangleF KeysWindow(ViewState v)
-        {
-            float w = 660f, h = Math.Min(v.Height - 20f, 70f + KeyRowsLeft * 30f + 70f);
-            return new RectangleF((v.Width - w) / 2f, Math.Max(10f, (v.Height - h) / 2f), w, h);
-        }
-
-        private static float KeyPitch(ViewState v) { return Math.Max(20f, Math.Min(30f, (KeysWindow(v).Height - 130f) / KeyRowsLeft)); }
-
-        /// <summary>동작(BindAction 번호) i 의 줄. 왼쪽 열 KeyRowsLeft 개는 일반 동작, 오른쪽 열은 나머지(스킬 1~9 등).</summary>
-        public static RectangleF KeyRow(ViewState v, int i)
-        {
-            RectangleF win = KeysWindow(v);
-            float pitch = KeyPitch(v), colW = win.Width / 2f - 24f;
-            bool left = i < KeyRowsLeft;
-            int r = left ? i : i - KeyRowsLeft;
-            return new RectangleF(left ? win.X + 16f : win.X + win.Width / 2f + 8f, win.Y + 52f + r * pitch, colW, pitch - 3f);
-        }
-
-        /// <summary>"전부 기본값" 단추(오른쪽 열 아래).</summary>
-        public static RectangleF KeysResetButton(ViewState v)
-        {
-            RectangleF last = KeyRow(v, KeyBindings.ActionCount - 1);
-            return new RectangleF(last.X, last.Bottom + 12f, last.Width, 28f);
-        }
-
-        public void DrawKeys(IGfx g, ViewState v, long now)
-        {
-            ViewSettings st = v.Settings;
-            g.FillRectangle(_res.Brush(170, 0, 0, 0), 0, 0, v.Width, v.Height);
-            RectangleF win = KeysWindow(v);
-            Ui.Frame(g, _res, win.X, win.Y, win.Width, win.Height, 12, Color.FromArgb(222, 188, 112));
-            _res.OutlinedText(g, "키 설정", _res.Big, Color.FromArgb(255, 238, 190), win.X + 18, win.Y + 14, _left);
-            g.DrawString("스킬 1~9 는 숫자패드 1~9 로도 쓸 수 있습니다", _res.Small, _res.Brush(Color.FromArgb(160, 175, 165)), new RectangleF(win.Right - 330, win.Y + 20, 312, 16), _right);
-            for (int i = 0; i < KeyBindings.ActionCount; ++i)
-            {
-                BindAction a = (BindAction)i;
-                RectangleF r = KeyRow(v, i);
-                bool sel = i == v.KeysIndex, cap = sel && v.KeysCapture;
-                if (sel) g.FillRectangle(_res.Brush(cap ? Color.FromArgb(110, 214, 170, 70) : Color.FromArgb(70, 120, 180, 130)), r);
-                g.DrawRectangle(_res.Pen(sel ? 210 : 60, 200, 220, 190, 1f), r.X, r.Y, r.Width, r.Height);
-                g.DrawString(KeyBindings.ActionName(a), _res.Normal, _res.Brush(Color.FromArgb(240, 242, 232)), r.X + 10, r.Y + (r.Height - 17f) / 2f);
-                float kw = 104f;
-                RectangleF kb = new RectangleF(r.Right - kw - 6f, r.Y + 2f, kw, r.Height - 4f);
-                bool blink = ((now / 350) & 1) == 0;
-                g.FillRectangle(_res.Brush(cap ? Color.FromArgb(blink ? 230 : 150, 40, 30, 10) : Color.FromArgb(200, 20, 24, 30)), kb);
-                g.DrawRectangle(_res.Pen(cap ? Color.FromArgb(255, 255, 210, 110) : (st.Keys.IsDefault(a) ? Color.FromArgb(120, 200, 210, 200) : Color.FromArgb(230, 120, 220, 255)), cap ? 1.8f : 1f), kb.X, kb.Y, kb.Width, kb.Height);
-                g.DrawString(cap ? "키를 누르세요" : KeyBindings.KeyName(st.Keys.Get(a)), cap ? _res.Small : _res.Bold, _res.Brush(cap ? Color.FromArgb(255, 226, 150) : (st.Keys.IsDefault(a) ? Color.FromArgb(235, 240, 235) : Color.FromArgb(150, 230, 255))), kb, _center);
-            }
-            RectangleF rb = KeysResetButton(v);
-            g.FillRectangle(_res.Brush(160, 70, 40, 36), rb);
-            g.DrawRectangle(_res.Pen(180, 230, 170, 150, 1f), rb.X, rb.Y, rb.Width, rb.Height);
-            g.DrawString("전부 기본값으로 (R)", _res.Normal, _res.Brush(Color.FromArgb(255, 226, 214)), rb, _center);
-            if (!string.IsNullOrEmpty(v.KeysMsg)) g.DrawString(v.KeysMsg, _res.Small, _res.Brush(Color.FromArgb(255, 226, 150)), new RectangleF(win.X + 18, win.Bottom - 50, win.Width - 36, 16), _left);
-            g.DrawString("쓸 수 없는 키: Esc, 방향키, Shift/Ctrl/Alt, 숫자패드 1~9.  이미 쓰는 키를 고르면 두 동작이 키를 맞바꿉니다.  Ctrl+M(효과음 끄기)은 바꿀 수 없습니다.", _res.Small, _res.Brush(Color.FromArgb(165, 180, 170)), new RectangleF(rb.X, rb.Bottom + 10f, rb.Width, 64f), _left);
-            g.DrawString("↑↓←→ 선택     Enter / 클릭: 새 키 지정     Delete: 이 항목 기본값     Esc: 뒤로", _res.Small, _res.Brush(Color.FromArgb(200, 210, 200)), new RectangleF(win.X + 18, win.Bottom - 28, win.Width - 36, 18), _left);
         }
     }
 }

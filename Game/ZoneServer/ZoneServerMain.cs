@@ -129,6 +129,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         CombatPowerData? combatPowerData = null;
         PetData? petData = null;
         ShopData? shopData = null;
+        NpcData? npcData = null;
+        RankData? rankData = null;
+        EquipData? equipData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -150,11 +153,18 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 petData = GameDataLoader.LoadPets(options.GameDataDir, currencyData);
             if (currencyData != null && consumableData != null)
                 shopData = GameDataLoader.LoadShop(options.GameDataDir, currencyData, consumableData, levelData);
-            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null)
+            if (petData != null)
+                npcData = GameDataLoader.LoadNpcs(options.GameDataDir, petData);
+            rankData = GameDataLoader.LoadRanks(options.GameDataDir, levelData);
+            equipData = GameDataLoader.LoadEquips(options.GameDataDir);
+            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null || npcData == null || rankData == null || equipData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
                 return false;
             }
+
+            if (!rankData!.Enabled && npcData!.HasKind(NpcKind.Promote))
+                LogManager.Warning("[ZoneServerMain] Npc.json has a Promote npc but Rank.json is missing or empty: promotions are refused.");
 
             // 장애물(Block.json). 파일이 없으면 장애물 없이 구동하고, 있는데 형식이 틀리면 구동하지 않는다.
             if (!GameDataLoader.LoadBlockMap(options.GameDataDir, blockZone, zoneConfig.MinX, zoneConfig.MinY, zoneConfig.MaxX, zoneConfig.MaxY, out BlockMap? blockMap))
@@ -170,8 +180,10 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         BattleZone zone;
         try
         {
-            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData, shopData);
+            zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData, shopData, npcData);
             zone.Capacity = options.Capacity;
+            zone.Ranks = rankData!;
+            zone.Equips = equipData!;
             zone.EntryMinLevel = zoneRule != null ? zoneRule.MinLevel : 0;
             zone.GuardEnabled = options.RequestGuardEnabled;
             zone.AdminEnabled = options.AdminCommands;
@@ -450,6 +462,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             _reconnectBackoff.Reset();
         Volatile.Write(ref _registered, 1);
         LogManager.Info("[ZoneServerMain] zone registered. zoneId={0}, heartbeatIntervalMs={1}", _options.ZoneId, intervalMs);
+        _zone?.Post(z => ((BattleZone)z).FlushOrphanStates());       // 끊긴 동안 보류한 저장을 보낸다
         return true;
     }
 

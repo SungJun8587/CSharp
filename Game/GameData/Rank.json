@@ -1,0 +1,184 @@
+{
+  "Rank": [
+    {
+      "Rank": 0,
+      "Name": "훈련병",
+      "MinLevel": 1,
+      "Merit": 0,
+      "AttackPermille": 0,
+      "DefensePermille": 0,
+      "HpPermille": 0
+    },
+    {
+      "Rank": 1,
+      "Name": "이병",
+      "MinLevel": 1,
+      "Merit": 0,
+      "AttackPermille": 8,
+      "DefensePermille": 8,
+      "HpPermille": 10
+    },
+    {
+      "Rank": 2,
+      "Name": "일병",
+      "MinLevel": 3,
+      "Merit": 30,
+      "AttackPermille": 16,
+      "DefensePermille": 16,
+      "HpPermille": 20
+    },
+    {
+      "Rank": 3,
+      "Name": "상병",
+      "MinLevel": 5,
+      "Merit": 80,
+      "AttackPermille": 24,
+      "DefensePermille": 24,
+      "HpPermille": 30
+    },
+    {
+      "Rank": 4,
+      "Name": "병장",
+      "MinLevel": 8,
+      "Merit": 160,
+      "AttackPermille": 32,
+      "DefensePermille": 32,
+      "HpPermille": 40
+    },
+    {
+      "Rank": 5,
+      "Name": "하사",
+      "MinLevel": 11,
+      "Merit": 300,
+      "AttackPermille": 40,
+      "DefensePermille": 40,
+      "HpPermille": 50
+    },
+    {
+      "Rank": 6,
+      "Name": "중사",
+      "MinLevel": 14,
+      "Merit": 500,
+      "AttackPermille": 48,
+      "DefensePermille": 48,
+      "HpPermille": 60
+    },
+    {
+      "Rank": 7,
+      "Name": "상사",
+      "MinLevel": 17,
+      "Merit": 800,
+      "AttackPermille": 56,
+      "DefensePermille": 56,
+      "HpPermille": 70
+    },
+    {
+      "Rank": 8,
+      "Name": "원사",
+      "MinLevel": 20,
+      "Merit": 1200,
+      "AttackPermille": 64,
+      "DefensePermille": 64,
+      "HpPermille": 80
+    },
+    {
+      "Rank": 9,
+      "Name": "준위",
+      "MinLevel": 22,
+      "Merit": 1500,
+      "AttackPermille": 72,
+      "DefensePermille": 72,
+      "HpPermille": 90
+    },
+    {
+      "Rank": 10,
+      "Name": "소위",
+      "MinLevel": 23,
+      "Merit": 1800,
+      "AttackPermille": 80,
+      "DefensePermille": 80,
+      "HpPermille": 100
+    },
+    {
+      "Rank": 11,
+      "Name": "중위",
+      "MinLevel": 26,
+      "Merit": 2600,
+      "AttackPermille": 88,
+      "DefensePermille": 88,
+      "HpPermille": 110
+    },
+    {
+      "Rank": 12,
+      "Name": "대위",
+      "MinLevel": 29,
+      "Merit": 3600,
+      "AttackPermille": 96,
+      "DefensePermille": 96,
+      "HpPermille": 120
+    },
+    {
+      "Rank": 13,
+      "Name": "소령",
+      "MinLevel": 32,
+      "Merit": 5000,
+      "AttackPermille": 104,
+      "DefensePermille": 104,
+      "HpPermille": 130
+    },
+    {
+      "Rank": 14,
+      "Name": "중령",
+      "MinLevel": 36,
+      "Merit": 7000,
+      "AttackPermille": 112,
+      "DefensePermille": 112,
+      "HpPermille": 140
+    },
+    {
+      "Rank": 15,
+      "Name": "대령",
+      "MinLevel": 40,
+      "Merit": 9500,
+      "AttackPermille": 120,
+      "DefensePermille": 120,
+      "HpPermille": 150
+    },
+    {
+      "Rank": 16,
+      "Name": "준장",
+      "MinLevel": 43,
+      "Merit": 13000,
+      "AttackPermille": 128,
+      "DefensePermille": 128,
+      "HpPermille": 160
+    },
+    {
+      "Rank": 17,
+      "Name": "소장",
+      "MinLevel": 46,
+      "Merit": 18000,
+      "AttackPermille": 136,
+      "DefensePermille": 136,
+      "HpPermille": 170
+    },
+    {
+      "Rank": 18,
+      "Name": "중장",
+      "MinLevel": 48,
+      "Merit": 25000,
+      "AttackPermille": 144,
+      "DefensePermille": 144,
+      "HpPermille": 180
+    },
+    {
+      "Rank": 19,
+      "Name": "대장",
+      "MinLevel": 50,
+      "Merit": 35000,
+      "AttackPermille": 152,
+      "DefensePermille": 152,
+      "HpPermille": 190
+    }
+  ]
+}

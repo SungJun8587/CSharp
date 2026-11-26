@@ -720,6 +720,10 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         ZoneNode? node = session.Node;
         if (node != null)
             ZoneRouter.ReleaseSlot(node);
+        // 추방은 존이 상태(ZoneStateSave)를 바로 이어서 보낸다. 그 상태가 오기 전에 같은 캐릭터가 다시 들어오면 오래된 상태로 복원되므로 입장을 보류한다.
+        if (client.IsLoggedIn)
+            lock (_travelLock)
+                _savePending[client.CharId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
         SendZoneLost(client, zoneId);
         return true;
     }

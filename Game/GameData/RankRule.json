@@ -1,0 +1,8 @@
+{
+  "RankRule": [
+    {
+      "MeritExpDivisor": 10,
+      "BossMeritMultiplier": 3
+    }
+  ]
+}

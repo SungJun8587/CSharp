@@ -52,6 +52,10 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public float ArrivalY { get; set; }
         public uint Level { get; set; }
         public uint Exp { get; set; }
+        public byte Rank { get; set; }
+        public uint Merit { get; set; }
+        public byte[]? EquipWorn { get; set; }          // 부위별 입은 단계(5바이트)
+        public byte[]? EquipOwned { get; set; }         // 부위별 갖고 있는 단계 비트(5바이트)
     }
 
     private sealed class CurrencyRow
@@ -112,7 +116,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     // 여덟 표를 문장 여덟 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
     private const string LoadSql =
         "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
-        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp FROM players WHERE char_id = @CharId;" +
+        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, equip_worn AS EquipWorn, equip_owned AS EquipOwned FROM players WHERE char_id = @CharId;" +
         "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot;" +
         "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id;" +
         "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id;" +
@@ -139,8 +143,10 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         PlayerState s = new PlayerState
         {
             CharId = row.CharId, HeroId = row.HeroId, HasVitals = row.HasVitals, Hp = row.Hp, Mp = row.Mp,
-            ArrivalZone = row.ArrivalZone, ArrivalX = row.ArrivalX, ArrivalY = row.ArrivalY, Level = row.Level, Exp = row.Exp,
+            ArrivalZone = row.ArrivalZone, ArrivalX = row.ArrivalX, ArrivalY = row.ArrivalY, Level = row.Level, Exp = row.Exp, Rank = row.Rank, Merit = row.Merit,
         };
+        CopyEquip(row.EquipWorn, s.Equip);
+        CopyEquip(row.EquipOwned, s.EquipOwned);
         foreach (CurrencyRow c in wallet)
             if (s.Wallet.Count < PlayerState.MaxCurrencies)
                 s.Wallet.Add(new KeyValuePair<uint, uint>(c.CurrencyId, c.Amount));
@@ -174,10 +180,17 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         return s;
     }
 
+    /// <summary>DB 의 장비 열(없거나 짧으면 비어 있는 것으로 본다)을 상태의 배열로 옮긴다.</summary>
+    private static void CopyEquip(byte[]? src, byte[] dst)
+    {
+        if (src != null)
+            Array.Copy(src, dst, Math.Min(src.Length, dst.Length));
+    }
+
     public Task SaveAsync(PlayerState state, CancellationToken ct)
         => SaveBatchAsync(new[] { state }, ct);
 
-    private static readonly string[] PlayerCols = { "char_id", "hero_id", "has_vitals", "hp", "mp", "arrival_zone", "arrival_x", "arrival_y", "level", "exp" };
+    private static readonly string[] PlayerCols = { "char_id", "hero_id", "has_vitals", "hp", "mp", "arrival_zone", "arrival_x", "arrival_y", "level", "exp", "char_rank", "merit", "equip_worn", "equip_owned" };
     private static readonly string[] PlayerKey = { "char_id" };
     private static readonly string[] WalletCols = { "char_id", "currency_id", "amount" };
     private static readonly string[] SkillCols = { "char_id", "skill_id", "slot" };
@@ -233,7 +246,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             }
             toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
             if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
-                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp });
+                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, (byte[])s.Equip.Clone(), (byte[])s.EquipOwned.Clone() });
             if ((changed & PlayerStateFingerprint.WalletBit) != 0)
             {
                 walletKeys.Add(s.CharId);

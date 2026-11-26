@@ -30,6 +30,8 @@ namespace GameViewer.App
         private ViewerSession _session;
         private AutoPilot _pilot;
         private BossRush _rush;
+        private NpcGuide _npcGuide;
+        private bool _npcResumeAuto;            // NPC 안내로 오기 전에 자동 전투 중이었으면, 대화창을 닫을 때 다시 켠다
         private AutoPotion _autoPotion;
         private ItemPicker _picker;
         private DemoDirector _demo;
@@ -129,6 +131,7 @@ namespace GameViewer.App
             if (_logoutRequested) _session.SuppressAutoLogin();
             _pilot = new AutoPilot(_session);
             _rush = new BossRush(_session); _view.Rush = _rush;
+            _npcGuide = new NpcGuide(); _view.NpcGuide = _npcGuide; _npcResumeAuto = false;
             _autoPotion = new AutoPotion(_session);
             _picker = new ItemPicker(_session);
             _demo = null;
@@ -445,8 +448,10 @@ namespace GameViewer.App
             _pilot.Update(now);
             _autoPotion.Update(_view.Settings, now);
             _picker.Update(_view.Settings, now);
+            UpdateNpcWalk(now);
             SyncBag(now);
             UpdateBossRush(now);
+            UpdateNpcGuide(now);
             PlayEffectSounds(now);
             PlayPickupSound();
             PlayCoinSound();
@@ -631,11 +636,10 @@ namespace GameViewer.App
             if (_session.AccountUi && !_demoMode) { AccountMouseDown(e); return; }
             UpdateMouse(e.X, e.Y);
             long now = Now;
+            if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
             UiNumberField.BlurAll();                                                    // UI 가 받지 않은 클릭(게임 화면): 숫자 칸 입력을 끝낸다
-            if (_view.KeysOpen) { if (e.Button == MouseButtons.Left) ClickKeys(e.X, e.Y); return; }
-            if (_view.SettingsOpen) { if (e.Button == MouseButtons.Left && !ClickSettings(e.X, e.Y)) { } return; }
             if (_view.MapOpen)
             {
                 if (e.Button == MouseButtons.Left) { _mapDrag = true; _mapMoved = false; _mapDownX = e.X; _mapDownY = e.Y; }
@@ -654,8 +658,14 @@ namespace GameViewer.App
             }
             if (e.Button == MouseButtons.Left && _view.HelpChip.Contains(e.X, e.Y)) { _view.ShowHelp = !_view.ShowHelp; return; }      // 오른쪽 위 F1 칩 = 도움말 토글
             if (e.Button == MouseButtons.Left && ClickMiniMap(e.X, e.Y, now)) return;
-            if (e.Button == MouseButtons.Left && _session.State == SessionState.InZone && HudRenderer.CombatPowerRect().Contains(e.X, e.Y)) { _ui.Toggle(HeroWindow.WindowId); return; }      // 전투력 알약 = 영웅 정보 창
+            if (e.Button == MouseButtons.Left && _session.State == SessionState.InZone && HudRenderer.CombatPowerRect().Contains(e.X, e.Y)) { ToggleHeroTab(HeroWindow.TabPower); return; }      // 전투력 알약 = 전투력 창(출처별/항목별/강해지는 길)
             if (e.Button == MouseButtons.Left) { int ss = SkillSlotAt(e.X, e.Y); if (ss > 0) { if (CanDragSlot(ss)) _view.DragSlot = ss; else if (_session.World.SkillBookKnown && _session.MySkills[ss - 1] == 0 && ss > ViewerSession.FixedSlots && _session.SlotLockLevel(ss) == 0) _ui.Open(SkillBookWindow.WindowId); return; } }
+            _npcWalkId = 0;                                                              // 다른 곳을 누르면 NPC 에게 가던 걸음을 접는다
+            if (e.Button == MouseButtons.Left && PickEntity(e.X, e.Y, now) == null)
+            {
+                NpcRow np = PickNpc(e.X, e.Y);
+                if (np != null) { TalkToNpc(np, now); return; }
+            }
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
             {
                 Entity hit = PickEntity(e.X, e.Y, now);
@@ -694,10 +704,12 @@ namespace GameViewer.App
             if (_phase != Phase.Playing) { StartMouseMove(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseMove(e); return; }
             UpdateMouse(e.X, e.Y);
-            if (_ui.PointerMove(e.X, e.Y)) { _view.HoverId = 0; return; }
+            if (_ui.PointerMove(e.X, e.Y)) { _view.HoverId = 0; _view.HoverNpcId = 0; return; }
             if (_view.MapOpen) { DragMap(e.X, e.Y); return; }
             Entity hover = PickEntity(e.X, e.Y, Now);
             _view.HoverId = hover != null ? hover.Id : 0;
+            NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
+            _view.HoverNpcId = hn != null ? hn.Id : 0;
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -752,7 +764,6 @@ namespace GameViewer.App
             if (_phase == Phase.Select) { if (StartScreen.HeroViewHit(_view.Width, _view.Height, e.X, e.Y)) _start.RotateHero(e.Delta); return; }
             if (_phase != Phase.Playing) return;
             if (_ui.Wheel(e.X, e.Y, e.Delta)) return;
-            if (_view.SettingsOpen || _view.KeysOpen) return;
             if (_view.MapOpen)
             {
                 MapProjection m = WindowsHud.MapProj(_data, _view);
@@ -780,6 +791,85 @@ namespace GameViewer.App
             _view.MouseX = x; _view.MouseY = y;
             float mwx, mwy; _view.ToWorld(x, y, out mwx, out mwy);       // 3D 에서는 시선을 지면과 교차시켜 구한다
             _view.MouseWorldX = mwx; _view.MouseWorldY = mwy;
+        }
+
+        // ------------------------------------------------------------------ NPC
+
+        private uint _npcWalkId;            // 말을 걸러 걸어가는 NPC(없으면 0)
+        private long _npcWalkSinceMs;
+
+        /// <summary>마우스 밑의 NPC(몸통 높이 근처). 없으면 null.</summary>
+        private NpcRow PickNpc(int sx, int sy)
+        {
+            if (_data.Npcs.Count == 0) return null;
+            float wx, wy; _view.ToWorld(sx, sy, out wx, out wy);
+            bool d3 = _view.Cam3D != null;
+            NpcRow best = null; float bd = 1.7f;
+            for (int i = 0; i < _data.Npcs.Count; ++i)
+            {
+                NpcRow n = _data.Npcs[i];
+                float hx = wx, hy = wy, cy = n.Y;
+                if (d3) _view.Cam3D.UnprojectAt(sx, sy, 1.3f, out hx, out hy); else cy = n.Y - 1.1f;     // 몸통 가운데(발 위)
+                float dx = n.X - hx, dy = cy - hy, d = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (d < bd) { bd = d; best = n; }
+            }
+            return best;
+        }
+
+        /// <summary>NPC 를 눌렀다: 가까우면 바로 대화창을 열고, 멀면 NPC 앞까지 걸어간 뒤 연다.</summary>
+        private void TalkToNpc(NpcRow np, long now)
+        {
+            _picker.Cancel(); _pilot.SetAuto(false); _rush.Cancel(); _view.SelectedId = 0;
+            Entity self = _session.World.Self;
+            float sx = 0, sy = 0; if (self != null) self.PosAt(now, out sx, out sy);
+            float d = (float)Math.Sqrt((sx - np.X) * (sx - np.X) + (sy - np.Y) * (sy - np.Y));
+            if (self == null || d <= NpcLogic.TalkRange) { if (self != null && self.Moving) _session.StopMoving(now); OpenNpc(np); return; }
+            float gx, gy; NpcLogic.StandPoint(np, sx, sy, out gx, out gy);
+            _npcWalkId = np.Id; _npcWalkSinceMs = now;
+            _session.MoveTo(gx, gy, now, true);
+        }
+
+        /// <summary>NPC 에게 걸어가는 중이면 가까워졌을 때 멈추고 대화창을 연다. 길이 막혀 8초 안에 못 가면 포기한다.</summary>
+        private void UpdateNpcWalk(long now)
+        {
+            if (_npcWalkId == 0) return;
+            NpcRow np = null;
+            for (int i = 0; i < _data.Npcs.Count; ++i) if (_data.Npcs[i].Id == _npcWalkId) np = _data.Npcs[i];
+            Entity self = _session.World.Self;
+            if (np == null || self == null || self.Dead || now - _npcWalkSinceMs > 8000) { _npcWalkId = 0; return; }
+            float sx, sy; self.PosAt(now, out sx, out sy);
+            float d = (float)Math.Sqrt((sx - np.X) * (sx - np.X) + (sy - np.Y) * (sy - np.Y));
+            if (d > NpcLogic.TalkRange) return;
+            _npcWalkId = 0;
+            if (self.Moving) _session.StopMoving(now);
+            OpenNpc(np);
+        }
+
+        /// <summary>대화창을 연다. 이미 열려 있으면 처음부터 다시 연다.</summary>
+        private void OpenNpc(NpcRow np)
+        {
+            UiNpcTalk t = _uiData.NpcTalk;
+            ViewerSession s = _session;
+            t.Npc = np;
+            t.State = delegate { return NpcLogic.State(np, _data, s.World); };
+            t.Fill = delegate (string text) { return NpcLogic.Fill(text, np, _data, s.World); };
+            if (np.IsPromote)
+            {
+                t.Gift = delegate { return s.PromoteAtNpc(np.Id); };
+                t.GiftSeq = delegate { return s.World.PromoteSeq; };
+                t.GiftResult = delegate { return s.World.LastPromote != null ? s.World.LastPromote.Result : (byte)0; };
+                t.ResultText = GameViewer.Core.Protocol.ZcRankPromoteRes.Text;
+            }
+            else
+            {
+                t.Gift = delegate { return s.GiftFromNpc(np.Id); };
+                t.GiftSeq = delegate { return s.World.NpcGiftSeq; };
+                t.GiftResult = delegate { return s.World.LastNpcGift != null ? s.World.LastNpcGift.Result : (byte)0; };
+                t.ResultText = GameViewer.Core.Protocol.ZcNpcGiftRes.Text;
+            }
+            t.OpenShop = delegate { _ui.Open(ShopWindow.WindowId); };
+            _ui.Close(NpcDialogWindow.WindowId);
+            _ui.Open(NpcDialogWindow.WindowId);
         }
 
         private Entity PickEntity(int sx, int sy, long now)
@@ -824,8 +914,6 @@ namespace GameViewer.App
             if (_rush.Active && !IsRushKey(k, e, kb)) CancelBossRush(now);              // 돌진 중 다른 키는 돌진을 멈춘다
             if (_ui.KeyDown((int)k)) { e.Handled = true; return; }
             if (k == Keys.F10) { _ui.Toggle(SettingsWindow.WindowId); e.Handled = true; return; }
-            if (_view.KeysOpen) { KeysKey(k); e.Handled = true; return; }
-            if (_view.SettingsOpen) { SettingsKey(k); e.Handled = true; return; }
             if (_view.MapOpen) { MapKey(k); e.Handled = true; return; }
             if (_view.HeroSelectOpen) { HeroSelectKey(k); e.Handled = true; return; }
             if (_view.ZoneSelectOpen) { ZoneSelectKey(k); e.Handled = true; return; }
@@ -925,7 +1013,6 @@ namespace GameViewer.App
                 case BindAction.ToggleHelp: _view.ShowHelp = !_view.ShowHelp; break;
                 case BindAction.ToggleLog: _view.LogMode = (_view.LogMode + 1) % 3; _view.LogScroll = 0; break;
                 case BindAction.Chat: OpenChat(); break;
-                case BindAction.Settings: OpenSettings(); break;
                 case BindAction.WorldMap: _view.MapOpen = true; _mapDrag = false; break;
                 case BindAction.HeroSelect: OpenHeroSelect(); break;
                 case BindAction.ZoneSelect: OpenZoneSelect(); break;
@@ -964,109 +1051,6 @@ namespace GameViewer.App
             _view.BgmLabel = _bgm.Now;
         }
 
-        private void OpenSettings() { _view.SettingsOpen = true; _view.SettingsIndex = 0; }
-
-        private void SettingsKey(Keys k)
-        {
-            int n = WindowsHud.SettingNames.Length;
-            if (k == Keys.Escape || (int)k == _view.Settings.Keys.Get(BindAction.Settings)) { _view.SettingsOpen = false; return; }
-            if (k == Keys.Up) _view.SettingsIndex = (_view.SettingsIndex + n - 1) % n;
-            else if (k == Keys.Down) _view.SettingsIndex = (_view.SettingsIndex + 1) % n;
-            else if (k == Keys.Left) ChangeSetting(_view.SettingsIndex, -1);
-            else if (k == Keys.Right || k == Keys.Enter || k == Keys.Space) ChangeSetting(_view.SettingsIndex, 1);
-        }
-
-        private void ChangeSetting(int i, int dir)
-        {
-            ViewSettings st = _view.Settings;
-            switch (i)
-            {
-                case WindowsHud.RowQuality: if (dir > 0) st.CycleQuality(); else { st.CycleQuality(); st.CycleQuality(); } break;
-                case WindowsHud.RowSfx: st.SfxOn = !st.SfxOn; break;
-                case WindowsHud.RowSfxVol: st.StepVolume(dir * 10); break;
-                case WindowsHud.RowBgm: st.BgmOn = !st.BgmOn; break;
-                case WindowsHud.RowBgmVol: st.StepBgm(dir * 10); break;
-                case WindowsHud.RowFps: st.ShowFps = !st.ShowFps; break;
-                case WindowsHud.RowDmg: st.ShowDamageNumbers = !st.ShowDamageNumbers; break;
-                case WindowsHud.RowFx: st.ShowScreenFx = !st.ShowScreenFx; break;
-                case WindowsHud.RowShake: st.ReduceShake = !st.ReduceShake; break;
-                case WindowsHud.RowWeather: st.WeatherOn = !st.WeatherOn; break;
-                case WindowsHud.RowFeedback: st.StepFeedback(dir * 25); break;
-                case WindowsHud.RowKeys: _view.KeysOpen = true; _view.KeysIndex = 0; _view.KeysCapture = false; _view.KeysMsg = ""; return;
-            }
-            ApplySettings(true);
-            if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 1f);
-        }
-
-        private bool ClickSettings(int sx, int sy)
-        {
-            for (int i = 0; i < WindowsHud.SettingNames.Length; ++i)
-            {
-                RectangleF r = WindowsHud.SettingsRow(_view, i);
-                if (!r.Contains(sx, sy)) continue;
-                _view.SettingsIndex = i;
-                int smax, sstep;
-                if (WindowsHud.IsSlider(i, out smax, out sstep))
-                {
-                    RectangleF t = WindowsHud.SliderTrack(_view, i);
-                    if (sx >= t.X - 6 && sx <= t.Right + 6)
-                    {
-                        int val = (int)Math.Round(Math.Max(0f, Math.Min(1f, (sx - t.X) / t.Width)) * smax / sstep) * sstep;
-                        ViewSettings st = _view.Settings;
-                        if (i == WindowsHud.RowSfxVol) { st.VolumePercent = val; st.SfxOn = val > 0; }
-                        else if (i == WindowsHud.RowBgmVol) { st.BgmVolumePercent = val; st.BgmOn = val > 0; }
-                        else st.FeedbackPercent = val;
-                        st.Normalize(); ApplySettings(true);
-                        if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 1f);
-                        return true;
-                    }
-                }
-                ChangeSetting(i, 1);
-                return true;
-            }
-            if (!WindowsHud.SettingsWindow(_view).Contains(sx, sy)) _view.SettingsOpen = false;
-            return true;
-        }
-
-        // ------------------------------------------------------------------ 키 설정 창
-
-        private void KeysKey(Keys k)
-        {
-            KeyBindings kb = _view.Settings.Keys;
-            BindAction a = (BindAction)_view.KeysIndex;
-            if (_view.KeysCapture)
-            {
-                if (k == Keys.Escape) { _view.KeysCapture = false; _view.KeysMsg = ""; return; }
-                if (k == Keys.Back || k == Keys.Delete) { kb.Reset(a); _view.KeysCapture = false; _view.KeysMsg = KeyBindings.ActionName(a) + ": 기본 키(" + KeyBindings.KeyName(kb.Get(a)) + ")로 되돌렸습니다"; ApplySettings(true); return; }
-                BindAction other;
-                BindResult r = kb.Set(a, (int)k, out other);
-                if (r == BindResult.Reserved) { _view.KeysMsg = "이 키는 쓸 수 없습니다 (Esc / 방향키 / Shift·Ctrl·Alt / 숫자패드 1~9 는 예약)"; return; }
-                _view.KeysCapture = false;
-                _view.KeysMsg = r == BindResult.Swapped
-                    ? KeyBindings.KeyName((int)k) + " 키는 '" + KeyBindings.ActionName(other) + "' 가 쓰고 있어 서로 맞바꿨습니다 (" + KeyBindings.ActionName(other) + " = " + KeyBindings.KeyName(kb.Get(other)) + ")"
-                    : KeyBindings.ActionName(a) + " = " + KeyBindings.KeyName((int)k);
-                ApplySettings(true);
-                if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 1f);
-                return;
-            }
-            int n = KeyBindings.ActionCount, left = WindowsHud.KeyRowsLeft;
-            if (k == Keys.Escape || k == Keys.F2) { _view.KeysOpen = false; _view.KeysMsg = ""; return; }
-            if (k == Keys.Up) _view.KeysIndex = (_view.KeysIndex + n - 1) % n;
-            else if (k == Keys.Down) _view.KeysIndex = (_view.KeysIndex + 1) % n;
-            else if (k == Keys.Left || k == Keys.Right) _view.KeysIndex = _view.KeysIndex < left ? Math.Min(n - 1, _view.KeysIndex + left) : _view.KeysIndex - left;
-            else if (k == Keys.Enter || k == Keys.Space) { _view.KeysCapture = true; _view.KeysMsg = ""; }
-            else if (k == Keys.Delete || k == Keys.Back) { kb.Reset(a); _view.KeysMsg = KeyBindings.ActionName(a) + ": 기본 키(" + KeyBindings.KeyName(kb.Get(a)) + ")로 되돌렸습니다"; ApplySettings(true); }
-            else if (k == Keys.R) { kb.ResetAll(); _view.KeysMsg = "모든 키를 기본값으로 되돌렸습니다"; ApplySettings(true); }
-        }
-
-        private void ClickKeys(int sx, int sy)
-        {
-            if (_view.KeysCapture) { _view.KeysCapture = false; return; }
-            for (int i = 0; i < KeyBindings.ActionCount; ++i)
-                if (WindowsHud.KeyRow(_view, i).Contains(sx, sy)) { _view.KeysIndex = i; _view.KeysCapture = true; _view.KeysMsg = ""; return; }
-            if (WindowsHud.KeysResetButton(_view).Contains(sx, sy)) { _view.Settings.Keys.ResetAll(); _view.KeysMsg = "모든 키를 기본값으로 되돌렸습니다"; ApplySettings(true); return; }
-            if (!WindowsHud.KeysWindow(_view).Contains(sx, sy)) { _view.KeysOpen = false; _view.KeysMsg = ""; }
-        }
 
         private void MapKey(Keys k)
         {
@@ -1103,6 +1087,8 @@ namespace GameViewer.App
         {
             MapProjection m = WindowsHud.MapProj(_data, _view);
             if (!m.Contains(sx, sy)) return;
+            NpcRow np = NpcLogic.AtMapPoint(_data.Npcs, m, sx, sy);        // NPC 표시를 누르면 그 NPC 에게 찾아간다
+            if (np != null) { _view.MapOpen = false; StartNpcRush(np, Now); return; }
             float wx = m.ToWorldX(sx), wy = m.ToWorldY(sy);
             if (wx < _data.WorldMinX || wx > _data.WorldMaxX || wy < _data.WorldMinY || wy > _data.WorldMaxY) return;
             _pilot.SetAuto(false); _rush.Cancel();
@@ -1377,21 +1363,26 @@ namespace GameViewer.App
             if (_rush.BossId != 0 && _rush.Active) _view.SelectedId = _rush.BossId;
             switch (st)
             {
+                case RushStep.Arrived when _rush.Npc != null:
+                    _session.World.AddLog(now, 0, _rush.Npc.Name + "에게 도착했습니다");
+                    _npcResumeAuto = _rush.ResumeAuto;
+                    OpenNpc(_rush.Npc);
+                    break;
                 case RushStep.Arrived:
                     _view.SelectedId = _rush.BossId;
                     _session.World.AddLog(now, 0, "보스 도착: " + _rush.BossName);
                     if (_rush.ResumeAuto) _pilot.ChaseTarget(_rush.BossId);          // 자동 전투 중이었으면 그대로 보스와 싸운다
                     break;
-                case RushStep.NoBoss:
+                case RushStep.NoBoss when _rush.Npc == null:
                     _session.World.AddLog(now, 1, "보스를 찾지 못했습니다 (이 존에 보스가 없거나 아직 재출현 대기 중)");
                     if (_rush.ResumeAuto) _pilot.SetAuto(true);
                     break;
                 case RushStep.Danger:
-                    _session.World.AddLog(now, 1, "체력이 위험한데 체력 물약이 없어 돌진을 멈춥니다");
+                    _session.World.AddLog(now, 1, _rush.Npc != null ? "체력이 위험한데 체력 물약이 없어 이동을 멈춥니다" : "체력이 위험한데 체력 물약이 없어 돌진을 멈춥니다");
                     if (_rush.ResumeAuto) _pilot.SetAuto(true);
                     break;
                 case RushStep.TimedOut:
-                    _session.World.AddLog(now, 1, "보스에게 닿지 못해 돌진을 멈춥니다");
+                    _session.World.AddLog(now, 1, _rush.Npc != null ? "NPC 에게 닿지 못해 이동을 멈춥니다" : "보스에게 닿지 못해 돌진을 멈춥니다");
                     break;
             }
         }
@@ -1411,7 +1402,48 @@ namespace GameViewer.App
             if (!_rush.Active) return;
             _rush.Cancel();
             _session.StopMoving(now);
-            _session.World.AddLog(now, 0, "보스 돌진을 멈췄습니다");
+            _session.World.AddLog(now, 0, _rush.Npc != null ? "NPC 에게 가던 걸음을 멈췄습니다" : "보스 돌진을 멈췄습니다");
+        }
+
+        /// <summary>판다를 받을 수 있게 되면 안내를 띄운다. 안내 때문에 자동 전투로 돌아가는 일은 대화창이 닫힐 때 처리한다.</summary>
+        private void UpdateNpcGuide(long now)
+        {
+            _npcGuide.Update(now, _data, _session.World, _session.State == SessionState.InZone && _session.CanAct && !_demoMode);
+            if (_npcResumeAuto && !_ui.IsOpen(NpcDialogWindow.WindowId)) { _npcResumeAuto = false; _pilot.SetAuto(true); }
+        }
+
+        /// <summary>영웅 창의 그 탭이 지금 열려 있는가(독 단추의 눌림 표시).</summary>
+        private bool HeroTabOpen(int tab)
+        {
+            HeroWindow w = _ui.Find(HeroWindow.WindowId) as HeroWindow;
+            return w != null && w.Tab == tab;
+        }
+
+        /// <summary>영웅 창의 탭을 연다: 그 탭이 이미 열려 있으면 창을 닫고, 아니면 창을 열어(이미 열려 있으면 그대로) 그 탭으로 바꾼다.</summary>
+        private void ToggleHeroTab(int tab)
+        {
+            if (HeroTabOpen(tab)) { _ui.Close(HeroWindow.WindowId); return; }
+            HeroWindow w = (_ui.Find(HeroWindow.WindowId) ?? _ui.Open(HeroWindow.WindowId)) as HeroWindow;
+            if (w != null) w.ShowTab(tab);
+        }
+
+        /// <summary>안내 배너를 눌렀다: 가까우면 바로 대화창을, 멀면 보스 돌진처럼 장애물을 돌아 NPC 앞까지 자동으로 간다.</summary>
+        private void GoToGuideNpc(long now)
+        {
+            NpcRow np = _npcGuide.Npc;
+            _npcGuide.Dismiss();
+            StartNpcRush(np, now);
+        }
+
+        /// <summary>NPC 앞까지 자동으로 간다(안내 배너와 월드맵의 NPC 표시가 같이 쓴다). 도착하면 대화창이 열린다.</summary>
+        private void StartNpcRush(NpcRow np, long now)
+        {
+            if (np == null || !_session.CanAct) return;
+            _npcWalkId = 0; _picker.Cancel();
+            bool resume = _pilot.Mode == PilotMode.Auto;
+            _rush.BeginNpc(now, resume, np);
+            _pilot.SetAuto(false);
+            _session.World.AddLog(now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다");
         }
 
         /// <summary>현재 화면을 PNG 로 저장한다 (실행 폴더의 screenshots).</summary>

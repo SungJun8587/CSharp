@@ -11,6 +11,11 @@ namespace GameViewer.Core.Ui
     {
         public const float TallW = 360, TallH = 490;
         public const float WideW = 640, WideH = 460;
+        /// <summary>창 안 탭 줄 높이(탭 줄 + 간격). 탭이 있는 창은 내용이 TabH 만큼 아래에서 시작하므로 그만큼 키운다.</summary>
+        public const float TabH = 34;
+        /// <summary>영웅 창(일반/장비/전투력 탭): Tall 보다 탭 줄만큼 높다.</summary>
+        public const float HeroExtra = 66;         // 영웅 창 일반 탭의 계급 칸 높이(+ 간격)
+        public const float HeroH = TallH + TabH + HeroExtra;
         public const float DialogW = 440, DialogH = 430;
 
         /// <summary>창 좌우/아래 안쪽 여백.</summary>

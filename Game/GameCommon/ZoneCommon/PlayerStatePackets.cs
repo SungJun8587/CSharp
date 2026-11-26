@@ -27,6 +27,8 @@ public sealed class PlayerState
     public const int MaxShopLimits = 8; // 일일 구매 제한을 추적하는 상품 수(오늘 산 기록만 남는다)
     public const int MaxPets = 5;       // 판다 펫 단계 수(PetRules.MaxTier 와 같아야 한다). 캐릭터는 단계마다 한 마리까지 가진다
     public const int MaxMails = 10;     // 우편함에 둘 수 있는 우편 수(가득 차면 새 우편을 못 받는다). 한 통의 크기는 MailRecord.WireSize
+    public const int EquipSlots = 5;     // 장비 부위 수(ZcEquipNotify.Slots 와 같다)
+    public const int RankBlockSize = 8 + 12;  // 상태 패킷 맨 끝의 계급·장비 블록: [rank u8][pad 3][merit u32][입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
     public const int MailBlockSize = 4 + MaxMails * MailRecord.WireSize;     // 상태 패킷 끝의 우편 블록 크기
     public const int MaxPackages = 8;   // 캐릭터가 구매 기록을 남기는 패키지 수(상점의 패키지 수는 이 값 이하여야 한다)
 
@@ -48,6 +50,10 @@ public sealed class PlayerState
     public readonly List<ShopBuyRecord> ShopBuys = new List<ShopBuyRecord>();   // 일일 구매 한도가 있는 상품의 오늘 구매 수. 날짜가 지난 기록은 쓰지 않는다
     public readonly List<PackageRecord> Packages = new List<PackageRecord>();   // 구매한 패키지와 받은 보상. 기록이 있으면 산 것이다(캐릭터마다 한 번)
     public readonly List<MailRecord> Mails = new List<MailRecord>();            // 우편함(받은 순). 보상을 받은 우편도 지울 때까지 남는다
+    public byte Rank;                   // 계급(0 = 훈련병). GameData 의 Rank 표 번호이며 서버가 정한다
+    public uint Merit;                  // 쌓은 공적치(진급해도 줄지 않고, 다음 계급의 요구량과 견준다)
+    public readonly byte[] Equip = new byte[EquipSlots];        // 부위별로 입은 단계(0 = 비어 있음). 부위 순서는 무기/갑옷/투구/신발/장갑
+    public readonly byte[] EquipOwned = new byte[EquipSlots];   // 부위별로 갖고 있는 단계(비트 1 << 단계, 1~6)
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
 }
 
@@ -131,7 +137,7 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize;      // 3900 (= 616 + 우편 블록 3284) / 616 (= 548 + 패키지 블록 68) / 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize;      // 3908 (= 3900 + 계급 블록 8) / 3900 (= 616 + 우편 블록 3284) / 616 (= 548 + 패키지 블록 68) / 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
@@ -140,6 +146,9 @@ internal static class PlayerStateWire
     private const int ShopOffset = PetOffset + 4 + PlayerState.MaxPets * 8;             // 구매 기록 블록: [count u8][pad 3][(productId u32, day u32, count u32) x MaxShopLimits]
     private const int PackageOffset = ShopOffset + 4 + PlayerState.MaxShopLimits * 12;  // 패키지 블록: [count u8][pad 3][(packageId u32, claimedMask u32) x MaxPackages]
     private const int MailOffset = PackageOffset + 4 + PlayerState.MaxPackages * 8;     // 우편 블록: [count u8][pad 3][MailRecord x MaxMails]
+
+    private const int RankOffset = MailOffset + PlayerState.MailBlockSize;                // 계급 블록: [rank u8][pad 3][merit u32]
+    private const int EquipOffset = RankOffset + 8;                                       // 장비 블록: [입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -225,6 +234,13 @@ internal static class PlayerStateWire
             ++mn;
         }
         p[MailOffset] = (byte)mn;
+        p[RankOffset] = s.Rank;
+        BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(RankOffset + 4), s.Merit);
+        for (int i = 0; i < PlayerState.EquipSlots; ++i)
+        {
+            p[EquipOffset + i] = s.Equip[i];
+            p[EquipOffset + PlayerState.EquipSlots + i] = s.EquipOwned[i];
+        }
         p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
         p[PetOffset + 1] = (byte)pn;
         return Size;
@@ -245,6 +261,9 @@ internal static class PlayerStateWire
             if (tier == 0 || tier > PlayerState.MaxPets || level == 0)
                 return false;
         }
+        for (int i = 0; i < PlayerState.EquipSlots; ++i)
+            if (p[EquipOffset + i] > 6 || (p[EquipOffset + PlayerState.EquipSlots + i] & 0x81) != 0)       // 단계는 0~6, 갖고 있는 단계 비트는 1~6 만 쓴다
+                return false;
         float ax = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(32)), ay = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(36));
         if (!float.IsFinite(ax) || !float.IsFinite(ay))
             return false;
@@ -262,7 +281,14 @@ internal static class PlayerStateWire
             ArrivalY = ay,
             Level = BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(26)),
             Exp = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(40 + PlayerState.MaxItems * 8)),
+            Rank = p[RankOffset],
+            Merit = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(RankOffset + 4)),
         };
+        for (int i = 0; i < PlayerState.EquipSlots; ++i)
+        {
+            v.Equip[i] = p[EquipOffset + i];
+            v.EquipOwned[i] = p[EquipOffset + PlayerState.EquipSlots + i];
+        }
         for (int i = 0; i < n; ++i)
             v.Items.Add(new KeyValuePair<uint, uint>(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(40 + i * 8)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(44 + i * 8))));
         for (int i = 0; i < p[WalletOffset]; ++i)

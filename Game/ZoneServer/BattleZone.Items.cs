@@ -107,7 +107,7 @@ public sealed partial class BattleZone
             SendPetBook(player);
             if (petLevelUp)
             {
-                ApplyPetStats(player);              // 판다 레벨이 영웅 능력치 보정에 들어간다
+                ApplyHeroStats(player);              // 판다 레벨이 영웅 능력치 보정에 들어간다
                 SaveNow(player);
             }
         }

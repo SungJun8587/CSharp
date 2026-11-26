@@ -1,10 +1,11 @@
-XlsxConverter stamp v4 exe=639311935046924119/639311935046924119
+XlsxConverter stamp v4 exe=639312829910207446/639312829910207446
 xlsx=K:\GitHub\CSharp\Game\GameData
 out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Definitions.xlsx=639310985989741468/10184;Hero.xlsx=639310970742731213/20294;Monster.xlsx=639310985989585269/22317;Packet.xlsx=639310985989822749/22483;Pet.xlsx=639310970742824335/8000;World.xlsx=639311890210633479/358388;
+src=Definitions.xlsx=639312682447288549/10184;Equip.xlsx=639312796565627686/6126;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639312682445928694/22317;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;World.xlsx=639312777529558613/369643;
+K:\GitHub\CSharp\Game\GameData\Equip.json
 K:\GitHub\CSharp\Game\GameData\Hero.json
 K:\GitHub\CSharp\Game\GameData\Skill.json
 K:\GitHub\CSharp\Game\GameData\Status.json
@@ -13,6 +14,8 @@ K:\GitHub\CSharp\Game\GameData\Level.json
 K:\GitHub\CSharp\Game\GameData\Currency.json
 K:\GitHub\CSharp\Game\GameData\Consumable.json
 K:\GitHub\CSharp\Game\GameData\Shop.json
+K:\GitHub\CSharp\Game\GameData\Rank.json
+K:\GitHub\CSharp\Game\GameData\RankRule.json
 K:\GitHub\CSharp\Game\GameData\Monster.json
 K:\GitHub\CSharp\Game\GameData\Boss.json
 K:\GitHub\CSharp\Game\GameData\BossPhase.json
@@ -20,14 +23,18 @@ K:\GitHub\CSharp\Game\GameData\BossAction.json
 K:\GitHub\CSharp\Game\GameData\Drop.json
 K:\GitHub\CSharp\Game\GameData\MonsterExp.json
 K:\GitHub\CSharp\Game\GameData\MonsterCurrency.json
+K:\GitHub\CSharp\Game\GameData\Package.json
+K:\GitHub\CSharp\Game\GameData\PackageReward.json
 K:\GitHub\CSharp\Game\GameData\PetTier.json
 K:\GitHub\CSharp\Game\GameData\PetLevel.json
 K:\GitHub\CSharp\Game\GameData\PetFood.json
 K:\GitHub\CSharp\Game\GameData\Spawn.json
 K:\GitHub\CSharp\Game\GameData\ZoneRule.json
 K:\GitHub\CSharp\Game\GameData\Block.json
+K:\GitHub\CSharp\Game\GameData\Npc.json
 K:\GitHub\CSharp\Game\GameCommon\Generated\Enums.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Consts.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Equip.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Hero.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Skill.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Status.gen.cs
@@ -36,6 +43,8 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\Level.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Currency.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Consumable.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Shop.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Rank.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\RankRule.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Monster.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Boss.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\BossPhase.gen.cs
@@ -43,11 +52,14 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\BossAction.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Drop.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\MonsterExp.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\MonsterCurrency.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Package.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\PackageReward.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetTier.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetLevel.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetFood.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Spawn.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\ZoneRule.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Block.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Npc.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\ProtocolTypes.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Packets.gen.cs

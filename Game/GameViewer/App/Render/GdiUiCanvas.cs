@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using GameViewer.Core.Ui;
 using Core.Ui;
@@ -216,7 +217,7 @@ namespace GameViewer.App.Render
         {
             if (r.W < 2 || r.H < 2) return;
             RectangleF rf = R(r);
-            if (DockIcons.Handles(kind, id)) { new DockIcons(_g).Draw(kind, rf); return; }       // 독 단추 아이콘(영웅/가방/스킬/판다/우편/상점/설정/관리)
+            if (DockIcons.Handles(kind, id)) { new DockIcons(_g).Draw(kind, rf, grade, id); return; }       // 독 단추 아이콘(영웅/가방/스킬/판다/우편/상점/설정/관리)
             switch (kind)
             {
                 case UiIconKind.Item: DrawItem(rf, id); break;
@@ -232,7 +233,27 @@ namespace GameViewer.App.Render
                 case UiIconKind.Book: DrawBook(rf); break;
                 case UiIconKind.Hero: DrawHero(rf, id); break;
                 case UiIconKind.Pet: DrawPet(rf, id, grade); break;
+                case UiIconKind.Rank: DrawRank(rf, (int)id); break;
             }
+        }
+
+        /// <summary>계급 휘장(id = 계급 번호): Assets/rankicons 의 64px 그림을 쓰고, 그림 파일이 없으면 번호가 적힌 둥근 판으로 대신한다.</summary>
+        private void DrawRank(RectangleF r, int rank)
+        {
+            RectangleF s = Sq(r);
+            int kind, n; GameViewer.Core.Logic.RankShape.Of(rank, out kind, out n);
+            Bitmap art = RankIcons.Get(kind, n, false);
+            if (art != null)
+            {
+                System.Drawing.Drawing2D.InterpolationMode old = _g.InterpolationMode;
+                _g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                _g.DrawImage(art, s);
+                _g.InterpolationMode = old;
+                return;
+            }
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(230, 20, 22, 28))) _g.FillEllipse(b, s.X + s.Width * 0.06f, s.Y + s.Height * 0.06f, s.Width * 0.88f, s.Height * 0.88f);
+            using (Pen pn = new Pen(Color.FromArgb(255, 226, 232, 240), Math.Max(1.2f, s.Width * 0.05f))) _g.DrawEllipse(pn, s.X + s.Width * 0.06f, s.Y + s.Height * 0.06f, s.Width * 0.88f, s.Height * 0.88f);
+            Text(rank.ToString(System.Globalization.CultureInfo.InvariantCulture), new UiRect(s.X, s.Y, s.Width, s.Height), new UiTextStyle(Math.Max(9f, s.Height * 0.42f), unchecked((int)0xFFFFE08A), UiAlign.Center, true));
         }
 
         /// <summary>
@@ -242,6 +263,8 @@ namespace GameViewer.App.Render
         private void DrawPet(RectangleF r, uint tier, int grade)
         {
             if (tier < 1 || tier > 5) tier = 1;
+            Bitmap art = PetIcons.Get(tier);                    // Assets/petticons 의 단계 카드 그림이 있으면 그것을, 없으면 아래의 생성 그림
+            if (art != null) { DrawPetArt(r, art, grade); return; }
             Color[] fur = { Color.FromArgb(252, 252, 248), Color.FromArgb(242, 224, 192), Color.FromArgb(208, 228, 255), Color.FromArgb(255, 220, 234), Color.FromArgb(255, 238, 168) };
             Color[] patch = { Color.FromArgb(30, 30, 36), Color.FromArgb(104, 66, 38), Color.FromArgb(36, 58, 112), Color.FromArgb(120, 48, 82), Color.FromArgb(112, 80, 22) };
             Color[] glowC = { Color.FromArgb(127, 200, 160), Color.FromArgb(200, 154, 106), Color.FromArgb(106, 168, 240), Color.FromArgb(240, 140, 184), Color.FromArgb(242, 201, 76) };
@@ -327,6 +350,40 @@ namespace GameViewer.App.Render
                 using (SolidBrush lb = new SolidBrush(Color.FromArgb(240, 214, 190, 90))) _g.FillRectangle(lb, lx, ly, lw, lh);
                 using (SolidBrush kb = new SolidBrush(Color.FromArgb(220, 60, 46, 14))) _g.FillEllipse(kb, lx + lw * 0.42f, ly + lh * 0.25f, lw * 0.16f, lh * 0.3f);
             }
+        }
+
+        private static ImageAttributes _lockedPet;
+
+        /// <summary>미보유(잠김) 판다 카드: 색을 빼고 어둡게 한 그림 위에 자물쇠.</summary>
+        private void DrawPetArt(RectangleF r, Bitmap art, int grade)
+        {
+            float s = Math.Min(r.Width, r.Height);
+            RectangleF a = new RectangleF(r.X + (r.Width - s) / 2f, r.Y + (r.Height - s) / 2f, s, s);
+            InterpolationMode old = _g.InterpolationMode;
+            _g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            if (grade == 1)
+            {
+                if (_lockedPet == null)
+                {
+                    const float dark = 0.5f, gray = 0.75f;                       // 밝기 50%, 채도 25%
+                    float[] w = { 0.30f, 0.59f, 0.11f };
+                    ColorMatrix m = new ColorMatrix();
+                    for (int i = 0; i < 3; ++i)
+                        for (int j = 0; j < 3; ++j) m[i, j] = dark * ((i == j ? 1f - gray : 0f) + gray * w[i]);
+                    m[3, 3] = 1f; m[4, 4] = 1f;
+                    ImageAttributes ia = new ImageAttributes();
+                    GfxAttr.SetColorMatrix(ia, m);
+                    _lockedPet = ia;
+                }
+                _g.DrawImage(art, a, new RectangleF(0, 0, art.Width, art.Height), GraphicsUnit.Pixel, _lockedPet);
+                float lw = s * 0.28f, lh = s * 0.22f, lx = a.X + (s - lw) / 2f, ly = a.Y + s * 0.46f;
+                using (SolidBrush sh = new SolidBrush(Color.FromArgb(120, 6, 8, 14))) _g.FillEllipse(sh, a.X + s * 0.28f, a.Y + s * 0.24f, s * 0.44f, s * 0.44f);
+                using (Pen sp = new Pen(Color.FromArgb(240, 214, 214, 222), Math.Max(1.5f, s * 0.045f))) _g.DrawArc(sp, lx + lw * 0.2f, ly - lh * 0.8f, lw * 0.6f, lh * 1.2f, 180f, 180f);
+                using (SolidBrush lb = new SolidBrush(Color.FromArgb(245, 222, 190, 90))) _g.FillRectangle(lb, lx, ly, lw, lh);
+                using (SolidBrush kb = new SolidBrush(Color.FromArgb(225, 60, 46, 14))) _g.FillEllipse(kb, lx + lw * 0.42f, ly + lh * 0.25f, lw * 0.16f, lh * 0.3f);
+            }
+            else _g.DrawImage(art, a);
+            _g.InterpolationMode = old;
         }
 
         private static PointF P(RectangleF r, float fx, float fy) { return new PointF(r.X + r.Width * fx, r.Y + r.Height * fy); }

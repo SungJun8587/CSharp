@@ -111,8 +111,6 @@ namespace GameViewer.App.Render
             if (v.ZoneSelectOpen) DrawZoneSelect(g, s, v);
             if (v.MapOpen && s.State == SessionState.InZone) _win.DrawWorldMap(g, s, v, now);
             if (s.State == SessionState.InZone && s.World.Self != null) DrawSkillTip(g, s, v, now);
-            if (v.SettingsOpen && !v.KeysOpen) _win.DrawSettings(g, v, now);
-            if (v.KeysOpen) _win.DrawKeys(g, v, now);
             _live.DrawConnection(g, s, v, now);
             _live.DrawIntro(g, s, v, now);
         }
@@ -459,7 +457,20 @@ namespace GameViewer.App.Render
                 g.FillPolygon(_res.Brush(flash ? 255 : 210, 255, 214, 110), new PointF[] { new PointF(r.X + 11f, r.Y + r.Height / 2f - 5f), new PointF(r.X + 16f, r.Y + r.Height / 2f), new PointF(r.X + 11f, r.Y + r.Height / 2f + 5f), new PointF(r.X + 6f, r.Y + r.Height / 2f) });
             }
             g.DrawString("전투력", _res.Small, _res.Brush(Color.FromArgb(190, 200, 205)), new RectangleF(r.X + 22f, r.Y, 46f, r.Height), _leftMid);
-            g.DrawString(cp > 0 ? cp.ToString("N0") : "-", _res.Bold, _res.Brush(flash ? Color.FromArgb(255, 240, 170) : Color.FromArgb(255, 218, 120)), new RectangleF(r.X + 64f, r.Y, r.Width - 74f, r.Height), _rightMid);
+            uint shown = s.World.DisplayedCombatPower(now);
+            g.DrawString(cp > 0 ? shown.ToString("N0") : "-", _res.Bold, _res.Brush(flash ? Color.FromArgb(255, 240, 170) : Color.FromArgb(255, 218, 120)), new RectangleF(r.X + 64f, r.Y, r.Width - 74f, r.Height), _rightMid);
+
+            // 변화량: 알약 바로 아래에 ▲ +N / ▼ -N 이 떠올랐다가(처음 0.25초) 사라진다(마지막 0.6초)
+            int delta = s.World.CombatPowerDeltaShown(now);
+            if (delta != 0)
+            {
+                long age = now - s.World.CombatPowerDeltaMs;
+                float fadeIn = Math.Min(1f, age / 250f), fadeOut = age > WorldModel.CpDeltaShowMs - 600 ? Math.Max(0f, (WorldModel.CpDeltaShowMs - age) / 600f) : 1f;
+                int a = (int)(255 * Math.Min(fadeIn, fadeOut)) & 0xF0;     // 브러시 캐시가 불어나지 않게 16 단계로 끊는다
+                float rise = (1f - fadeIn) * 6f;
+                string text = (delta > 0 ? "▲ +" : "▼ -") + Math.Abs((long)delta).ToString("N0");
+                g.DrawString(text, _res.Bold, delta > 0 ? _res.Brush(a, 150, 235, 160) : _res.Brush(a, 255, 126, 110), new RectangleF(r.X, r.Bottom + 2f + rise, r.Width, 18f), _rightMid);
+            }
         }
 
         /// <summary>
@@ -904,7 +915,7 @@ namespace GameViewer.App.Render
         /// <summary>마우스가 올라간 스킬 칸의 설명(이름/모양/사거리/재사용/피해/효과)을 칸 위에 띄운다. 다른 창이 열려 있으면 띄우지 않는다.</summary>
         private void DrawSkillTip(IGfx g, ViewerSession s, ViewState v, long now)
         {
-            if (!v.HasMouse || v.SettingsOpen || v.KeysOpen || v.MapOpen || v.HeroSelectOpen || v.ZoneSelectOpen || v.ChatActive) return;
+            if (!v.HasMouse || v.MapOpen || v.HeroSelectOpen || v.ZoneSelectOpen || v.ChatActive) return;
             int count = s.MySkills.Count, n = Math.Min(9, count);
             for (int i = 0; i <= n; ++i)
             {
@@ -1232,7 +1243,7 @@ namespace GameViewer.App.Render
                 new HelpRow[] { new HelpRow("좌클릭", "땅: 이동 / 적: 선택·추적 공격"), new HelpRow("우클릭", "누른 채로 이동"), new HelpRow("미니맵", "클릭해서 이동"), new HelpRow("G", "가까운 관문으로 이동(데모)"), new HelpRow("F6", "시험장(존 0) 지형 변경(치트)") },
                 new HelpRow[] { new HelpRow(K(BindAction.Skill1) + "~" + K(BindAction.Skill9), "스킬(칸에 마우스: 설명)"), new HelpRow(K(BindAction.BasicAttack), "기본 공격"), new HelpRow(K(BindAction.CycleTarget), "대상 전환"), new HelpRow(K(BindAction.AutoBattle), "자동 전투"), new HelpRow(K(BindAction.SelectBoss), "보스 돌진"), new HelpRow("Esc", "취소") },
                 new HelpRow[] { new HelpRow(K(BindAction.FollowToggle), "시점 고정"), new HelpRow("휠 / +-", "확대·축소"), new HelpRow(K(BindAction.CenterCamera), "내 위치로"), new HelpRow(K(BindAction.WorldMap), "월드맵"), new HelpRow(K(BindAction.ToggleLog), "로그 창"), new HelpRow(K(BindAction.Screenshot), "스크린샷") },
-                new HelpRow[] { new HelpRow(K(BindAction.HeroSelect), "영웅 선택"), new HelpRow(K(BindAction.InfoPanel), "정보 창"), new HelpRow(K(BindAction.ZoneSelect), "존 변경"), new HelpRow(K(BindAction.Settings), "설정"), new HelpRow(K(BindAction.Chat), "채팅"), new HelpRow(K(BindAction.Reconnect), "재접속") },
+                new HelpRow[] { new HelpRow(K(BindAction.HeroSelect), "영웅 선택"), new HelpRow(K(BindAction.InfoPanel), "정보 창"), new HelpRow(K(BindAction.ZoneSelect), "존 변경"), new HelpRow(K(BindAction.Chat), "채팅"), new HelpRow(K(BindAction.Reconnect), "재접속") },
             };
             const float RowH = 24f, TitleH = 30f, ColGap = 28f, PadX = 22f, PadTop = 50f, PadBottom = 30f, SecGap = 12f;
             float colW = Math.Min(330f, (v.Width - 40f - 2f * PadX - ColGap) / 2f);

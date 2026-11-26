@@ -28,6 +28,9 @@ public struct CombatStats
     public int HpRegen;                 // 초당 체력 자연 회복량 (0이면 없음. 전투 후 RegenCombatDelayMs가 지나야 회복한다)
     public int MpRegen;                 // 초당 MP 자연 회복량 (0이면 없음)
 
+    /// <summary>능력치 값에 천분율 보너스를 더한다(int 범위로 제한). 판다 보정과 계급 보너스가 같이 쓴다.</summary>
+    public static int AddPermille(int value, long permille) => (int)Math.Min((long)int.MaxValue, value + (long)value * permille / 1000);
+
     /// <summary>기본값(체력 100, 공격력 10, 방어력 0, 사거리 2, 간격 1000ms)을 가진 능력치.</summary>
     public static CombatStats Default => new CombatStats
     {

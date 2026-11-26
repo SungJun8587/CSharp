@@ -70,6 +70,33 @@ namespace GameViewer.Core.Data
         }
     }
 
+    /// <summary>NPC(Npc 표). Kind 가 PetGift 이면 PetTier 의 판다를 주고, Talk 이면 이야기만 들려 주고(Intro 쪽을 읽고 닫는다), Shop 이면 이야기 끝에 상점 창을 연다. 대사는 글 상태별로 있고 Intro 는 '|' 로 쪽을 나눈다.</summary>
+    public sealed class NpcRow
+    {
+        public uint Id, ZoneId, PetTier, MinLevel;
+        public string Name = "", Kind = "";
+        public float X, Y;
+        public string[] Intro = new string[0];                 // 선물을 받기 전 이야기(쪽마다 한 장면)
+        public string Ready = "", TooLow = "", Done = "", Thanks = "";
+        public string Title = "";                              // 이름 아래에 보이는 칭호(비우면 종류에 따른 기본 칭호)
+        public int LookOverride = -1;                          // 모습 번호(0 노인, 1 상인, 2 교관, 3 약초꾼). 비우면 종류에 따라 정한다
+        /// <summary>NPC 의 모습 번호: 정해 주지 않으면 판다 선물은 노인, 상점은 상인, 진급은 교관, 그 밖은 약초꾼.</summary>
+        public int Look { get { return LookOverride >= 0 && LookOverride <= 3 ? LookOverride : IsPromote ? 2 : IsShop ? 1 : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? 0 : 3; } }
+        public string TitleShown { get { return Title.Length > 0 ? Title : IsPromote ? "진급 심사관" : IsShop ? "상인" : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? "판다의 벗" : "이야기꾼"; } }
+        /// <summary>종류 색(0xAARRGGBB): 판다 선물 금색, 상점 주황, 진급 파랑, 이야기 연초록. 월드의 이름표/발밑 고리와 대화창 초상 테두리가 같이 쓴다.</summary>
+        public int AccentArgb { get { return IsPromote ? unchecked((int)0xFF6EAAFF) : IsShop ? unchecked((int)0xFFFFB05C) : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? unchecked((int)0xFFFFD664) : unchecked((int)0xFFA0E0B0); } }
+        public bool IsPromote { get { return string.Equals(Kind, "Promote", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsShop { get { return string.Equals(Kind, "Shop", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsPetGift { get { return string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) && PetTier != 0; } }
+    }
+
+    /// <summary>계급(Rank 표). 서버와 같은 표를 읽는다. 번호 0 이 훈련병이다.</summary>
+    public sealed class RankRow
+    {
+        public uint Rank, MinLevel, Merit;
+        public string Name = "";
+    }
+
     public sealed class GameData
     {
         public readonly Dictionary<uint, HeroRow> Heroes = new Dictionary<uint, HeroRow>();
@@ -89,6 +116,10 @@ namespace GameViewer.Core.Data
         public readonly Dictionary<ulong, SkillUnlockRow> SkillUnlocks = new Dictionary<ulong, SkillUnlockRow>();     // (영웅 ID << 32 | 스킬 ID) -> 개방 조건
         public uint Terrain;                                                // 지형(장애물/배경)을 가져오는 존 번호. 보통 자기 번호, 시험장(0)은 ZoneRule 의 Terrain 이나 고른 값
         public readonly List<BlockRow> Blocks = new List<BlockRow>();      // 선택한 존(의 지형)의 것만
+        public readonly List<RankRow> Ranks = new List<RankRow>();         // Rank 표(번호 순. 없으면 비어 있다 = 계급 기능 없음)
+        public string RankName(uint rank) { return rank < Ranks.Count ? Ranks[(int)rank].Name : ""; }
+        public GameViewer.Core.Logic.EquipBonusTable Equips = GameViewer.Core.Logic.EquipBonusTable.CreateDefault();      // 장비 능력치(Equip.json, 없으면 서버의 내장 기본표와 같은 값)
+        public readonly List<NpcRow> Npcs = new List<NpcRow>();            // 선택한 존의 NPC(Npc 표, 선택 사항)
         public readonly List<SpawnRow> Spawns = new List<SpawnRow>();      // 선택한 존의 것만
         public readonly Dictionary<uint, uint> ZoneMinLevels = new Dictionary<uint, uint>();      // ZoneRule 의 입장 최소 레벨(모든 존)
         public uint MinLevelOf(uint zoneId) { uint v; return ZoneMinLevels.TryGetValue(zoneId, out v) ? v : 0u; }
@@ -186,6 +217,13 @@ namespace GameViewer.Core.Data
                 r.MaxHp = (int)MiniJson.Num(o, "MaxHp", 0); r.Attack = (int)MiniJson.Num(o, "Attack", 0); r.Defense = (int)MiniJson.Num(o, "Defense", 0); r.AttackRange = MiniJson.Num(o, "AttackRange", 2);
                 r.AttackIntervalMs = U(o, "AttackIntervalMs"); r.Speed = MiniJson.Num(o, "Speed", 3); r.AggroRange = MiniJson.Num(o, "AggroRange", 8);
                 d.Monsters[r.Id] = r;
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Rank", true))
+            {
+                RankRow r = new RankRow();
+                r.Rank = U(o, "Rank"); r.Name = MiniJson.Str(o, "Name", ""); r.MinLevel = U(o, "MinLevel"); r.Merit = U(o, "Merit");
+                if (r.Rank != d.Ranks.Count || r.Name.Length == 0) { d.Ranks.Clear(); d.Warnings.Add("Rank.json: 계급 번호가 0 부터 이어지지 않거나 이름이 비어 있어 계급표를 쓰지 않습니다"); break; }      // 번호가 이어지지 않으면 서버와 같은 표가 아니다: 계급 기능 없음
+                d.Ranks.Add(r);
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "PetTier", true))
             {
@@ -285,6 +323,26 @@ namespace GameViewer.Core.Data
                 r.MonsterId = U(o, "MonsterId"); r.Count = U(o, "Count");
                 r.X = (float)MiniJson.Num(o, "X", 0); r.Y = (float)MiniJson.Num(o, "Y", 0); r.Radius = (float)MiniJson.Num(o, "Radius", 0);
                 d.Spawns.Add(r);
+            }
+            // 장비 능력치(Equip)도 선택 사항이다: 있으면 그 칸만 덮어쓴다(없는 칸은 기본값 그대로)
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Equip", true))
+            {
+                uint slot = U(o, "Slot"), tier = U(o, "Tier");
+                if (slot >= GameViewer.Core.Logic.EquipBonusTable.Slots || tier < 1 || tier > GameViewer.Core.Logic.EquipBonusTable.MaxTier) continue;
+                d.Equips.Set((int)slot, (int)tier, new GameViewer.Core.Logic.EquipBonus { Attack = U(o, "AttackPermille"), Defense = U(o, "DefensePermille"), Hp = U(o, "HpPermille"), Mp = U(o, "MpPermille") });
+            }
+            // NPC(Npc)도 선택 사항이다
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Npc", true))
+            {
+                if (U(o, "ZoneId") != zoneId) continue;
+                NpcRow n = new NpcRow();
+                n.Id = U(o, "Id"); n.ZoneId = zoneId; n.Name = MiniJson.Str(o, "Name", "NPC"); n.Kind = MiniJson.Str(o, "Kind", "");
+                n.X = (float)MiniJson.Num(o, "X", 0); n.Y = (float)MiniJson.Num(o, "Y", 0); n.PetTier = U(o, "PetTier"); n.MinLevel = U(o, "MinLevel");
+                string intro = MiniJson.Str(o, "Intro", "");
+                n.Intro = intro.Length == 0 ? new string[0] : intro.Split('|');
+                n.Ready = MiniJson.Str(o, "Ready", ""); n.TooLow = MiniJson.Str(o, "TooLow", ""); n.Done = MiniJson.Str(o, "Done", ""); n.Thanks = MiniJson.Str(o, "Thanks", "");
+                n.Title = MiniJson.Str(o, "Title", ""); n.LookOverride = (int)MiniJson.Num(o, "Look", -1);
+                if (n.Id != 0) d.Npcs.Add(n);
             }
             // 존 사이 관문(ZoneLink)도 선택 사항이다
             foreach (Dictionary<string, object> o in Rows(d, readTable, "ZoneLink", true))

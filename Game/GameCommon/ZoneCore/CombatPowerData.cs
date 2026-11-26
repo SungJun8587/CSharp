@@ -48,24 +48,43 @@ public sealed class CombatPowerData
         return false;
     }
 
+    /// <summary>전투력의 항목별 점수(가중치를 곱한 값, 버리기 전). Total 은 항목 합을 버리고 uint 로 묶은 값이라 Calculate 와 항상 같다.</summary>
+    public readonly struct Breakdown
+    {
+        public Breakdown(double offense, double defense, double hp, double mp, double regen, double skill)
+        {
+            Offense = offense; Defense = defense; Hp = hp; Mp = mp; Regen = regen; Skill = skill;
+            double v = offense + defense + hp + mp + regen + skill;
+            Total = !(v > 0.0) ? 0u : v >= uint.MaxValue ? uint.MaxValue : (uint)v;
+        }
+
+        public double Offense { get; }
+        public double Defense { get; }
+        public double Hp { get; }
+        public double Mp { get; }
+        public double Regen { get; }
+        public double Skill { get; }
+        public uint Total { get; }
+    }
+
+    /// <summary>능력치와 보유 스킬 수로 항목별 점수를 구한다(시험/관리 도구의 계산 과정 보기). Calculate 는 이 합이다.</summary>
+    /// <param name="skillCount">보유 스킬 수(장착 여부와 무관)</param>
+    public Breakdown Explain(in CombatStats stats, int skillCount)
+    {
+        double interval = Math.Max(1u, stats.AttackIntervalMs);
+        double perSec = Math.Max(0, stats.Attack) * 1000.0 / interval;
+        return new Breakdown(
+            perSec * OffenseWeight,
+            Math.Max(0, stats.Defense) * DefenseWeight,
+            Math.Max(0, stats.MaxHp) * MaxHpWeight,
+            Math.Max(0, stats.MaxMp) * MaxMpWeight,
+            (Math.Max(0, stats.HpRegen) + (double)Math.Max(0, stats.MpRegen)) * RegenWeight,
+            Math.Max(0, skillCount) * SkillWeight);
+    }
+
     /// <summary>
     /// 능력치와 보유 스킬 수로 전투력을 계산한다. 능력치는 SetCombatStats 가 보정한 값을 기대하지만, 음수/0 간격이 들어와도 안전하게 0 이상으로 본다.
     /// </summary>
     /// <param name="skillCount">보유 스킬 수(장착 여부와 무관)</param>
-    public uint Calculate(in CombatStats stats, int skillCount)
-    {
-        double interval = Math.Max(1u, stats.AttackIntervalMs);
-        double perSec = Math.Max(0, stats.Attack) * 1000.0 / interval;
-
-        double v = perSec * OffenseWeight
-                 + Math.Max(0, stats.Defense) * DefenseWeight
-                 + Math.Max(0, stats.MaxHp) * MaxHpWeight
-                 + Math.Max(0, stats.MaxMp) * MaxMpWeight
-                 + (Math.Max(0, stats.HpRegen) + (double)Math.Max(0, stats.MpRegen)) * RegenWeight
-                 + Math.Max(0, skillCount) * SkillWeight;
-
-        if (!(v > 0.0))
-            return 0;
-        return v >= uint.MaxValue ? uint.MaxValue : (uint)v;
-    }
+    public uint Calculate(in CombatStats stats, int skillCount) => Explain(stats, skillCount).Total;
 }

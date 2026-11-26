@@ -27,6 +27,9 @@ namespace GameViewer.Core.Logic
         private long _roamSinceMs;
         private int _blockedHits;
         private long _seenCorrectMs;
+        private int _roamOpenFor = -1; private bool _roamOpenOk; private float _roamOpenX, _roamOpenY;      // 이번 탐색 지역에서 고른 트인 점(지역이 바뀔 때만 다시 고른다)
+        private bool _unreachable;                           // 이번 이동 요청에서 계획기가 갈 길이 없다고 판단했는지
+        public const long UnreachableBlacklistMs = 20000;
         private RoutePlanner _planner; private GameData _planData;      // 장애물을 피하는 경로 계산(존 데이터가 바뀌면 다시 만든다)
 
         public PilotMode Mode = PilotMode.Off;
@@ -105,6 +108,15 @@ namespace GameViewer.Core.Logic
             float stop = Math.Max(0.5f, atkRange * 0.85f);
             float k = dist > 0.001f ? (dist - stop) / dist : 0f;
             MoveIfNeeded(now, sx + dx * k, sy + dy * k, 1.0f);
+            if (_unreachable)
+            {
+                // 나무 사이에 갇힌 곳이라 갈 길이 없다. 곧장 요청해 봐야 서버가 거부하고 5초 뒤 같은 대상으로 되돌아오며 나무 둘레를 맴돌므로, 길게 포기하고 다른 대상을 고른다.
+                _unreachable = false;
+                if (Mode == PilotMode.Chase) { Mode = PilotMode.Off; TargetId = 0; Note = ""; return; }
+                _blacklist[target.Id] = now + UnreachableBlacklistMs; TargetId = 0; _blockedHits = 0; _lastDestX = float.NaN;
+                Note = "닿을 수 없는 대상 → 다른 대상";
+                return;
+            }
             Note = "추적 " + w.NameOf(target) + " (" + dist.ToString("0.0") + ")";
         }
 
@@ -170,11 +182,22 @@ namespace GameViewer.Core.Logic
                 if (!e.IsMonster || e.Dead || IsBlacklisted(e.Id, now)) continue;
                 float ex, ey; e.PosAt(now, out ex, out ey);
                 float d2 = (ex - sx) * (ex - sx) + (ey - sy) * (ey - sy);
+                d2 *= OpenPenalty(ex, ey);                // 나무가 빽빽한 곳의 몬스터는 그만큼 멀게 친다(트인 곳의 몬스터를 먼저 잡는다)
                 if (d2 < bestD2) { bestD2 = d2; best = e; }
             }
             TargetId = best != null ? best.Id : 0;
             _blockedHits = 0;
             return best;
+        }
+
+        /// <summary>대상 거리(제곱)에 곱하는 값: 둘레가 트인 곳 1, 빽빽한 숲 최대 약 (1 + OpenWeight)^2.</summary>
+        public const float OpenWeight = 1.2f;
+        private float OpenPenalty(float x, float y)
+        {
+            RoutePlanner p = Planner();
+            if (p == null) return 1f;
+            float k = 1f + OpenWeight * p.Density(x, y, RoutePlanner.DensityRadius + 1.5f);
+            return k * k;
         }
 
         private bool IsBlacklisted(ulong id, long now)
@@ -209,12 +232,18 @@ namespace GameViewer.Core.Logic
             float dx = sp.X - sx, dy = sp.Y - sy;
             float dist = (float)Math.Sqrt(dx * dx + dy * dy);
             if (_roamSinceMs == 0) _roamSinceMs = now;
+            // 지역 한가운데가 나무 속일 수 있어, 지역 안에서 가장 트인 점(길 타일이면 더 좋다)을 목적지로 삼는다
+            float ox = sp.X, oy = sp.Y;
+            RoutePlanner pl = Planner();
+            if (pl != null) { if (_roamOpenFor != _spawnIndex) { _roamOpenFor = _spawnIndex; _roamOpenOk = pl.OpenPointNear(sp.X, sp.Y, Math.Max(4f, sp.Radius), out _roamOpenX, out _roamOpenY); } if (_roamOpenOk) { ox = _roamOpenX; oy = _roamOpenY; } }
+            dx = ox - sx; dy = oy - sy; dist = (float)Math.Sqrt(dx * dx + dy * dy);
             if (dist < 6f || now - _roamSinceMs > 25000)
             {
                 _spawnIndex++; _roamSinceMs = now; _lastDestX = float.NaN;
                 return;
             }
-            MoveIfNeeded(now, sp.X, sp.Y, 3.0f);
+            MoveIfNeeded(now, ox, oy, 3.0f);
+            if (_unreachable) { _unreachable = false; _spawnIndex++; _roamSinceMs = now; _lastDestX = float.NaN; return; }
             Note = "탐색 → 몬스터 #" + sp.MonsterId + " 지역 (" + dist.ToString("0") + ")";
         }
 
@@ -225,28 +254,70 @@ namespace GameViewer.Core.Logic
             if (!far && _s.World.Self.Moving) return;
             float wx = x, wy = y;
             NextWaypoint(now, ref wx, ref wy);
+            if (_unreachable) return;
             if (_s.MoveTo(wx, wy, now, false)) { _lastMoveMs = now; _lastDestX = x; _lastDestY = y; }
         }
 
         // 서버는 이동을 직선으로만 검사해서, 가는 길에 나무/바위가 있으면 그 앞에서 막힌다(위치 보정 Blocked).
         // 숲이 빽빽한 존에서도 자동 전투가 멈추지 않도록, 목적지까지의 경로를 계획해 다음 경유점으로만 이동을 요청한다.
         // 경유점에 닿아 멈추면 다음 호출에서 다시 계획한다. 길을 못 찾으면(목적지가 막힌 곳 등) 예전처럼 목적지로 곧장 요청한다.
-        private void NextWaypoint(long now, ref float x, ref float y)
+        public const float ScenicMinDist = 14f;      // 이보다 먼 목적지만 트인 길을 고른다(가까우면 곧장/평소 계획)
+        public const float ScenicLeg = 40f;          // 한 번에 요청하는 구간의 최대 길이(월드가 바뀌면 다시 계획하도록 너무 길게 잡지 않는다)
+
+        /// <summary>장애물 계획기(존 데이터가 바뀌면 다시 만든다). 장애물이 없으면 null. 길 타일(흙/돌/다리)을 알려 준다.</summary>
+        private RoutePlanner Planner()
         {
             GameData d = _s.Data;
-            if (d == null || d.Blocks == null || d.Blocks.Count == 0) return;
+            if (d == null || d.Blocks == null || d.Blocks.Count == 0) return null;
             if (_planner == null || !ReferenceEquals(_planData, d))
             {
                 _planner = new RoutePlanner(d.Blocks, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY);
                 _planData = d;
+                Game.MapCore.MapFile m = d.Map;
+                if (m != null && m.TileSize > 0f)
+                {
+                    bool[] road = new bool[256];
+                    foreach (Game.MapCore.TileDef t in m.TileDefs)
+                        if (t.Id < 256 && !t.Blocked && IsRoadName(t.Name)) road[t.Id] = true;
+                    float ts = m.TileSize, ox = d.WorldMinX, oy = d.WorldMinY;
+                    _planner.SetRoad(delegate (float px, float py)
+                    {
+                        ushort id = m.TileAt((int)Math.Floor((px - ox) / ts), (int)Math.Floor((py - oy) / ts));
+                        return id < 256 && road[id];
+                    });
+                }
             }
+            return _planner;
+        }
+
+        /// <summary>길로 치는 타일 이름(흙길, 돌길, 다리, road/path).</summary>
+        public static bool IsRoadName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string n = name.ToLowerInvariant();
+            return n == "dirt" || n == "stone" || n == "bridge" || n.Contains("road") || n.Contains("path");
+        }
+
+        private void NextWaypoint(long now, ref float x, ref float y)
+        {
+            if (Planner() == null) return;
             float sx, sy; _s.World.Self.PosAt(now, out sx, out sy);
+            float gx0 = x - sx, gy0 = y - sy;
+            if (gx0 * gx0 + gy0 * gy0 > ScenicMinDist * ScenicMinDist)
+            {
+                float wx, wy;
+                if (_planner.ScenicStep(sx, sy, x, y, ScenicLeg, out wx, out wy)) { x = wx; y = wy; return; }      // 먼 길은 나무가 듬성한 곳/길 타일을 따라 간다
+            }
             List<RoutePoint> path = _planner.Find(sx, sy, x, y);
-            if (path == null || path.Count == 0) return;
+            if (path == null) { _unreachable = true; return; }          // 계획기가 길을 못 찾았다(둘러싸인 곳). 곧장 요청해도 서버가 거부한다
+            if (path.Count == 0) return;
+            RoutePoint last = path[path.Count - 1];
+            float gdx = last.X - x, gdy = last.Y - y, hdx = last.X - sx, hdy = last.Y - sy;
+            if (gdx * gdx + gdy * gdy > 1.0f && hdx * hdx + hdy * hdy < 0.36f) { _unreachable = true; return; }      // 갈 수 있는 끝까지 와서 멈췄는데 목적지가 아직 멀다(나무 속)
             for (int i = 0; i < path.Count; ++i)
             {
                 float dx = path[i].X - sx, dy = path[i].Y - sy;
-                if (i == path.Count - 1 || dx * dx + dy * dy > 1.0f) { x = path[i].X; y = path[i].Y; return; }      // 발밑 경유점은 건너뛴다
+                if (i == path.Count - 1 || dx * dx + dy * dy > 0.0025f) { x = path[i].X; y = path[i].Y; return; }      // 발밑(0.05 이내) 경유점만 건너뛴다. 그보다 먼 첫 경유점을 건너뛰면 서버가 거부하는 직선이 될 수 있다
             }
         }
     }

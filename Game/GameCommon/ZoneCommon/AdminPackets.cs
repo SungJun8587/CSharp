@@ -25,6 +25,10 @@ public enum AdminOp : byte
     PetLevel = 6,       // arg = 판다 단계, value = 레벨(아래 16 비트) | 그 레벨 안의 경험치 << 16 (경험치는 필요량 미만으로 보정, 0 이면 value 가 곧 레벨)
     PetExp = 7,         // arg = 판다 단계(0 이면 장착한 판다), value = 경험치(양수면 더하고 음수면 줄인다. 줄이기는 지금 레벨 안에서 0 까지만)
     ShopReset = 8,      // 상점 일일 구매 기록을 지운다
+    Rank = 9,           // value = 계급 번호(지정만 의미가 있다. 승급/강등 모두 되고 레벨/공적치 조건은 보지 않는다), arg 의 1 비트 = 공적치를 그 계급의 필요치로 맞춘다
+    Merit = 10,         // value = 공적치(set 이면 지정, 아니면 더하기. 0 미만이 되지 않는다)
+    Equip = 11,         // arg = 부위(0 무기, 1 갑옷, 2 투구, 3 신발, 4 장갑, 255 = 모든 부위(해제만)), value = 장착할 단계(0 = 해제, 1~6). 갖고 있는 장비만 입는다(없으면 Unknown)
+    EquipGive = 12,     // arg = 부위(255 = 한 벌: 모든 부위), value = 지급할 단계(1~6). 이미 갖고 있으면 NoEffect. 입지는 않는다
 }
 
 public enum AdminResult : byte
@@ -36,6 +40,7 @@ public enum AdminResult : byte
     Full = 4,           // 지갑/가방에 자리가 없다
     NoEffect = 5,       // 효과가 없다(최대 레벨 등)
     Dead = 6,           // 사망 중에는 쓸 수 없다
+    NoData = 7,         // 이 서버에 그 데이터 표가 없다(장비: GameData/Equip.json)
 }
 
 /// <summary>관리 명령 요청. Set 이면 value 로 지정하고 아니면 value 를 더한다(음수 가능). [헤더 4][op u8][set u8][pad 2][arg u32][value i64]</summary>

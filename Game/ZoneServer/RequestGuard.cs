@@ -14,7 +14,7 @@ public enum RequestKind : byte
     Ping,
     Chat,
     Duel,
-    SkillBook,  // 스킬 구매/장착
+    Purchase,   // 구매/장착/교환 같은 상태 변경 요청(스킬/판다/상점/패키지/우편/승급/관리 명령/시험)이 나눠 쓰는 한 묶음
     Item,       // 소모품 사용
     Other,      // 위의 어느 것도 아닌 타입 (알 수 없는 패킷 포함)
 }

@@ -18,6 +18,19 @@ namespace GameViewer.Core.Ui
             return s != null && s.SendAdmin(op, set, arg, value);
         }
 
+        public bool SendCombatSim(CombatSimInput q)
+        {
+            ViewerSession s = _session();
+            return s != null && s.SendCombatSim(q);
+        }
+
+        public ZcCombatSimRes CombatSim(out int seq)
+        {
+            ViewerSession s = _session();
+            seq = s == null ? 0 : s.World.CombatSimSeq;
+            return s == null ? null : s.World.LastCombatSim;
+        }
+
         public bool SendMail(MailKind kind, byte days, string title, string body, IList<KeyValuePair<uint, uint>> rewards)
         {
             ViewerSession s = _session();
