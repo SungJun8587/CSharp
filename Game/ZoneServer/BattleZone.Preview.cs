@@ -29,7 +29,7 @@ public sealed partial class BattleZone
 
     /// <summary>입력만 바꿔 전투력을 구한다(캐릭터 상태는 읽지 않고 장비와 스킬 수만 현재 값을 쓴다). 지금 값도 같은 식으로 구하므로 차이가 실제 변화와 같다.</summary>
     private uint PowerOf(ZonePlayer player, HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank) =>
-        _combatPower.Calculate(StatsFor(hero, level, petTier, petTier != 0 ? petLevel : 0u, rank, player.Equip), player.Skills.Count);
+        _combatPower.Calculate(StatsFor(hero, level, petTier, petTier != 0 ? petLevel : 0u, rank, player.Equip, player.AccKind, player.AccTier), player.Skills.Count);
 
     private uint PowerWithPet(ZonePlayer player, HeroTemplate hero, uint petTier, uint petLevel) => PowerOf(player, hero, player.Level, petTier, petLevel, player.Rank);
 
@@ -77,7 +77,7 @@ public sealed partial class BattleZone
     private ZcPowerInfoRes BuildPowerInfo(ZonePlayer player, HeroTemplate hero)
     {
         uint tier = player.Pets.Equipped, plv = tier != 0 ? player.Pets.LevelOf(tier) : 0u;
-        CombatStats fin = StatsStaged(hero, player.Level, tier, plv, player.Rank, player.Equip, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip);
+        CombatStats fin = StatsStaged(hero, player.Level, tier, plv, player.Rank, player.Equip, player.AccKind, player.AccTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip);
         int skills = player.Skills.Count;
         uint current = _combatPower.Calculate(fin, skills);
 

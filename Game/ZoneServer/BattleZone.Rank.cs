@@ -45,6 +45,7 @@ public sealed partial class BattleZone
         uint add = Ranks.MeritFor(monsterExp, slain.IsBoss);
         if (add == 0)
             return;                         // 경험치 보상이 없는 몬스터는 공적치도 없다
+        add = AccessoryData.Boost(add, Accessories.MeritPermille(player.AccKind, player.AccTier), ref player.MeritBonusCarry);        // 징표 등 낀 장신구의 공적치 보너스
         player.Merit = (uint)Math.Min((ulong)player.Merit + add, uint.MaxValue);
         player.SaveDirty = true;
         SendRank(player);

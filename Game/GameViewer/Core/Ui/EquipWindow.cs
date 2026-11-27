@@ -18,6 +18,20 @@ namespace GameViewer.Core.Ui
         public GameViewer.Core.Logic.EquipBonusTable Table = GameViewer.Core.Logic.EquipBonusTable.CreateDefault();      // 장비가 주는 능력치(Equip 표)
         public readonly byte[] Worn = new byte[EquipNames.Slots];
         public readonly byte[] Owned = new byte[EquipNames.Slots];
+        // 장신구(한 칸에 한 종류/단계만 낀다). 영웅 창 장비 탭이 6번째 슬롯으로 보여 주고 장비 합계에 더한다.
+        public bool AccKnown;
+        public int AccKind, AccTier;                                   // 낀 종류(0 반지..5 발찌)와 단계(0 = 안 낌)
+        public readonly byte[] AccOwned = new byte[AccessoryNames.Kinds];       // 종류별 갖고 있는 단계(비트 1 << 단계)
+        public GameViewer.Core.Logic.AccessoryTable AccTable = new GameViewer.Core.Logic.AccessoryTable();
+        /// <summary>낀 장신구가 주는 능력치(공격/방어/체력/MP, 장비 합계에 더해진다). 안 꼈거나 표에 없으면 0.</summary>
+        public GameViewer.Core.Logic.EquipBonus AccBonus()
+        {
+            GameViewer.Core.Logic.EquipBonus e = new GameViewer.Core.Logic.EquipBonus();
+            if (!AccKnown || AccTier < 1 || !AccTable.Has(AccKind, AccTier)) return e;
+            GameViewer.Core.Logic.AccessoryBonus b = AccTable.Get(AccKind, AccTier);
+            e.Attack = b.Attack; e.Defense = b.Defense; e.Hp = b.Hp; e.Mp = b.Mp;
+            return e;
+        }
         public int WornCount() { int n = 0; for (int i = 0; i < Worn.Length; ++i) if (Worn[i] != 0) ++n; return n; }
         public int OwnedCount() { int n = 0; for (int i = 0; i < Owned.Length; ++i) for (int t = 1; t <= EquipNames.Tiers; ++t) if ((Owned[i] & (1 << t)) != 0) ++n; return n; }
     }
@@ -41,9 +55,11 @@ namespace GameViewer.Core.Ui
         public UiEquipInfo Get()
         {
             ViewerSession s = _session();
-            if (s != null && s.Data != null) _info.Table = s.Data.Equips;
+            if (s != null && s.Data != null) { _info.Table = s.Data.Equips; _info.AccTable = s.Data.Accessories; }
             if (s == null || s.State != SessionState.InZone || !s.World.EquipKnown) { _info.Known = false; Array.Clear(_info.Worn, 0, _info.Worn.Length); Array.Clear(_info.Owned, 0, _info.Owned.Length); return _info; }
             _info.Known = true;
+            _info.AccKnown = s.World.AccessoryKnown; _info.AccKind = s.World.MyAccKind; _info.AccTier = s.World.MyAccTier;
+            Array.Copy(s.World.MyAccOwned, _info.AccOwned, AccessoryNames.Kinds);
             Array.Copy(s.World.MyEquip, _info.Worn, EquipNames.Slots);
             Array.Copy(s.World.MyEquipOwned, _info.Owned, EquipNames.Slots);
             return _info;
@@ -62,9 +78,13 @@ namespace GameViewer.Core.Ui
             unchecked((int)0xFF68727E), unchecked((int)0xFFC9D0D0), unchecked((int)0xFF6FD66F), unchecked((int)0xFF4FA3FF), unchecked((int)0xFFB86CFF), unchecked((int)0xFFFF9B3C), unchecked((int)0xFFFF6A5A),
         };
 
-        public static string SlotName(int slot) { return slot >= 0 && slot < Slots ? Slot[slot] : "?"; }
+        /// <summary>장신구를 장비 부위처럼 다루는 번호(= Slots). 이 번호 이상은 장신구 종류(slot - Slots)다: 아이콘 id, 가방 칸, 영웅 창 6번째 슬롯이 같은 규칙을 쓴다.</summary>
+        public const int AccessorySlot = Slots;
+        public static string SlotName(int slot) { return slot >= 0 && slot < Slots ? Slot[slot] : slot >= Slots && slot < Slots + AccessoryNames.Kinds ? AccessoryNames.KindName(slot - Slots) : "?"; }
         public static string TierName(int tier) { return tier >= 1 && tier <= Tiers ? Tier[tier - 1] : "없음"; }
         public static string ItemName(int slot, int tier) { return tier >= 1 && tier <= Tiers ? Tier[tier - 1] + " " + SlotName(slot) : SlotName(slot); }
+        /// <summary>그 부위/장신구 칸의 입은(낀) 단계. 장신구는 그 종류를 끼고 있을 때만.</summary>
+        public static int WornTier(UiEquipInfo i, int slot) { return slot < Slots ? i.Worn[slot] : (i.AccKnown && i.AccKind == slot - Slots ? i.AccTier : 0); }
         /// <summary>단계 색(0 = 빈 칸의 회색).</summary>
         public static int Color(int tier) { return Colors[tier >= 0 && tier <= Tiers ? tier : 0]; }
     }
@@ -83,7 +103,15 @@ namespace GameViewer.Core.Ui
         public override void OnPointerUp(float ax, float ay, int button) { if (button == 0 && Click != null && AbsBounds.Contains(ax, ay)) Click(); }
 
         /// <summary>지금 이 슬롯에 입은 단계(알려 주지 않았으면 0).</summary>
-        public int Tier { get { UiEquipInfo i = _info == null ? null : _info(); return i != null && i.Known ? i.Worn[Slot] : 0; } }
+        public int Tier { get { UiEquipInfo i = _info == null ? null : _info(); return i != null && (Slot >= EquipNames.AccessorySlot ? i.AccKnown : i.Known) ? EquipNames.WornTier(i, Slot) : 0; } }
+        /// <summary>아이콘 id: 장비는 부위, 장신구 슬롯은 EquipNames.Slots + 낀 종류(안 꼈으면 반지 실루엣).</summary>
+        private uint IconId { get { UiEquipInfo i = _info == null ? null : _info(); return Slot >= EquipNames.AccessorySlot ? (uint)(EquipNames.AccessorySlot + (i != null && i.AccTier > 0 ? i.AccKind : 0)) : (uint)Slot; } }
+        private string Caption(int tier)
+        {
+            UiEquipInfo i = _info == null ? null : _info();
+            if (Slot >= EquipNames.AccessorySlot) return tier >= 1 && i != null ? AccessoryNames.KindName(i.AccKind) : "장신구";
+            return tier >= 1 ? EquipNames.TierName(tier) : EquipNames.SlotName(Slot);
+        }
 
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
@@ -96,14 +124,14 @@ namespace GameViewer.Core.Ui
             c.Gradient(r, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 8);
             if (tier >= 1) c.Gradient(r.Inflate(-2), UiTheme.WithAlpha(edge, 90), UiTheme.WithAlpha(edge, 10), 7);
             UiRect art = new UiRect(r.X + r.W * 0.12f, r.Y + r.H * 0.12f, r.W * 0.76f, r.H * 0.62f);
-            c.Icon(UiIconKind.Equip, (uint)Slot, art, tier);
+            c.Icon(UiIconKind.Equip, IconId, art, tier);
             for (int k = 0; k < tier; ++k)                                                                                  // 단계만큼 위쪽에 작은 점
             {
                 float px = r.CenterX - tier * 5f / 2f + k * 5f;
                 c.Fill(new UiRect(px, r.Y + 6, 3.4f, 3.4f), edge, 1.7f);
             }
             UiRect band = new UiRect(r.X + 3, r.Bottom - r.H * 0.24f, r.W - 6, r.H * 0.2f);
-            c.Text(tier >= 1 ? EquipNames.TierName(tier) : EquipNames.SlotName(Slot), band, new UiTextStyle(11, tier >= 1 ? edge : UiTheme.TextDim, UiAlign.Center, tier >= 1));
+            c.Text(Caption(tier), band, new UiTextStyle(11, tier >= 1 ? edge : UiTheme.TextDim, UiAlign.Center, tier >= 1));
             c.Stroke(r, unchecked((int)0xFF000000), 2.4f, 8);
             c.Stroke(r.Inflate(-1), Selected ? unchecked((int)0xFFFFE08A) : hover ? unchecked((int)0xFFFFFFFF) : edge, Selected ? 2.2f : 1.4f, 8);
         }

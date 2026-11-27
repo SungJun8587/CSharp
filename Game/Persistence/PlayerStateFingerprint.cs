@@ -43,6 +43,8 @@ public static class PlayerStateFingerprint
         p.Add(s.HeroId); p.Add(s.HasVitals); p.Add(s.Hp); p.Add(s.Mp);
         p.Add(s.ArrivalZone); p.Add(s.ArrivalX); p.Add(s.ArrivalY); p.Add(s.Level); p.Add(s.Exp); p.Add(s.Rank); p.Add(s.Merit);
         for (int n = 0; n < s.Equip.Length; ++n) { p.Add((uint)s.Equip[n]); p.Add((uint)s.EquipOwned[n]); }
+        p.Add((uint)s.AccKind); p.Add((uint)s.AccTier);
+        for (int n = 0; n < s.AccOwned.Length; ++n) p.Add((uint)s.AccOwned[n]);
         h[Player] = p.Value;
 
         Hash64 w = Hash64.Create();

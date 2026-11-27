@@ -23,8 +23,9 @@ namespace GameViewer.App.Render
         public int BagFlashSeq, BagFlashArgb;             // 아이템이 가방 단추에 닿을 때마다 오르는 번호와 반짝일 색(GameCanvas 가 위쪽 단추를 반짝이게 한다)
         public PointF BagTarget = new PointF(-1f, -1f);   // 위쪽 단추 줄의 가방 단추 가운데(획득 아이템이 날아가 들어가는 곳). x < 0 이면 모름
         public float DockLeft;              // 오른쪽 위 창 단추 줄의 왼쪽 끝 x(GameCanvas 가 채움). 재화 알약은 이보다 오른쪽으로 나가지 않는다. 0 이면 모름
-        public RectangleF HelpChip;         // 마지막으로 그린 도움말 칩(F1) 영역 - 마우스 클릭 판정용
-        public bool ShowHelp = false;      // 도움말(F1)은 기본으로 꺼 두고, 오른쪽 위 안내 칩으로 단축키를 알려 준다
+        public RectangleF HelpChip;         // 마지막으로 그린 도움말 단추(오른쪽 위 줄) 영역 - 마우스 클릭 판정용
+        public RectangleF HelpCard, HelpClose;      // 마지막으로 그린 도움말 카드와 그 닫기 단추 영역 - 마우스 클릭 판정용
+        public bool ShowHelp = false;      // 도움말은 기본으로 꺼 두고, 오른쪽 위 줄의 도움말 단추로 열고 닫는다(단축키 없음)
         public int LogMode;                     // 0 떠오르는 줄, 1 탭 로그 창, 2 끔 (L 키로 돈다)
         public bool ShowLog { get { return LogMode == 0; } set { LogMode = value ? 0 : 2; } }
         public GameViewer.Core.Logic.LogTab LogTabSel = GameViewer.Core.Logic.LogTab.All;
@@ -36,6 +37,7 @@ namespace GameViewer.App.Render
         public string WeatherLabel;             // 지도 밑에 적는 날씨/시간대 문구(없으면 null)
         public string BgmLabel;                 // 지금 흐르는 배경음악 이름(없으면 null)
         public bool IntroBanner = true;         // 존 이름 배너를 보일지(재접속은 검은 화면 페이드만)
+        public readonly GameViewer.Core.Logic.RegionTracker Regions = new GameViewer.Core.Logic.RegionTracker();       // 영웅이 있는 지역("대나무 군락" 등)과 그 이름 알림
         public long IntroStartMs = -1;          // 존 입장 연출을 시작한 시각(-1 이면 없음)
         public bool MapOpen;                    // 월드맵 창
         public float MapZoom = 1f, MapCx = float.NaN, MapCy = float.NaN;   // NaN = 월드 가운데

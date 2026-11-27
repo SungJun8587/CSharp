@@ -36,6 +36,13 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in float aW;
+layout(location = 4) in vec2 aLimb;
+uniform vec4 uLimb0;
+uniform vec4 uLimb1;
+uniform vec4 uLimb2;
+uniform vec4 uLimb3;
+uniform float uArm;
+uniform vec4 uLift;
 uniform mat4 uBody;
 uniform mat4 uHead;
 uniform mat4 uMvp;
@@ -44,8 +51,20 @@ out vec3 vN;
 out vec2 vUv;
 void main()
 {
-    vec3 p = mix(aPos, (uHead * vec4(aPos, 1.0)).xyz, aW);
-    vec3 n = mix(aNrm, mat3(uHead) * aNrm, aW);
+    vec3 q = aPos;
+    vec3 nn = aNrm;
+    if (aLimb.x > 0.5)
+    {
+        vec4 L = aLimb.x < 1.5 ? uLimb0 : (aLimb.x < 2.5 ? uLimb1 : (aLimb.x < 3.5 ? uLimb2 : uLimb3));
+        vec2 d = aPos.yz - L.xy;
+        if (aLimb.x < 2.5) d.x *= uArm;
+        float lf = aLimb.x < 1.5 ? uLift.x : (aLimb.x < 2.5 ? uLift.y : (aLimb.x < 3.5 ? uLift.z : uLift.w));
+        q.yz = mix(aPos.yz, L.xy + vec2(L.z * d.x - L.w * d.y + lf, L.w * d.x + L.z * d.y), aLimb.y);
+        vec2 m = vec2(L.z * aNrm.y - L.w * aNrm.z, L.w * aNrm.y + L.z * aNrm.z);
+        nn = normalize(mix(aNrm, vec3(aNrm.x, m), aLimb.y));
+    }
+    vec3 p = mix(q, (uHead * vec4(q, 1.0)).xyz, aW);
+    vec3 n = mix(nn, mat3(uHead) * nn, aW);
     vec4 wp = uBody * vec4(p, 1.0);
     vN = mat3(uRot) * (mat3(uBody) * n);
     vUv = aUv;

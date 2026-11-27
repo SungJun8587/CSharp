@@ -164,6 +164,28 @@ namespace GameViewer.Tests
             T.Check(!r.Active && r.Npc == far, "cancelling leaves the npc for the outro text");
         }
 
+        public static void RushToSpot()
+        {
+            ViewerConfig cfg = new ViewerConfig(); cfg.DataDir = Program.Dir("GameData"); cfg.HeroId = 1; cfg.CharId = 5000;
+            GameData d = GameData.Load(cfg.DataDir, cfg.ZoneId);
+            ViewerSession s = new ViewerSession(cfg, d);
+            DemoDirector demo = new DemoDirector(s);
+            long now = 1000; demo.Start(now);
+            for (int i = 0; i < 30; ++i) { now += 16; s.Update(now); demo.Update(now); }
+            float sx, sy; s.World.Self.PosAt(now, out sx, out sy);
+            BossRush r = new BossRush(s);
+            r.BeginSpot(now, true, "보스", sx + 1f, sy);
+            T.Check(r.Active && r.HasSpot && r.ResumeAuto && r.BossName == "보스" && r.Npc == null, "a spot rush starts with the spot as the goal");
+            now += 200;
+            T.Check(r.Update(now) == RushStep.Arrived && !r.Active, "already at the spot: arrives at once");
+            T.Check(Math.Abs(r.TargetX - (sx + 1f)) < 0.01f, "the target is the spot");
+            r.BeginSpot(now, false, "먼 보스", sx + 40f, sy); now += 200;
+            RushStep st = r.Update(now);
+            T.Check(st == RushStep.Moving && r.Active && r.Distance > 30f, "far away: keeps moving (" + st + ")");
+            r.Begin(now, false);
+            T.Check(!r.HasSpot, "a boss rush clears the spot goal");
+        }
+
         // ---------------------------------------------------------------- 대화창
 
         static long _now = 1000;

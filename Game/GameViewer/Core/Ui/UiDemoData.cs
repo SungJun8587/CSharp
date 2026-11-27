@@ -28,6 +28,10 @@ namespace GameViewer.Core.Ui
         public IUiSkillBookSource SkillBookSource = new FixedSkillBookSource(new UiSkillBookInfo());
         public IUiPetSource PetSource = new FixedPetSource(new UiPetInfo());
         public IUiEquipSource EquipSource = new FixedEquipSource(new UiEquipInfo());
+        public IUiAccessorySource AccessorySource = new FixedAccessorySource(new UiAccessoryInfo());
+
+        /// <summary>가방 장비 칸의 [장착]. 서버에 연결돼 있으면 장착을 요청한다(결과는 장비 현황 통지로 화면에 반영). 데모는 아무것도 하지 않는다.</summary>
+        public void WearEquip(int slot, int tier) { ViewerSession s = _sessionFn != null ? _sessionFn() : null; if (s != null) s.WearEquip((byte)slot, (byte)tier); }
         public IUiAdminSource AdminSource = new NoAdminSource();
         public IUiHeroSource HeroSource = new FixedHeroInfo(new UiHeroInfo { Name = "영웅" });
         public IUiPowerSource PowerSource = new FixedPowerSource(new UiPowerInfo());
@@ -91,6 +95,7 @@ namespace GameViewer.Core.Ui
             SkillBookSource = new ServerSkillBookSource(session, nowMs);
             PetSource = new ServerPetSource(session, nowMs);
             EquipSource = new ServerEquipSource(session);
+            AccessorySource = new ServerAccessorySource(session);
             AdminSource = new ServerAdminSource(session);
             ShopBackend = new ServerShopBackend(Goods, session);
             Mailbox.Mails.Clear();                                  // 데모 우편은 지우고 서버가 주는 우편함으로 채운다
@@ -113,7 +118,7 @@ namespace GameViewer.Core.Ui
             m.Register(HeroWindow.WindowId, () => new HeroWindow(HeroSource, EquipSource, PowerSource));
             m.Register(SkillBookWindow.WindowId, () => new SkillBookWindow(SkillBookSource));
             m.Register(PetWindow.WindowId, () => new PetWindow(PetSource));
-            m.Register(InventoryWindow.WindowId, () => new InventoryWindow(Bag, Wallet, InventoryBackend, delegate { return EquipSource.Get(); }));
+            m.Register(InventoryWindow.WindowId, () => new InventoryWindow(Bag, Wallet, InventoryBackend, delegate { return EquipSource.Get(); }, WearEquip, AccessorySource));
             m.Register(ShopWindow.WindowId, () => new ShopWindow("잡화 상점", Goods, Bag, Wallet, ShopBackend));
             m.Register(NpcDialogWindow.WindowId, () => new NpcDialogWindow(NpcTalk));
             m.Register(MailWindow.WindowId, () => new MailWindow(Mailbox, Catalog, MailBackend));

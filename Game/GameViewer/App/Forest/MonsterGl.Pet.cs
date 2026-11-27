@@ -21,8 +21,9 @@ namespace GameViewer.App.Forest
         private sealed class PetGpu
         {
             public volatile PState State = PState.Idle;
-            public PandaMesh Mesh; public uint Vao, Vbo, Ibo, Tex; public int IndexCount;
+            public PandaMesh Mesh; public uint Vao, Vbo, Ibo, Tex, LimbVbo; public int IndexCount;
             public uint Prog; public int UBody, UHead, UMvp, URot, UTex, UTint, UFlash;
+            public readonly int[] ULimb = new int[4]; public int UArm, ULift; public bool Limbs;
             public Bitmap Bmp; public long Stamp = long.MinValue; public int Tier; public bool Hurt;
             public readonly float[] Inst = new float[32];
         }
@@ -69,6 +70,7 @@ namespace GameViewer.App.Forest
                     string err;
                     PandaAssets a = PandaAssets.Load(Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets"), "pandas"), out err);
                     if (a == null || a.Play == null || a.Play.Tex == null) { Log("펫 판다 모델 없음: " + err); Pet.State = PState.Failed; return; }
+                    a.Play.TryAttachLimbs(Path.Combine(Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets"), "pandas"), "panda_play.pmesh"));      // 없으면 통짜로 걷는다(앉은 자세에서 숙이기만)
                     Pet.Mesh = a.Play; Pet.State = PState.Parsed;
                 }
                 catch (Exception ex) { Log("펫 판다 읽기 실패: " + ex.Message); Pet.State = PState.Failed; }
@@ -85,6 +87,8 @@ namespace GameViewer.App.Forest
                 Pet.UBody = Gl.GetUniformLocation(Pet.Prog, "uBody"); Pet.UHead = Gl.GetUniformLocation(Pet.Prog, "uHead");
                 Pet.UMvp = Gl.GetUniformLocation(Pet.Prog, "uMvp"); Pet.URot = Gl.GetUniformLocation(Pet.Prog, "uRot");
                 Pet.UTex = Gl.GetUniformLocation(Pet.Prog, "uTex"); Pet.UTint = Gl.GetUniformLocation(Pet.Prog, "uTint"); Pet.UFlash = Gl.GetUniformLocation(Pet.Prog, "uFlash");
+                for (int i = 0; i < 4; ++i) Pet.ULimb[i] = Gl.GetUniformLocation(Pet.Prog, "uLimb" + i);
+                Pet.UArm = Gl.GetUniformLocation(Pet.Prog, "uArm"); Pet.ULift = Gl.GetUniformLocation(Pet.Prog, "uLift");
                 Pet.Vao = Gl.GenVao(); Pet.Vbo = Gl.GenBuffer(); Pet.Ibo = Gl.GenBuffer();
                 Gl.BindVertexArray(Pet.Vao);
                 Gl.UploadBuffer(Gl.ARRAY_BUFFER, Pet.Vbo, m.V, m.V.Length * 4);
@@ -93,6 +97,12 @@ namespace GameViewer.App.Forest
                 Gl.EnableVertexAttribArray(1); Gl.VertexAttribPointer(1, 3, Gl.FLOAT, 0, st, (IntPtr)12);
                 Gl.EnableVertexAttribArray(2); Gl.VertexAttribPointer(2, 2, Gl.FLOAT, 0, st, (IntPtr)24);
                 Gl.EnableVertexAttribArray(3); Gl.VertexAttribPointer(3, 1, Gl.FLOAT, 0, st, (IntPtr)32);
+                Pet.Limbs = m.HasLimbs;
+                float[] lv = new float[m.VertexCount * 2];                       // 정점별 (팔다리 번호, 가중치). 팔다리가 없으면 모두 0 = 셰이더가 건너뛴다
+                if (m.HasLimbs) for (int i = 0; i < m.VertexCount; ++i) { lv[i * 2] = m.LimbId[i]; lv[i * 2 + 1] = m.LimbW[i] / 255f; }
+                Pet.LimbVbo = Gl.GenBuffer();
+                Gl.UploadBuffer(Gl.ARRAY_BUFFER, Pet.LimbVbo, lv, lv.Length * 4);
+                Gl.EnableVertexAttribArray(4); Gl.VertexAttribPointer(4, 2, Gl.FLOAT, 0, 8, IntPtr.Zero);
                 Gl.UploadBuffer(Gl.ELEMENT_ARRAY_BUFFER, Pet.Ibo, m.I, m.I.Length * 4);
                 Gl.BindVertexArray(0);
                 Pet.IndexCount = m.IndexCount;
@@ -125,6 +135,7 @@ namespace GameViewer.App.Forest
             PandaTroop.Pose q = new PandaTroop.Pose();
             q.X = 0f; q.Z = 0f; q.Yaw = look.Yaw; q.Pitch = look.Pitch; q.Roll = look.Roll; q.Squash = look.Squash; q.Hop = look.Hop;
             q.Nod = look.Nod; q.HeadYaw = look.HeadYaw; q.HeadTilt = look.HeadTilt;
+            float[] ang = new float[9]; PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
             PandaTroop.Compose(Pet.Mesh, PetView.Height, q, 0f, Pet.Inst, 0);        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
 
             MonsterCamera.Build(0f, PetView.Height, _petMvp, _petRot);
@@ -132,6 +143,12 @@ namespace GameViewer.App.Forest
             Gl.UseProgram(Pet.Prog);
             Gl.UniformMatrix4fv(Pet.UBody, 1, 0, SubArray(Pet.Inst, 0)); Gl.UniformMatrix4fv(Pet.UHead, 1, 0, SubArray(Pet.Inst, 16));
             Gl.Mat(Pet.UMvp, _petMvp); Gl.Mat(Pet.URot, _petRot);
+            Gl.Uniform1f(Pet.UArm, ang[4]); Gl.Uniform4f(Pet.ULift, ang[5], ang[6], ang[7], ang[8]);
+            for (int i = 0; i < 4; ++i)
+            {
+                float lc = (float)Math.Cos(ang[i]), ls = (float)Math.Sin(ang[i]);
+                Gl.Uniform4f(Pet.ULimb[i], Pet.Mesh.HasLimbs ? Pet.Mesh.LimbPivot[i * 3 + 1] : 0f, Pet.Mesh.HasLimbs ? Pet.Mesh.LimbPivot[i * 3 + 2] : 0f, lc, ls);
+            }
             Gl.Uniform3f(Pet.UTint, tr, tg, tb); Gl.Uniform1f(Pet.UFlash, hurt ? 1f : 0f);
             Gl.ActiveTexture(Gl.TEXTURE0); Gl.Uniform1i(Pet.UTex, 0); Gl.BindTexture(Gl.TEXTURE_2D, Pet.Tex);
             Gl.BindVertexArray(Pet.Vao);
@@ -145,7 +162,7 @@ namespace GameViewer.App.Forest
 
         private static void ReleasePet()
         {
-            if (Pet.State == PState.Uploaded) { try { Gl.DeleteVao(Pet.Vao); Gl.DeleteBuf(Pet.Vbo); Gl.DeleteBuf(Pet.Ibo); Gl.DeleteTex(Pet.Tex); Gl.DeleteProgram(Pet.Prog); } catch { } }
+            if (Pet.State == PState.Uploaded) { try { Gl.DeleteVao(Pet.Vao); Gl.DeleteBuf(Pet.Vbo); Gl.DeleteBuf(Pet.LimbVbo); Gl.DeleteBuf(Pet.Ibo); Gl.DeleteTex(Pet.Tex); Gl.DeleteProgram(Pet.Prog); } catch { } }
             Pet.Bmp = null; Pet.State = PState.Idle;
         }
     }

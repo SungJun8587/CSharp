@@ -21,6 +21,7 @@ public static class Zone1Map
     public const float VillageX = 100f, VillageY = 100f;         // 서버 시작점(Config/zoneserver_config.json 의 SpawnX/SpawnY)
     public const float BossX = 560f, BossY = 600f, BossClearing = 48f;
     public const float RoadHalf = 3.2f;
+    public const float BambooX = 610f, BambooY = 215f, BambooRx = 100f, BambooRy = 56f;         // 북쪽 숲과 평원이 만나는 곳의 대나무 숲(판다 먹이터). 둘레는 울퉁불퉁하다
 
     private const ushort Grass = 1, Meadow = 2, Dirt = 3, Stone = 4, Sand = 5, Water = 6, Bridge = 7, Forest = 8;
 
@@ -104,6 +105,90 @@ public static class Zone1Map
         Add(Tpl("campfire", a, 2.5f, 2.25f, 0.85f, 0, 0, false, Circle(0, -0.5f, 0.8f)));
     }
 
+    private static void AddBambooTemplates(MapFile m, AtlasFile? a)
+    {
+        void Add(ObjectTemplate t) { m.Templates[t.Name] = t; }
+        Add(Tpl("bamboo_a", a, 10.8f, 10.8f, 0.94f, 3, 2.6f, true, Circle(0, -0.4f, 0.7f)));           // AddBambooArt.py 가 Atlas 에 덧붙인 그림: 줄기가 가늘어 충돌은 작다
+        Add(Tpl("bamboo_b", a, 9f, 10f, 0.94f, 2.5f, 2.4f, true, Circle(0, -0.4f, 0.6f)));
+        Add(Tpl("bamboo_c", a, 5.3f, 6.6f, 0.94f, 1.5f, 1.7f, true, Circle(0, -0.3f, 0.45f)));
+    }
+
+    private static bool InBamboo(float x, float y, float ts, int seed)
+    {
+        float e = Ellipse(x, y, BambooX, BambooY, BambooRx, BambooRy), wob = 0.82f + 0.36f * MapNoise.ValueNoise((int)(x / ts), (int)(y / ts), 9, seed + 61);
+        return e <= wob * wob;
+    }
+
+    /// <summary>
+    /// 대나무 숲: 타원(둘레 잡음) 안의 나무/덤불/바위류를 치우고 바닥을 숲 바닥으로 바꾼 뒤 대나무로 채운다. 길(흙/돌/물/모래/다리 타일), 스폰 중심, 이미 있는 집/소품 둘레는 비운다.
+    /// 이미 있는 맵(m)에 그대로 적용할 수 있고, 두 번 해도 같은 결과다(앞서 놓은 대나무는 지우고 다시 놓는다).
+    /// </summary>
+    /// <summary>대나무 숲 오솔길: 중앙 도로(B)에서 갈라져 숲을 가로지르는 구불구불한 길. 가운데(BambooX, BambooY + 3)에 쉼터 공터가 있다.</summary>
+    public static readonly (float X, float Y)[] BambooTrail = { (338, 322), (400, 296), (455, 268), (505, 244), (550, 230), (610, 218), (655, 212), (695, 196), (722, 172) };
+    public const string BambooRegionName = "대나무 군락";
+    public const float BambooClearingR = 8.5f, TrailHalf = 2.4f;
+
+    public static void AddBambooGrove(MapFile m, int seed = 1)
+    {
+        float ts = m.TileSize; int W = m.Width, H = m.Height;
+        List<(float X, float Y)> trail = Smooth(BambooTrail, 10);
+        float cx0 = BambooX, cy0 = BambooY + 3f;
+        Func<float, float, float> trailDist = (x, y) => Math.Min(DistTo(trail, x, y), (float)Math.Sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0)) - (BambooClearingR - TrailHalf));
+        m.Objects.RemoveAll(o => o.Template.StartsWith("bamboo_"));
+        string[] cleared = { "tree_a", "tree_b", "tree_c", "pine_a", "pine_b", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "stump", "log", "flowers_a", "flowers_b" };
+        m.Objects.RemoveAll(o => Array.IndexOf(cleared, o.Template) >= 0 && (InBamboo(o.X, o.Y, ts, seed) || trailDist(o.X, o.Y) < TrailHalf + 2.2f));       // 오솔길 위와 옆의 나무도 치운다
+        m.Objects.RemoveAll(o => (o.Template == "tuft" || o.Template == "mushrooms") && trailDist(o.X, o.Y) < TrailHalf);       // 길 위의 풀/버섯
+        float x0 = BambooX - BambooRx * 1.3f, x1 = BambooX + BambooRx * 1.3f, y0 = BambooY - BambooRy * 1.3f, y1 = BambooY + BambooRy * 1.3f;
+        for (int y = Math.Max(0, (int)(y0 / ts)); y <= Math.Min(H - 1, (int)(y1 / ts)); ++y)                      // 숲 바닥(짙은 흙)
+            for (int x = Math.Max(0, (int)(x0 / ts)); x <= Math.Min(W - 1, (int)(x1 / ts)); ++x)
+            {
+                ushort cur = m.Tiles[y * W + x];
+                if ((cur == Grass || cur == Meadow) && InBamboo((x + 0.5f) * ts, (y + 0.5f) * ts, ts, seed)) m.Tiles[y * W + x] = Forest;
+            }
+        float tx0 = Math.Min(BambooTrail[0].X, x0) - 8f, ty0 = Math.Min(BambooTrail[0].Y, y0) - 8f, tx1 = Math.Max(BambooTrail[BambooTrail.Length - 1].X, x1) + 8f, ty1 = Math.Max(BambooTrail[0].Y, y1) + 8f;
+        for (int y = Math.Max(0, (int)(ty0 / ts)); y <= Math.Min(H - 1, (int)(ty1 / ts)); ++y)                    // 길 바닥(흙): 물과 다리는 건드리지 않는다
+            for (int x = Math.Max(0, (int)(tx0 / ts)); x <= Math.Min(W - 1, (int)(tx1 / ts)); ++x)
+            {
+                ushort cur = m.Tiles[y * W + x]; if (cur == Water || cur == Bridge || cur == Stone || cur == Sand) continue;
+                if (trailDist((x + 0.5f) * ts, (y + 0.5f) * ts) < TrailHalf) m.Tiles[y * W + x] = Dirt;
+            }
+        List<(float X, float Y)> keep = new List<(float, float)>();
+        foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_") || o.Template == "crate" || o.Template == "sign" || o.Template == "lamp" || o.Template == "barrel" || o.Template == "campfire" || o.Template == "well" || o.Template == "fence_h") keep.Add((o.X, o.Y));
+        m.Regions.RemoveAll(r => r.Name == BambooRegionName);
+        m.Regions.Add(new MapRegion { Name = BambooRegionName, Icon = "bamboo", Desc = "판다가 좋아하는 대나무 숲. 오솔길을 따라 걸어 보세요.", X = BambooX, Y = BambooY, Rx = BambooRx, Ry = BambooRy });
+        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = x0, MinY = y0, MaxX = x1, MaxY = y1, Density = 4f, Seed = seed * 11 + 31,
+            Reject = (x, y) =>
+            {
+                if (!InBamboo(x, y, ts, seed)) return true;
+                float td = trailDist(x, y);
+                if (td < TrailHalf + 1.6f) return true;                                                          // 길과 길 옆 한 줄은 비운다
+                if (td < TrailHalf + 4.5f && MapNoise.ValueNoise((int)(x * 3f), (int)(y * 3f), 2, seed + 71) < 0.55f) return true;        // 그 바깥은 성기게(길이 터널처럼 보이게)
+                int cx = (int)(x / ts), cy = (int)(y / ts);
+                for (int dy = -2; dy <= 2; ++dy) for (int dx = -2; dx <= 2; ++dx)                                // 길/물/돌 타일 둘레(약 4 단위)는 비운다
+                {
+                    ushort t = m.TileAt(cx + dx, cy + dy);
+                    if (t != Grass && t != Meadow && t != Forest) return true;
+                }
+                foreach ((float X, float Y) k in keep) if (Math.Abs(k.X - x) < 9f && Math.Abs(k.Y - y) < 8f) return true;
+                foreach (SpawnArea sp in m.Spawns) if ((x - sp.X) * (x - sp.X) + (y - sp.Y) * (y - sp.Y) < sp.Radius * sp.Radius * 0.72f) return true;
+                return false;
+            }, Only = new[] { "bamboo_a", "bamboo_b", "bamboo_c" } }));
+    }
+
+    /// <summary>이미 설치된 존 1 맵(Maps/zone1.map.json)에 대나무 숲만 더해 저장하고 Block.json/World.xlsx 를 다시 내보낸다. 다른 곳은 그대로다.</summary>
+    public static bool InstallBamboo(string dataDir, out string error, int seed = 1)
+    {
+        string mapsDir = System.IO.Path.Combine(dataDir, "Maps"), mapPath = System.IO.Path.Combine(mapsDir, "zone1.map.json");
+        AtlasFile? atlas = null; string atlasPath = System.IO.Path.Combine(mapsDir, "Atlas.json");
+        if (System.IO.File.Exists(atlasPath)) atlas = AtlasFile.Load(atlasPath, out _);
+        MapFile? m = MapIo.Load(mapPath, out error); if (m == null) return false;
+        AddBambooTemplates(m, atlas); AddBambooGrove(m, seed);
+        if (!MapIo.Save(mapPath, m, out error)) return false;
+        string xlsx = System.IO.Path.Combine(dataDir, "World.xlsx");
+        if (System.IO.File.Exists(xlsx) && !BlockExport.ExportToXlsx(m, xlsx, out error)) return false;
+        return BlockExport.ExportToDirectory(m, dataDir, out error);
+    }
+
     // 스폰 구성: (몬스터, 마릿수, x, y, 반경). 마을에서 멀수록 센 몬스터.
     private static readonly (uint Monster, uint Count, float X, float Y, float R)[] SpawnPlan =
     {
@@ -129,6 +214,7 @@ public static class Zone1Map
         m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_bridge", Color = 0x8a6238, Priority = 9, Blend = false });
         m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_forest", Color = 0x2c5a34, Priority = 3 });
         AddTemplates(m, atlas);
+        AddBambooTemplates(m, atlas);
 
         // ---- 도로, 강, 호수
         var roadA = Smooth(new (float, float)[] { (100, 100), (200, 80), (320, 52), (430, 72), (490, 40), (500, 0) });
@@ -268,6 +354,8 @@ public static class Zone1Map
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 200, MaxY = 200, Density = 0.55f, Seed = seed * 11 + 12,
             Reject = (x, y) => { if (!Near(x, y, VillageX, VillageY, 96f) || Near(x, y, VillageX, VillageY, 30f)) return true; foreach (var r in roads) if (DistTo(r, x, y) < RoadHalf + 2.2f) return true; foreach ((float X, float Y) k in keep) if (Math.Abs(k.X - x) < 11f && Math.Abs(k.Y - y) < 9f) return true; return false; },
             Only = new[] { "bush_a", "bush_b", "flowers_a", "flowers_b", "tree_c", "tree_a" } }));
+
+        AddBambooGrove(m, seed);
 
         // ---- 스폰
         foreach (var sp in SpawnPlan) m.Spawns.Add(new SpawnArea { MonsterId = sp.Monster, Count = sp.Count, X = sp.X, Y = sp.Y, Radius = sp.R });

@@ -31,6 +31,10 @@ public static class Program
         if (only == null || "admin".Contains(only, StringComparison.OrdinalIgnoreCase)) AdminTests.Run();
         if (only == null || "combatsim".Contains(only, StringComparison.OrdinalIgnoreCase)) CombatSimTests.Run();
         if (only == null || "equip".Contains(only, StringComparison.OrdinalIgnoreCase)) EquipTests.Run();
+        if (only == null || "equipdrop".Contains(only, StringComparison.OrdinalIgnoreCase)) EquipDropTests.Run();
+        if (only == null || "accessory".Contains(only, StringComparison.OrdinalIgnoreCase)) AccessoryTests.Run();
+        if (only == null || "autosave".Contains(only, StringComparison.OrdinalIgnoreCase)) AutoSaveTests.Run();
+        if (only == null || "autosave".Contains(only, StringComparison.OrdinalIgnoreCase)) { AutoSaveTests.RunLinkDown(); AutoSaveTests.RunStaleState(); }
         if (only == null || "powerpreview".Contains(only, StringComparison.OrdinalIgnoreCase)) PowerPreviewTests.Run();
         if (only == null || "mail".Contains(only, StringComparison.OrdinalIgnoreCase)) MailTests.Run();
         if (only == null || "entry".Contains(only, StringComparison.OrdinalIgnoreCase)) EntryTests.Run();

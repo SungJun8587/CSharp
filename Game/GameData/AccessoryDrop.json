@@ -1,0 +1,484 @@
+{
+  "AccessoryDrop": [
+    {
+      "MonsterId": 1,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 2,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 3,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 4,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 5,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 6,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 7,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 8,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 9,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 10,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 11,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 12,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 12,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 13,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 13,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 14,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 15,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 16,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 16,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 17,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 17,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 18,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 18,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 19,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 19,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 20,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 20,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 21,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 21,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 22,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 22,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 23,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 23,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 24,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 24,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 25,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 26,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 27,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 28,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 29,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 30,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 31,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 32,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 33,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 34,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 35,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 36,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 37,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 38,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 38,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 39,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 39,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 40,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 40,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 41,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 41,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 42,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 42,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 43,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 43,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 44,
+      "Kind": 255,
+      "Tier": 1,
+      "ChancePermille": 18
+    },
+    {
+      "MonsterId": 44,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 6
+    },
+    {
+      "MonsterId": 45,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 45,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 46,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 46,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 47,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 47,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 48,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 48,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 49,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 12
+    },
+    {
+      "MonsterId": 49,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 4
+    },
+    {
+      "MonsterId": 101,
+      "Kind": 255,
+      "Tier": 2,
+      "ChancePermille": 90
+    },
+    {
+      "MonsterId": 101,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 24
+    },
+    {
+      "MonsterId": 108,
+      "Kind": 255,
+      "Tier": 3,
+      "ChancePermille": 90
+    },
+    {
+      "MonsterId": 108,
+      "Kind": 255,
+      "Tier": 4,
+      "ChancePermille": 24
+    },
+    {
+      "MonsterId": 121,
+      "Kind": 255,
+      "Tier": 4,
+      "ChancePermille": 120
+    },
+    {
+      "MonsterId": 121,
+      "Kind": 255,
+      "Tier": 5,
+      "ChancePermille": 30
+    },
+    {
+      "MonsterId": 122,
+      "Kind": 255,
+      "Tier": 5,
+      "ChancePermille": 120
+    },
+    {
+      "MonsterId": 122,
+      "Kind": 255,
+      "Tier": 6,
+      "ChancePermille": 24
+    }
+  ]
+}

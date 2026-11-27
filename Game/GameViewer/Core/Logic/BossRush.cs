@@ -29,6 +29,9 @@ namespace GameViewer.Core.Logic
         public bool ResumeAuto;                 // 시작할 때 자동 전투가 켜져 있었으면, 끝난 뒤 이어 간다
         public ulong BossId;                    // 시야에 보스가 있으면 그 보스(없으면 0)
         public string BossName = "";
+        public bool HasSpot;                    // 월드맵에서 고른 보스 위치(SpotX, SpotY)로 간다. 보스가 시야에 들어와도 그 위치를 향한다
+        public float SpotX, SpotY;
+        public bool IsPlace;                    // 보스가 아니라 지도에서 찍은 지점으로 가는 이동(배너/연출이 '보스 돌진'이 아니라 '이동'으로 보인다)
         public NpcRow Npc;                      // 보스 대신 이 NPC 에게 간다(NPC 안내). 도착 거리는 NpcLogic.TalkRange. 보스 돌진을 시작하면 비워진다
 
         // ---- 화면 표시용(읽기 전용으로 쓴다): 목표 위치, 남은 거리, 처음 거리, 시작 시각, 남은 경유점
@@ -49,7 +52,7 @@ namespace GameViewer.Core.Logic
             ResumeAuto = Active ? ResumeAuto : resumeAuto;
             Active = true; _startMs = now; _nextThink = 0; _nextSend = 0; _replanAfter = 0;
             _path = null; _pi = 0; _goalX = float.NaN; _goalY = float.NaN; BossId = 0; BossName = "";
-            Npc = null; Distance = 0f; StartDistance = 0f; AtSpawn = false; LastEnd = RushStep.None;
+            Npc = null; HasSpot = false; IsPlace = false; Distance = 0f; StartDistance = 0f; AtSpawn = false; LastEnd = RushStep.None;
             _seenCorrect = _s.World.LastCorrectMs;
         }
 
@@ -59,6 +62,15 @@ namespace GameViewer.Core.Logic
             Begin(now, resumeAuto);
             Npc = npc; BossName = npc.Name;
         }
+
+        /// <summary>월드맵에서 고른 보스 위치로 간다(같은 이동/취소/위험 규칙). 위치 가까이(SpotArrive) 들면 Arrived.</summary>
+        public void BeginSpot(long now, bool resumeAuto, string name, float x, float y, bool place = false)
+        {
+            Begin(now, resumeAuto);
+            IsPlace = place; HasSpot = true; SpotX = x; SpotY = y; BossName = name ?? "";
+        }
+
+        public const float SpotArrive = 3.0f;
 
         public void Cancel() { if (Active) LastEnd = RushStep.Cancelled; Active = false; _path = null; }
 
@@ -101,13 +113,20 @@ namespace GameViewer.Core.Logic
             WorldModel w = _s.World;
             float sx, sy; w.Self.PosAt(now, out sx, out sy);
             float gx, gy;
-            Entity boss = Npc != null ? null : FindBoss(now, sx, sy);
+            Entity boss = Npc != null || HasSpot ? null : FindBoss(now, sx, sy);
             if (Npc != null)
             {
                 float dist = Dist(sx, sy, Npc.X, Npc.Y);
                 BossId = 0; BossName = Npc.Name; TargetX = Npc.X; TargetY = Npc.Y; AtSpawn = false; Track(dist);
                 if (dist <= NpcLogic.TalkRange - ArriveSlack) { End(RushStep.Arrived); _s.StopMoving(now); return RushStep.Arrived; }
                 NpcLogic.StandPoint(Npc, sx, sy, out gx, out gy);
+            }
+            else if (HasSpot)
+            {
+                float dist = Dist(sx, sy, SpotX, SpotY);
+                BossId = 0; TargetX = SpotX; TargetY = SpotY; AtSpawn = true; Track(dist);
+                if (dist <= SpotArrive) { End(RushStep.Arrived); _s.StopMoving(now); return RushStep.Arrived; }
+                gx = SpotX; gy = SpotY;
             }
             else if (boss != null)
             {

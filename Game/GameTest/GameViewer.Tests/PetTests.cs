@@ -90,7 +90,26 @@ namespace GameViewer.Tests
             T.Check(p.Look.Moving, "moving while the hero walks");
             for (int i = 0; i < 90; ++i) { now += 33; p.Update(now, hx, 10, 1, 0, 0f, false); }
             T.Check(!p.Look.Moving, "stops when it reaches its spot");
+            T.Check(Math.Abs(p.Look.Pitch) < 0.2f && p.Look.Nod > -0.3f, "sits upright once it stops: pitch=" + p.Look.Pitch);
+            for (int i = 0; i < 40; ++i) { now += 33; hx += 6f * 0.033f; p.Update(now, hx, 10, 1, 0, 6f, false); }
+            T.Check(p.Look.Moving && p.Look.Pitch > PetFollow.QuadPitch * 0.8f && p.Look.Nod < PetFollow.QuadNod * 0.8f, "leans onto its front paws while following: pitch=" + p.Look.Pitch);
+            float g0 = p.Look.Gait; p.Update(now + 33, hx + 0.2f, 10, 1, 0, 6f, false);
+            T.Check(p.Look.Quad > 0.9f && p.Look.Gait != g0, "gait phase advances while walking: quad=" + p.Look.Quad);
+            now += 33; hx += 0.2f;
+            for (int i = 0; i < 40; ++i) { now += 33; p.Update(now, hx, 10, 1, 0, 0f, false); }
             T.Check(p.X < hx, "stands behind the hero");
+            // 오래 걸으면 네 발과 엉덩이로 걷기를 번갈아 한다(둘의 합은 1 을 넘지 않는다)
+            float maxQ = 0f, maxW = 0f, maxSum = 0f; int switches = 0; bool wasW = false;
+            for (int i = 0; i < 600; ++i)
+            {
+                now += 33; hx += 6f * 0.033f; p.Update(now, hx, 10, 1, 0, 6f, false);
+                maxQ = Math.Max(maxQ, p.Look.Quad); maxW = Math.Max(maxW, p.Look.Waddle); maxSum = Math.Max(maxSum, p.Look.Quad + p.Look.Waddle);
+                bool w = p.Look.Waddle > 0.5f; if (w != wasW) { ++switches; wasW = w; }
+            }
+            T.Check(maxQ > 0.95f && maxW > 0.95f && switches >= 2 && maxSum <= 1.001f, "alternates four-legged and sitting walks: q=" + maxQ + " w=" + maxW + " switches=" + switches + " sum=" + maxSum);
+            for (int i = 0; i < 40; ++i) { now += 33; p.Update(now, hx, 10, 1, 0, 0f, false); }
+            T.Check(p.Look.Quad < 0.01f && p.Look.Waddle < 0.01f, "sits again when it stops");
+            
 
             // 순간이동(멀리 이동): 달려오지 않고 곁으로 옮긴다
             now += 33; p.Update(now, 400, 300, 1, 0, 6f, false);

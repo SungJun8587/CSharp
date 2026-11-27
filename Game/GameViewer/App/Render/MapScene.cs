@@ -293,7 +293,7 @@ namespace GameViewer.App.Render
         private static float Sway(string sprite, MapObject o, float heightPx, long now)
         {
             float amp;
-            if (sprite.StartsWith("tree_")) amp = 0.012f; else if (sprite.StartsWith("pine_")) amp = 0.008f;
+            if (sprite.StartsWith("tree_")) amp = 0.012f; else if (sprite.StartsWith("pine_")) amp = 0.008f; else if (sprite.StartsWith("bamboo_")) amp = 0.02f;
             else if (sprite == "tuft" || sprite.StartsWith("flowers_")) amp = 0.07f; else if (sprite.StartsWith("bush_")) amp = 0.02f;
             else return 0f;
             double ph = o.X * 0.37 + o.Y * 0.21;

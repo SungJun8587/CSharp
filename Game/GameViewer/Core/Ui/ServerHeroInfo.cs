@@ -39,7 +39,7 @@ namespace GameViewer.Core.Ui
 
             h.Level = s.World.MyLevel; h.MaxLevel = s.World.MyMaxLevel; h.Exp = s.World.MyExp; h.ExpToNext = s.World.MyExpToNext;
             h.CombatPower = s.World.MyCombatPower;
-            h.Nickname = s.World.SelfName ?? "";
+            h.Nickname = s.World.MyNickname;
             h.RankName = s.World.RankKnown ? d.RankName(s.World.MyRank) : ""; h.Merit = s.World.MyMerit; h.Rank = s.World.MyRank;
             h.RankMerit = 0; h.NextRankMerit = 0; h.NextRankName = "";
             if (s.World.RankKnown && s.World.MyRank < d.Ranks.Count)

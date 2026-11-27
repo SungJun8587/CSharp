@@ -34,6 +34,7 @@ namespace GameViewer.Core.Logic
         public int AutoPotionMpPercent = 30;    // 자동 마나 물약 기준 (최대 MP 의 %, 10..90)
         public PotionPolicy PotionPolicy = PotionPolicy.NormalFirst;   // 일반/고급 물약 중 무엇을 먼저 쓸지 (단축키와 자동 사용 공통)
         public string LastServer = "";          // 마지막으로 고른 서버 이름
+        public bool AutoLogin = true;           // 계정 로그인 화면의 '자동 로그인': 로그인한 토큰과 캐릭터를 기억해 다음 실행에 로그인 화면 없이 바로 들어간다
         public KeyBindings Keys = new KeyBindings();
 
         /// <summary>품질 단계별로 그리는 것: 낮음은 대기 연출과 비네트를 생략, 중간은 대기 연출만 생략, 높음은 전부.</summary>
@@ -108,6 +109,7 @@ namespace GameViewer.Core.Logic
             sb.Append("  \"AutoPickup\": " + B(AutoPickup) + ",\r\n");
             sb.Append("  \"PotionPolicy\": " + ((int)PotionPolicy).ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"LastServer\": \"" + LastServer.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\",\r\n");
+            sb.Append("  \"AutoLogin\": " + B(AutoLogin) + ",\r\n");
             sb.Append("  \"Keys\": " + Keys.ToJson() + "\r\n");
             sb.Append("}\r\n");
             return sb.ToString();
@@ -139,6 +141,7 @@ namespace GameViewer.Core.Logic
                 AutoPickup = MiniJson.Bool(o, "AutoPickup", AutoPickup);
                 PotionPolicy = (PotionPolicy)(int)MiniJson.Num(o, "PotionPolicy", (int)PotionPolicy);
                 LastServer = MiniJson.Str(o, "LastServer", LastServer);
+                AutoLogin = MiniJson.Bool(o, "AutoLogin", AutoLogin);
                 object ko;
                 if (o.TryGetValue("Keys", out ko)) Keys.FromObject(MiniJson.AsObject(ko));
                 Normalize();

@@ -227,7 +227,7 @@ namespace GameViewer.Tests
         public static void Keys()
         {
             KeyBindings k = new KeyBindings();
-            T.Eq(26, KeyBindings.ActionCount, "window-opening actions have no hotkeys");
+            T.Eq(23, KeyBindings.ActionCount, "window-opening actions have no hotkeys");
             HashSet<int> seen = new HashSet<int>();
             bool unique = true;
             for (int i = 0; i < KeyBindings.ActionCount; ++i) if (!seen.Add(k.Get((BindAction)i))) unique = false;

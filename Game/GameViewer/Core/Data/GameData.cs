@@ -118,7 +118,8 @@ namespace GameViewer.Core.Data
         public readonly List<BlockRow> Blocks = new List<BlockRow>();      // 선택한 존(의 지형)의 것만
         public readonly List<RankRow> Ranks = new List<RankRow>();         // Rank 표(번호 순. 없으면 비어 있다 = 계급 기능 없음)
         public string RankName(uint rank) { return rank < Ranks.Count ? Ranks[(int)rank].Name : ""; }
-        public GameViewer.Core.Logic.EquipBonusTable Equips = GameViewer.Core.Logic.EquipBonusTable.CreateDefault();      // 장비 능력치(Equip.json, 없으면 서버의 내장 기본표와 같은 값)
+        public GameViewer.Core.Logic.AccessoryTable Accessories = new GameViewer.Core.Logic.AccessoryTable();      // 장신구 효과(Accessory.json, 없으면 비어 있음)
+    public GameViewer.Core.Logic.EquipBonusTable Equips = GameViewer.Core.Logic.EquipBonusTable.CreateDefault();      // 장비 능력치(Equip.json, 없으면 서버의 내장 기본표와 같은 값)
         public readonly List<NpcRow> Npcs = new List<NpcRow>();            // 선택한 존의 NPC(Npc 표, 선택 사항)
         public readonly List<SpawnRow> Spawns = new List<SpawnRow>();      // 선택한 존의 것만
         public readonly Dictionary<uint, uint> ZoneMinLevels = new Dictionary<uint, uint>();      // ZoneRule 의 입장 최소 레벨(모든 존)
@@ -330,6 +331,13 @@ namespace GameViewer.Core.Data
                 uint slot = U(o, "Slot"), tier = U(o, "Tier");
                 if (slot >= GameViewer.Core.Logic.EquipBonusTable.Slots || tier < 1 || tier > GameViewer.Core.Logic.EquipBonusTable.MaxTier) continue;
                 d.Equips.Set((int)slot, (int)tier, new GameViewer.Core.Logic.EquipBonus { Attack = U(o, "AttackPermille"), Defense = U(o, "DefensePermille"), Hp = U(o, "HpPermille"), Mp = U(o, "MpPermille") });
+            }
+            // 장신구(Accessory)도 선택 사항이다: 없으면 장신구 창이 정보 없음으로 보인다
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Accessory", true))
+            {
+                uint kind = U(o, "Kind"), tier = U(o, "Tier");
+                if (kind >= GameViewer.Core.Logic.AccessoryTable.Kinds || tier < 1 || tier > GameViewer.Core.Logic.AccessoryTable.MaxTier) continue;
+                d.Accessories.Set((int)kind, (int)tier, new GameViewer.Core.Logic.AccessoryBonus { Attack = U(o, "AttackPermille"), Defense = U(o, "DefensePermille"), Hp = U(o, "HpPermille"), Mp = U(o, "MpPermille"), Exp = U(o, "ExpPermille"), Merit = U(o, "MeritPermille"), Speed = U(o, "SpeedPermille") });
             }
             // NPC(Npc)도 선택 사항이다
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Npc", true))

@@ -46,6 +46,16 @@ public sealed class ZonePlayer : ZoneEntity
     public readonly byte[] Equip = new byte[EquipData.Slots];
     public readonly byte[] EquipOwned = new byte[EquipData.Slots];      // 부위별로 갖고 있는 단계(비트 1 << 단계). 입을 수 있는 것은 여기 있는 것뿐이다
 
+    /// <summary>낀 장신구의 종류(0 반지, 1 목걸이, 2 귀걸이, 3 부적, 4 징표, 5 발찌)와 단계(0 = 안 낌). 존 스레드에서만 바꾼다.</summary>
+    public byte AccKind, AccTier;
+    public readonly byte[] AccOwned = new byte[AccessoryData.Kinds];    // 종류별로 갖고 있는 단계(비트 1 << 단계). 낄 수 있는 것은 여기 있는 것뿐이다
+
+    /// <summary>전투 중으로 보는 시각의 끝(존 논리 시간, 0 = 전투한 적 없음): 마지막으로 때리거나 맞은 때 + AccessoryData.CombatLockMs. 장신구 교체 제한(전투 중 금지)이 쓴다. 존 스레드에서만 바꾼다.</summary>
+    internal ulong CombatUntilMs { get; set; }
+
+    /// <summary>장신구 획득 보너스(경험치/공적치)의 정수로 떨어지지 않은 나머지(천분의 몇). 접속 동안만 들고 있으며 저장하지 않는다(1 미만이라 잃어도 무방).</summary>
+    internal uint ExpBonusCarry, MeritBonusCarry;
+
     /// <summary>쌓은 공적치(누적). 진급해도 줄지 않고 다음 계급의 요구량과 견준다. 존 스레드에서만 바꾼다.</summary>
     public uint Merit { get; internal set; }
 

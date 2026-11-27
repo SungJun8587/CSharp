@@ -1,6 +1,6 @@
 ﻿// CombatSimPackets.cs : 관리 도구의 전투력 시험 패킷. Packet.xlsx(생성 코드)가 아니라 손으로 쓴 파일이다.
 // 타입 번호는 계급(2068~2070) 다음인 2071~2072를 쓴다. 입력을 바꿔 보는 시험은 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절하고, 내 현재 값만 보는 UseCurrent 는 항상 답한다.
-// 요청은 입력(레벨, 판다 단계/레벨, 계급, 스킬 수)과 선택적 가중치를 보내고, 응답은 실제로 쓴 입력과 단계별 능력치, 항목별 전투력을 돌려준다.
+// 요청은 입력(레벨, 판다 단계/레벨, 계급, 부위별 장비 단계, 낀 장신구 종류/단계, 스킬 수)과 선택적 가중치를 보내고, 응답은 실제로 쓴 입력과 단계별 능력치, 항목별 전투력을 돌려준다.
 // UseCurrent 면 서버가 영웅의 현재 값(지금 전투력을 만든 값)을 입력으로 쓰고 서버 가중치를 쓴다. 캐릭터는 바뀌지 않는다(읽기 전용).
 using System;
 using System.Buffers.Binary;
@@ -48,16 +48,18 @@ public struct CombatSimTerms
 }
 
 /// <summary>
-/// 전투력 시험 요청. [헤더 4][flags u8][petTier u8][rank u8][pad 1][level u32][petLevel u32][skillCount u32][가중치 6 x f64]
+/// 전투력 시험 요청. [헤더 4][flags u8][petTier u8][rank u8][pad 1][level u32][petLevel u32][skillCount u32][가중치 6 x f64][장비 단계 u8 x 5(부위별, 0 = 안 입음)][장신구 종류 u8][장신구 단계 u8(0 = 안 낌)][pad 1]
 /// flags: 1 = UseCurrent(입력을 서버가 영웅의 현재 값으로 채운다), 2 = HasWeights(가중치 덮어쓰기. 순서: 공격, 방어, 체력, MP, 회복, 스킬)
 /// </summary>
 public struct ZcCombatSimReq : IPacket
 {
-    public const int Size = 68;
+    public const int Size = 76;
     public const byte FlagUseCurrent = 1, FlagHasWeights = 2;
     static int IPacket.PacketSize => Size;
 
     public byte Flags, PetTier, Rank;
+    public byte AccKind, AccTier;                   // 낀 장신구(단계 0 이면 종류는 0 으로 본다)
+    public byte[]? Equip;                           // 부위별 입은 단계(EquipData.Slots 칸, null 이면 모두 0)
     public uint Level, PetLevel, SkillCount;
     public double Offense, Defense, Hp, Mp, Regen, Skill;
 
@@ -78,6 +80,9 @@ public struct ZcCombatSimReq : IPacket
         BinaryPrimitives.WriteDoubleLittleEndian(p.Slice(44), Mp);
         BinaryPrimitives.WriteDoubleLittleEndian(p.Slice(52), Regen);
         BinaryPrimitives.WriteDoubleLittleEndian(p.Slice(60), Skill);
+        if (Equip != null)
+            Equip.AsSpan(0, Math.Min(Equip.Length, ZcEquipNotify.Slots)).CopyTo(p.Slice(68));
+        p[73] = AccKind; p[74] = AccTier;
         return Size;
     }
 
@@ -98,6 +103,8 @@ public struct ZcCombatSimReq : IPacket
             Mp = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(44)),
             Regen = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(52)),
             Skill = BinaryPrimitives.ReadDoubleLittleEndian(p.Slice(60)),
+            AccKind = p[73], AccTier = p[74],
+            Equip = p.Slice(68, ZcEquipNotify.Slots).ToArray(),
         };
         return true;
     }
@@ -112,18 +119,20 @@ public struct CombatSimStage
 /// <summary>
 /// 전투력 시험 결과. 실패(Result != Ok)면 나머지는 0 이다.
 /// [헤더 4][result u8][petTier u8][rank u8][pad 1][level u32][petLevel u32][skillCount u32][interval u32][hpRegen i32][mpRegen i32]
-/// [단계 4 x (maxHp, attack, defense, maxMp i32)(기본, 레벨 배율, + 판다, + 계급 = 최종)][쓴 가중치 6 x f64][시험 항목 52][지금 항목 52]
+/// [단계 5 x (maxHp, attack, defense, maxMp i32)(기본, 레벨 배율, + 판다, + 장비·장신구, + 계급 = 최종)][쓴 가중치 6 x f64][시험 항목 52][지금 항목 52][쓴 장비 단계 u8 x 5][쓴 장신구 종류 u8][쓴 장신구 단계 u8][pad 1]
 /// 입력 칸은 실제로 쓴 값이다(UseCurrent 면 영웅의 현재 값). "지금"은 서버 가중치와 실제 능력치로 낸 값이라 영웅이 받은 전투력과 같다.
 /// </summary>
 public struct ZcCombatSimRes : IPacket
 {
-    public const int Size = 4 + 4 + 12 + 12 + 64 + 48 + CombatSimTerms.Size * 2;
+    public const int Size = 4 + 4 + 12 + 12 + 80 + 48 + CombatSimTerms.Size * 2 + 8;
     static int IPacket.PacketSize => Size;
 
     public byte Result, PetTier, Rank;
+    public byte AccKind, AccTier;                   // 실제로 쓴 장신구
+    public byte[]? Equip;                           // 실제로 쓴 부위별 장비 단계(EquipData.Slots 칸)
     public uint Level, PetLevel, SkillCount, AttackIntervalMs;
     public int HpRegen, MpRegen;
-    public CombatSimStage Base, Scaled, WithPet, Final;
+    public CombatSimStage Base, Scaled, WithPet, WithEquip, Final;
     public double WOffense, WDefense, WHp, WMp, WRegen, WSkill;
     public CombatSimTerms Simulated, Current;
 
@@ -139,7 +148,7 @@ public struct ZcCombatSimRes : IPacket
         BinaryPrimitives.WriteInt32LittleEndian(p.Slice(24), HpRegen);
         BinaryPrimitives.WriteInt32LittleEndian(p.Slice(28), MpRegen);
         int o = 32;
-        foreach (CombatSimStage st in new[] { Base, Scaled, WithPet, Final })
+        foreach (CombatSimStage st in new[] { Base, Scaled, WithPet, WithEquip, Final })
         {
             BinaryPrimitives.WriteInt32LittleEndian(p.Slice(o), st.MaxHp);
             BinaryPrimitives.WriteInt32LittleEndian(p.Slice(o + 4), st.Attack);
@@ -154,6 +163,10 @@ public struct ZcCombatSimRes : IPacket
         }
         Simulated.Write(p.Slice(o));
         Current.Write(p.Slice(o + CombatSimTerms.Size));
+        o += CombatSimTerms.Size * 2;
+        if (Equip != null)
+            Equip.AsSpan(0, Math.Min(Equip.Length, ZcEquipNotify.Slots)).CopyTo(p.Slice(o));
+        p[o + 5] = AccKind; p[o + 6] = AccTier;
         return Size;
     }
 
@@ -179,11 +192,14 @@ public struct ZcCombatSimRes : IPacket
         v.AttackIntervalMs = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(20));
         v.HpRegen = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(24));
         v.MpRegen = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(28));
-        v.Base = ReadStage(p, 32); v.Scaled = ReadStage(p, 48); v.WithPet = ReadStage(p, 64); v.Final = ReadStage(p, 80);
-        v.WOffense = ReadW(p, 96); v.WDefense = ReadW(p, 104); v.WHp = ReadW(p, 112); v.WMp = ReadW(p, 120); v.WRegen = ReadW(p, 128); v.WSkill = ReadW(p, 136);
-        int o = 144;
+        v.Base = ReadStage(p, 32); v.Scaled = ReadStage(p, 48); v.WithPet = ReadStage(p, 64); v.WithEquip = ReadStage(p, 80); v.Final = ReadStage(p, 96);
+        v.WOffense = ReadW(p, 112); v.WDefense = ReadW(p, 120); v.WHp = ReadW(p, 128); v.WMp = ReadW(p, 136); v.WRegen = ReadW(p, 144); v.WSkill = ReadW(p, 152);
+        int o = 160;
         v.Simulated = CombatSimTerms.Read(p.Slice(o));
         v.Current = CombatSimTerms.Read(p.Slice(o + CombatSimTerms.Size));
+        o += CombatSimTerms.Size * 2;
+        v.Equip = p.Slice(o, ZcEquipNotify.Slots).ToArray();
+        v.AccKind = p[o + 5]; v.AccTier = p[o + 6];
         return true;
     }
 }

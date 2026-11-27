@@ -21,6 +21,9 @@ namespace GameViewer.Core.Logic
         public float Nod, HeadYaw, HeadTilt;            // 머리: 끄덕임(+ = 숙임), 두리번, 갸웃(rad)
         public bool Rolling;                            // 공격으로 굴러가는 중(그림자/먼지 연출용)
         public bool Moving;                             // 따라가며 뛰는 중
+        public float Quad;                              // 네 발로 걷는 정도(0..1)
+        public float Waddle;                            // 엉덩이로 걷는 정도(0..1). Quad + Waddle <= 1, 둘 다 0 이면 앉은 자세
+        public float Gait;                              // 걸음 위상(rad): 걸은 거리에 비례, PetLimbs.Angles 가 팔다리 각도로 바꾼다
         // 공격 장면 연출용(장면이 아니면 Phase = None, 나머지는 0)
         public PetPhase Phase;                          // 지금 단계
         public float PhaseT;                            // 그 단계 안의 진행(0..1)
@@ -71,6 +74,10 @@ namespace GameViewer.Core.Logic
         public const float SnapDist = 18f;              // 이보다 멀어지면 달려오지 않고 자리로 옮긴다(순간이동/부활)
         public const float MinRun = 4.5f, MaxRun = 16f; // 따라갈 때 속도 범위(월드 단위/초)
         public const float WobbleHz = 2.6f;             // 뒤뚱거림 횟수(초당)
+        public const float QuadPitch = 1.40f;           // 따라가며 걸을 때 몸을 앞으로 숙이는 각도(rad, 약 80도): 등이 땅과 나란한 네 발 자세
+        public const float QuadNod = -1.10f;            // 몸을 숙인 만큼 고개를 들어 앞을 본다(끄덕임 음수 = 듦)
+        public const float WaddlePitch = 0.25f, WaddleNod = -0.10f;    // 엉덩이로 걸을 때: 몸을 거의 세운 채 고개를 살짝 들고 아장아장
+        public const float QuadInSec = 0.18f, QuadOutSec = 0.30f, StyleSec = 0.30f;      // 앉은 자세 -> 네 발 자세 / 네 발 -> 앉은 자세로 바뀌는 데 걸리는 시간
 
         public const float AttackRollSpeed = 14f;       // 대상으로 구르는 속도
         public const float AttackMaxMs = 1000f;         // 구르는 구간의 최대 길이(멀어도 이 안에 닿는다)
@@ -87,6 +94,12 @@ namespace GameViewer.Core.Logic
         private float _x, _y, _yaw, _afx, _afy = 1f;    // 자리, 바라봄, 부드럽게 따라가는 영웅 방향
         private bool _moving;
         private float _walk;                             // 걸은 거리(걸음 위상)
+        private float _quad;                             // 걷는 정도(0 = 앉은 자세, 1 = 걷는 자세)
+        private float _style;                            // 걷는 방식(0 = 네 발, 1 = 엉덩이로). 걷는 정도와 곱해 Quad/Waddle 이 된다
+        private bool _scoot;                             // 지금 정한 걷는 방식이 엉덩이로 걷기인가
+        private float _modeT;                            // 지금 방식으로 걸은 시간(초)
+        private int _modeN;                              // 방식을 바꾼 횟수(다음에 얼마나 오래 걸을지 정하는 데 쓴다)
+        private float _ph;                               // 걸음 위상(rad): 걸은 거리 / 한 걸음 거리 x 2 pi, 방식마다 한 걸음 거리가 다르다
         private bool _dead;
         private float _hx, _hy;                          // 마지막으로 받은 영웅 자리
         private float _side = 1f;                        // 영웅 가림을 피할 때 서는 쪽(+1 오른쪽, -1 왼쪽)
@@ -107,7 +120,7 @@ namespace GameViewer.Core.Logic
         /// <summary>펫이 없어졌다(해제/존 이동). 다시 Update 를 받으면 영웅 곁에서 새로 시작한다.</summary>
         public void Reset()
         {
-            _active = false; _atk = false; _moving = false; _walk = 0f; Look = default(PetLook);
+            _active = false; _atk = false; _moving = false; _walk = 0f; _quad = 0f; _style = 0f; _scoot = false; _modeT = 0f; Look = default(PetLook);
         }
 
         static bool Finite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
@@ -149,14 +162,14 @@ namespace GameViewer.Core.Logic
 
             if (!_active)
             {
-                _active = true; _x = ax; _y = ay; _yaw = (float)Math.Atan2(_afx, _afy); _moving = false; _atk = false; _walk = 0f;
+                _active = true; _x = ax; _y = ay; _yaw = (float)Math.Atan2(_afx, _afy); _moving = false; _atk = false; _walk = 0f; _quad = 0f; _style = 0f; _scoot = false; _modeT = 0f;
             }
 
             float hdx = hx - _x, hdy = hy - _y;
             float far = (float)Math.Sqrt(hdx * hdx + hdy * hdy);
             if (far > SnapDist || (_atk && far > AttackMaxRange))
             {
-                _x = ax; _y = ay; _atk = false; _moving = false;        // 순간이동/부활: 달려오지 않고 곁으로
+                _x = ax; _y = ay; _atk = false; _moving = false; _quad = 0f; _style = 0f; _scoot = false; _modeT = 0f;        // 순간이동/부활: 달려오지 않고 곁으로
             }
 
             if (_atk) { StepAttack(now); return; }
@@ -198,12 +211,16 @@ namespace GameViewer.Core.Logic
                 float step = Math.Min(speed * dt, d);
                 if (d > 1e-4f) { _x += dx / d * step; _y += dy / d * step; _yaw = TurnTo(_yaw, (float)Math.Atan2(dx, dy), 16f * dt); }
                 _walk += step;
-                float wob = (float)Math.Sin(TwoPi * WobbleHz * t);
-                l.Roll = 0.15f * wob; l.Hop = 0.10f * Math.Abs(wob); l.Pitch = 0.06f; l.Nod = 0.05f * wob; l.Moving = true;
+                _modeT += dt;                                                                    // 네 발로 한참 걷다가 잠깐 엉덩이로 걷고, 다시 네 발로: 길이는 매번 조금씩 다르다
+                float hr = ((_modeN * 2654435761u) >> 8 & 0xFFFF) / 65535f, dur = _scoot ? 2.2f + 1.6f * hr : 5f + 4f * hr;
+                if (_modeT > dur) { _scoot = !_scoot; _modeT = 0f; ++_modeN; }
+                _ph += step / (_style > 0.5f ? PetLimbs.WaddleStrideLen : PetLimbs.StrideLen) * TwoPi;
+                float ph = _ph, wob = (float)Math.Sin(ph);                                       // 몸의 흔들림도 발걸음에 맞춘다: 발과 몸이 따로 놀지 않게
+                l.Roll = (0.07f + 0.06f * _style) * wob; l.Hop = (0.05f - 0.01f * _style) * Math.Abs(wob); l.Pitch = 0.06f; l.Nod = 0.05f * wob; l.Moving = true;
             }
             else
             {
-                _moving = false;
+                _moving = false; _scoot = false; _modeT = 0f;
                 float tx = _hx - _x, ty = _hy - _y;
                 if (tx * tx + ty * ty > 0.04f) _yaw = TurnTo(_yaw, (float)Math.Atan2(tx, ty), 6f * dt);       // 서 있을 때는 영웅을 본다
                 if (_dead) { l.Nod = 0.30f; l.Roll = 0.03f * (float)Math.Sin(t * 1.2f); }
@@ -220,6 +237,22 @@ namespace GameViewer.Core.Logic
                 float push = ClearShift(_x - _hx, _y - _hy, false, 1.5f);    // 자리로 가는 길에 영웅 몸을 뚫고 지나가거나 뒤에 가려진 채 서지 않게, 영웅 발 근처부터 옆으로 민다(돌아서 간다)
                 if (push != 0f) _x += push * Math.Min(1f, 8f * dt);
             }
+            // 영웅이 걷는 동안은 네 발로(고개를 들고) 걷다가 가끔 엉덩이로 아장아장 걷고, 멈추거나 싸울 때는 엉덩이로 앉는다. 자세는 부드럽게 바뀐다.
+            float qTarget = (_moving && !_dead) ? 1f : 0f;
+            float qStep = dt / (qTarget > _quad ? QuadInSec : QuadOutSec);
+            _quad = qTarget > _quad ? Math.Min(qTarget, _quad + qStep) : Math.Max(qTarget, _quad - qStep);
+            float sTarget = _scoot ? 1f : 0f, sStep = dt / StyleSec;
+            _style = sTarget > _style ? Math.Min(sTarget, _style + sStep) : Math.Max(sTarget, _style - sStep);
+            float eq = Sm(_quad) * (1f - Sm(_style)), ew = Sm(_quad) * Sm(_style), still = 1f - eq - ew;
+            if (eq > 0f || ew > 0f)
+            {
+                float gait = 0.04f * (float)Math.Sin(2f * _ph);                                  // 한 걸음마다 앞뒤로 출렁
+                l.Pitch = l.Pitch * still + (QuadPitch + gait) * eq + WaddlePitch * ew;
+                l.Nod = l.Nod * still + (QuadNod + 0.06f * (float)Math.Sin(2f * _ph + 1.2f)) * eq + WaddleNod * ew;       // 걸음마다 고개가 살짝 까딱
+                l.HeadYaw = l.HeadYaw * still + 0.08f * (float)Math.Sin(_ph) * eq; l.HeadTilt *= still;      // 네 발로 걸을 때는 걸음에 맞춰 머리가 좌우로 살짝 흔들린다
+                l.Squash += 0.012f * eq * (0.5f + 0.5f * (float)Math.Sin(2f * _ph + 0.6f));                // 한 걸음마다 몸이 살짝 눌렸다 펴진다
+            }
+            l.Quad = eq; l.Waddle = ew; l.Gait = _ph;
             l.X = _x; l.Y = _y; l.Yaw = _yaw;
             Look = l;
         }
@@ -240,7 +273,7 @@ namespace GameViewer.Core.Logic
             _total = run;
             _rollMs = run <= 0f ? 0f : Math.Min(AttackMaxMs, Math.Max(180f, run / AttackRollSpeed * 1000f));
             _yawAtk = (float)Math.Atan2(ux, uy);
-            _atk = true; _atkStart = now; _moving = false;
+            _atk = true; _atkStart = now; _moving = false; _quad = 0f; _style = 0f; _scoot = false; _modeT = 0f;
             return true;
         }
 

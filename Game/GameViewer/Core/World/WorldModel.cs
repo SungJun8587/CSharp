@@ -39,6 +39,8 @@ namespace GameViewer.Core.World
         public readonly PetFollow Pet = new PetFollow();                   // 영웅을 따라다니는 내 판다의 자리와 자세
         public readonly System.Collections.Generic.Dictionary<ulong, string> PlayerNames = new System.Collections.Generic.Dictionary<ulong, string>();     // 서버가 알려 준 플레이어 이름(엔티티 ID -> 닉네임)
         public string SelfName = "";                                        // 내 캐릭터 이름(닉네임). 로그인한 세션이 정하고 존 입장(Clear)으로 지워지지 않는다. 비면 영웅 이름을 쓴다
+        /// <summary>내 닉네임: 로그인 때 정한 SelfName, 없으면 서버가 알려 준 내 이름(ZcPlayerNameNotify). 둘 다 없으면 빈 문자열(영웅 이름으로 대신한다).</summary>
+        public string MyNickname { get { if (!string.IsNullOrEmpty(SelfName)) return SelfName; string n; return SelfId != 0 && PlayerNames.TryGetValue(SelfId, out n) && n != null ? n : ""; } }
         public bool PetEnabled;                                            // 이 존에서 판다를 보여 주는지(PetView.ShownIn). 입장 때 세션이 정한다
         public long PetLevelUpMs = -100000, PetGainMs = -100000;           // 내 판다가 마지막으로 레벨이 오른/경험치를 얻은 시각(경험치 막대 효과)
         public long PetAttackMs = -100000;                                 // 내 판다가 마지막으로 공격한 시각
@@ -65,6 +67,12 @@ namespace GameViewer.Core.World
         public readonly System.Collections.Generic.Dictionary<ulong, byte> PlayerRanks = new System.Collections.Generic.Dictionary<ulong, byte>();      // 플레이어 엔티티 ID -> 계급(이름 통지로 안다)
         public readonly byte[] MyEquip = new byte[ZcEquipNotify.Slots], MyEquipOwned = new byte[ZcEquipNotify.Slots];     // 내 장비 현황(서버가 알려 준 뒤 EquipKnown): 부위별 입은 단계 / 갖고 있는 단계 비트
         public bool EquipKnown; public int EquipSeq;
+        public readonly Queue<ZcEquipGainNotify> EquipGains = new Queue<ZcEquipGainNotify>();      // 처치 보상으로 얻은 장비(장착 제안 창이 꺼내 간다). 쌓이기만 하지 않게 MaxEquipGains 를 넘으면 오래된 것부터 버린다
+        public const int MaxEquipGains = 16;
+        public ZcEquipWearRes LastEquipWear; public int EquipWearSeq;
+        public byte MyAccKind, MyAccTier; public readonly byte[] MyAccOwned = new byte[ZcAccessoryNotify.Kinds];      // 내 장신구 현황(서버가 알려 준 뒤 AccessoryKnown): 낀 종류/단계(0 = 안 낌), 종류별 갖고 있는 단계 비트
+        public bool AccessoryKnown; public int AccessorySeq;
+        public ZcAccessoryWearRes LastAccessoryWear; public int AccessoryWearSeq;
         public byte MyRank; public uint MyMerit; public bool RankKnown;     // 내 계급/공적치(서버가 알려 준 뒤 RankKnown)
         public ZcRankPromoteRes LastPromote; public int PromoteSeq;         // 마지막 진급 결과와 그 번호
         /// <summary>닉네임 앞에 그릴 계급 번호. 그리지 않으면 -1: 계급 기능이 꺼져 있으면(뷰어에 계급표가 없고 서버도 내 계급을 알려 주지 않았으면) 그리지 않고, 내 계급은 서버가 알려 준 뒤에만 그린다.
@@ -175,7 +183,7 @@ namespace GameViewer.Core.World
 
         public void Clear()
         {
-            Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
+            Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
             MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
@@ -345,6 +353,25 @@ namespace GameViewer.Core.World
             {
                 if (f.Type == ZcPlayerNameNotify.Type) { ZcPlayerNameNotify nn = ZcPlayerNameNotify.Parse(f.Data); PlayerNames[nn.EntityId] = nn.Name; PlayerRanks[nn.EntityId] = nn.Rank; return; }
                 if (f.Type == ZcEquipNotify.Type) { ZcEquipNotify en = ZcEquipNotify.Parse(f.Data); Array.Copy(en.Worn, MyEquip, ZcEquipNotify.Slots); Array.Copy(en.Owned, MyEquipOwned, ZcEquipNotify.Slots); EquipKnown = true; ++EquipSeq; return; }
+                if (f.Type == ZcEquipGainNotify.Type)
+                {
+                    ZcEquipGainNotify g = ZcEquipGainNotify.Parse(f.Data);
+                    if (g.Slot >= ZcEquipNotify.Slots || g.Tier < 1) return;
+                    while (EquipGains.Count >= MaxEquipGains) EquipGains.Dequeue();
+                    EquipGains.Enqueue(g);
+                    AddLog(now, 0, "장비 획득: " + GameViewer.Core.Ui.EquipNames.ItemName(g.Slot, g.Tier));
+                    return;
+                }
+                if (f.Type == ZcEquipWearRes.Type) { LastEquipWear = ZcEquipWearRes.Parse(f.Data); ++EquipWearSeq; if (LastEquipWear.Result != 0) AddLog(now, 1, "장비를 바꾸지 못했습니다: " + ZcEquipWearRes.Text(LastEquipWear.Result)); return; }
+                if (f.Type == ZcAccessoryNotify.Type) { ZcAccessoryNotify an = ZcAccessoryNotify.Parse(f.Data); MyAccKind = an.Kind; MyAccTier = an.Tier; Array.Copy(an.Owned, MyAccOwned, ZcAccessoryNotify.Kinds); AccessoryKnown = true; ++AccessorySeq; return; }
+                if (f.Type == ZcAccessoryGainNotify.Type)
+                {
+                    ZcAccessoryGainNotify ag = ZcAccessoryGainNotify.Parse(f.Data);
+                    if (ag.Kind >= ZcAccessoryNotify.Kinds || ag.Tier < 1) return;
+                    AddLog(now, 0, "장신구 획득: " + GameViewer.Core.Ui.AccessoryNames.ItemName(ag.Kind, ag.Tier));
+                    return;
+                }
+                if (f.Type == ZcAccessoryWearRes.Type) { LastAccessoryWear = ZcAccessoryWearRes.Parse(f.Data); ++AccessoryWearSeq; if (LastAccessoryWear.Result != 0) AddLog(now, 1, "장신구를 바꾸지 못했습니다: " + ZcAccessoryWearRes.Text(LastAccessoryWear.Result)); return; }
                 if (f.Type == ZcRankNotify.Type) { ZcRankNotify rk = ZcRankNotify.Parse(f.Data); if (rk.Rank != MyRank) ++PowerPreviewDirty; MyRank = rk.Rank; MyMerit = rk.Merit; RankKnown = true; return; }
                 if (f.Type == ZcRankPromoteRes.Type) { LastPromote = ZcRankPromoteRes.Parse(f.Data); ++PromoteSeq; if (LastPromote.Result != 0) AddLog(now, 1, "진급하지 못했습니다: " + ZcRankPromoteRes.Text(LastPromote.Result)); else AddLog(now, 0, "진급했습니다: " + Data.RankName(LastPromote.Rank)); return; }
                 if (f.Type == ZcExpNotify.Type) { OnExp(ZcExpNotify.Parse(f.Data), now); return; }

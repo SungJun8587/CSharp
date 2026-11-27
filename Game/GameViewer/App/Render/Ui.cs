@@ -146,6 +146,26 @@ namespace GameViewer.App.Render
                 g.DrawPath(res.Pen(60, 255, 255, 255, 1f), inner);
         }
 
+        /// <summary>닫기 단추: 둥근 금속판 + X. 마우스를 올리면 붉게 밝아진다(월드맵, 도움말이 같이 쓴다).</summary>
+        public static void CloseButton(IGfx g, Resources res, RectangleF r, bool hot, Color accent)
+        {
+            Color top = hot ? Color.FromArgb(236, 112, 96) : Color.FromArgb(78, 84, 98), bot = hot ? Color.FromArgb(138, 34, 28) : Color.FromArgb(26, 28, 38);
+            using (GraphicsPath sp = P.RoundPath(r.X, r.Y + 1.6f, r.Width, r.Height, 8f)) g.FillPath(res.Brush(110, 0, 0, 0), sp);
+            using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, 8f))
+            {
+                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(r.X, r.Y, r.Width, r.Height + 1f), top, bot, LinearGradientMode.Vertical))
+                    g.FillPath(b, p);
+                g.DrawPath(res.Pen(Color.FromArgb(hot ? 255 : 200, hot ? Color.FromArgb(255, 226, 150) : accent), 1.6f), p);
+            }
+            g.DrawArc(res.Pen(70, 255, 255, 255, 1.2f), r.X + 3f, r.Y + 3f, r.Width - 6f, r.Height - 6f, 200f, 120f);
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = 5.6f;
+            g.DrawLine(res.Pen(200, 0, 0, 0, 4f), cx - a, cy - a, cx + a, cy + a);
+            g.DrawLine(res.Pen(200, 0, 0, 0, 4f), cx - a, cy + a, cx + a, cy - a);
+            Pen xp = res.Pen(255, hot ? 255 : 236, hot ? 244 : 226, hot ? 226 : 190, 2.4f);
+            g.DrawLine(xp, cx - a, cy - a, cx + a, cy + a);
+            g.DrawLine(xp, cx - a, cy + a, cx + a, cy - a);
+        }
+
         public static Color FromRgb(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
 
         // ---- 스킬 아이콘: 연출 양식(SkillFxStyle)마다 고유 문양. 단위 좌표(-1..1)로 그린다.

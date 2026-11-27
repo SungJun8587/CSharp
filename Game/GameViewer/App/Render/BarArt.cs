@@ -64,6 +64,15 @@ namespace GameViewer.App.Render
                 g.FillEllipse(res.Brush(200, 70, 46, 14), px - 1.5f, py - 1.5f, 3f, 3f);
                 g.FillEllipse(res.Brush(235, 255, 238, 170), px - 0.8f, py - 0.9f, 1.6f, 1.6f);
             }
+            g.DrawEllipse(res.Pen(150, 12, 8, 4, 1f), cx - r - 0.5f, cy - r - 0.5f, r * 2 + 1f, r * 2 + 1f);   // 바깥 어두운 윤곽(금속이 떠 보이게)
+            for (int i = 0; i < 4; ++i)                                                          // 위·오른·아래·왼쪽의 마름모 장식
+            {
+                double a = i * 90 * Math.PI / 180.0;
+                float mx = cx + (float)Math.Cos(a) * (r - 2.4f), my = cy + (float)Math.Sin(a) * (r - 2.4f);
+                PointF[] dia = { new PointF(mx, my - 3.6f), new PointF(mx + 3.6f, my), new PointF(mx, my + 3.6f), new PointF(mx - 3.6f, my) };
+                g.FillPolygon(res.Brush(240, 92, 60, 18), dia);
+                g.FillPolygon(res.Brush(255, 255, 232, 150), new PointF[] { new PointF(mx, my - 2.4f), new PointF(mx + 2.4f, my), new PointF(mx, my + 2.4f), new PointF(mx - 2.4f, my) });
+            }
         }
 
         /// <summary>액체 위에 덮는 유리: 가장자리 어둠(구 모양), 위쪽 큰 광택, 작은 반사점, 아래쪽 반사광.</summary>
@@ -116,6 +125,20 @@ namespace GameViewer.App.Render
                 g.DrawPath(res.Pen((int)(80 + 150 * flash), 255, 255, 255, 1f), ip);
             using (GraphicsPath lp = P.RoundPath(x + 3.4f, y + 3.4f, size - 6.8f, size - 6.8f, 5f))
                 g.DrawPath(res.Pen(70, 0, 0, 0, 1f), lp);
+            GfxState fs = g.Save();                                                              // 아래쪽이 어두워지는 안쪽 그림자 + 위쪽 얇은 광택(칸이 눌려 들어간 느낌)
+            using (GraphicsPath cp = P.RoundPath(x + 2f, y + 2f, size - 4f, size - 4f, 6f))
+                g.SetClip(cp, CombineMode.Intersect);
+            using (LinearGradientBrush ib = GfxBrush.Linear(new RectangleF(x, y + size * 0.62f, size, size * 0.38f + 1f), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(78, 0, 0, 0), LinearGradientMode.Vertical))
+                g.FillRectangle(ib, x, y + size * 0.62f, size, size * 0.38f);
+            using (LinearGradientBrush tb = GfxBrush.Linear(new RectangleF(x, y, size, size * 0.2f + 1f), Color.FromArgb(46, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                g.FillRectangle(tb, x, y, size, size * 0.2f);
+            g.Restore(fs);
+            float[] gx = { x + 4.2f, x + size - 4.2f }, gy = { y + size - 4.2f };                // 아래 두 모서리의 작은 보석 못
+            for (int i = 0; i < 2; ++i)
+            {
+                g.FillEllipse(res.Brush(220, 40, 26, 8), gx[i] - 2.2f, gy[0] - 2.2f, 4.4f, 4.4f);
+                g.FillEllipse(res.Brush(Color.FromArgb(230, Col.Light(rim, 0.55f))), gx[i] - 1.4f, gy[0] - 1.5f, 2.8f, 2.8f);
+            }
         }
 
         /// <summary>왼쪽 위 모서리에 걸치는 키 캡. (x, y)는 캡의 왼쪽 위.</summary>

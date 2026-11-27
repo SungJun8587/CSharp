@@ -50,6 +50,22 @@ namespace GameViewer.App.Render
                 _key = key;
             }
             g.DrawImageUnscaled(_base, (int)(x - Pad), (int)(y - Pad));
+            if (d.Map != null && d.Map.Regions.Count > 0)                                                    // 지역: 영역 + 아이콘 + 작은 이름(영역은 지도 안으로 자른다)
+            {
+                GfxState rs = g.Save();
+                using (GraphicsPath cp = P.RoundPath(x, y, w, h, 8f)) g.SetClip(cp, CombineMode.Replace);
+                foreach (Game.MapCore.MapRegion rg in d.Map.Regions)
+                {
+                    float rcx = x + (rg.X - wx0) * k, rcy = y + (rg.Y - wy0) * k, rrx = rg.Rx * k, rry = rg.Ry * k;
+                    float isz = 18f;
+                    RegionMarks.Icon(g, _res, rg.Icon, rcx, rcy, isz);
+                    float lw = g.MeasureString(rg.Name, _res.Small).Width + 4f, lh = _res.Small.Height + 2f;                    // 이름 리본은 영역 아래에(모자라면 위에), 지도 안으로 밀어 넣는다
+                    float ly = rcy + isz * 0.72f; if (ly + lh > y + h - 2f) ly = rcy - isz * 0.72f - lh;
+                    float lcx = Math.Max(x + lw / 2f + 2f, Math.Min(x + w - lw / 2f - 2f, rcx));
+                    RegionMarks.Label(g, _res, rg.Name, lcx, Math.Max(y + 2f, ly), _res.Small, RegionMarks.TintOf(rg));
+                }
+                g.Restore(rs);
+            }
 
             Entity me = s.World.Self;
             // 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료 순으로 그려 중요한 것이 위에 온다

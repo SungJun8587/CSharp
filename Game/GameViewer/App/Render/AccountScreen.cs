@@ -17,7 +17,7 @@ namespace GameViewer.App.Render
 
     public sealed class AccountScreen
     {
-        public const int BtnNone = 0, BtnSubmit = 1, BtnToggle = 2, BtnEye = 3, BtnEnter = 20, BtnNew = 21, BtnBack = 22, BtnCreate = 40, BtnCancel = 41, RowBase = 100, HeroBase = 200;
+        public const int BtnNone = 0, BtnSubmit = 1, BtnToggle = 2, BtnEye = 3, BtnAuto = 4, BtnEnter = 20, BtnNew = 21, BtnBack = 22, BtnCreate = 40, BtnCancel = 41, RowBase = 100, HeroBase = 200;
 
         private readonly Resources _res;
         public AccountView View = AccountView.Login;
@@ -25,6 +25,7 @@ namespace GameViewer.App.Render
         public int Hover = BtnNone;
         public int FocusField;                  // 글자 상자 중 키보드 초점이 있는 것(0 없음, 1 계정, 2 비밀번호, 3 캐릭터 이름). GameCanvas 가 매 틱 채운다
         public bool CapsLock;                   // Caps Lock 이 켜져 있는가(비밀번호 칸 경고)
+        public bool AutoLogin = true;            // '자동 로그인' 칸이 켜져 있다(설정 ViewSettings.AutoLogin 과 같은 값을 화면이 받아 그린다)
         public bool ShowPass;                   // 비밀번호를 글자로 보이게 하는 중
         private long _now;
         private StringFormat _left;
@@ -37,7 +38,7 @@ namespace GameViewer.App.Render
         /// <summary>화면의 모든 자리. 그리기/판정/입력 상자 위치가 같은 값을 쓴다.</summary>
         public struct Layout
         {
-            public RectangleF Detail, Panel, NameBox, PassBox, CharNameBox, Primary, Secondary, Back, Message, NameField, PassField, CharField, Eye;
+            public RectangleF Detail, Panel, NameBox, PassBox, CharNameBox, Primary, Secondary, Back, Message, NameField, PassField, CharField, Eye, AutoCheck;
             public RectangleF[] Rows, Heroes;
         }
 
@@ -51,7 +52,7 @@ namespace GameViewer.App.Render
             {
                 case AccountView.List: ph = 84f + Math.Max(3, charCount) * 56f + 20f + 24f + 44f + 24f + 30f; break;
                 case AccountView.Create: ph = 612f; break;
-                default: ph = 376f; break;
+                default: ph = 404f; break;
             }
             float y = Math.Max(10f, (h - ph) / 2f);
             l.Panel = new RectangleF(x, y, pw, ph);
@@ -63,9 +64,10 @@ namespace GameViewer.App.Render
                 l.NameBox = new RectangleF(l.NameField.X + 44f, l.NameField.Y, l.NameField.Width - 44f - 12f, l.NameField.Height);      // 글자 상자는 칸 안쪽(왼쪽 아이콘, 오른쪽 여백)
                 l.PassBox = new RectangleF(l.PassField.X + 44f, l.PassField.Y, l.PassField.Width - 44f - 44f, l.PassField.Height);      // 오른쪽에는 보기 단추
                 l.Eye = new RectangleF(l.PassField.Right - 42f, l.PassField.Y, 42f, l.PassField.Height);
-                l.Message = new RectangleF(x + pad, y + 232f, bw, 22f);
-                l.Primary = new RectangleF(x + pad, y + 262f, bw, 46f);
-                l.Secondary = new RectangleF(x + pad, y + 320f, bw, 26f);
+                l.AutoCheck = new RectangleF(x + pad, y + 232f, 160f, 24f);                // 자동 로그인 체크 칸(왼쪽 아래, 글자까지 누를 수 있다)
+                l.Message = new RectangleF(x + pad, y + 260f, bw, 22f);
+                l.Primary = new RectangleF(x + pad, y + 290f, bw, 46f);
+                l.Secondary = new RectangleF(x + pad, y + 348f, bw, 26f);
             }
             else if (view == AccountView.List)
             {
@@ -105,6 +107,7 @@ namespace GameViewer.App.Render
             if (View == AccountView.Login || View == AccountView.Register)
             {
                 if (View == AccountView.Login || View == AccountView.Register) { if (l.Eye.Contains(px, py)) return BtnEye; }
+                if (l.AutoCheck.Contains(px, py)) return BtnAuto;
                 if (l.Primary.Contains(px, py)) return BtnSubmit;
                 if (l.Secondary.Contains(px, py)) return BtnToggle;
             }
@@ -198,6 +201,22 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>비밀번호 보기 단추(눈 모양, 숨김 상태에서는 빗금).</summary>
+        /// <summary>글자가 붙은 체크 칸. 칸 모양은 입력 칸과 같은 색으로 맞춘다.</summary>
+        private void DrawCheck(IGfx g, RectangleF r, string text, bool on, bool hover)
+        {
+            float bs = 16f, bx = r.X + 2f, by = r.Y + (r.Height - bs) / 2f;
+            Color edge = hover ? Color.FromArgb(255, 226, 140) : Color.FromArgb(150, 160, 152);
+            g.FillRectangle(_res.Brush(Color.FromArgb(18, 24, 22)), bx, by, bs, bs);
+            g.DrawRectangle(_res.Pen(edge, 1.4f), bx, by, bs, bs);
+            if (on)
+            {
+                Pen tick = _res.Pen(Color.FromArgb(255, 226, 140), 2.2f);
+                g.DrawLine(tick, bx + 3.5f, by + 8.5f, bx + 7f, by + 12f);
+                g.DrawLine(tick, bx + 7f, by + 12f, bx + 13f, by + 4.5f);
+            }
+            g.DrawString(text, _res.Small, _res.Brush(hover ? Color.FromArgb(240, 236, 215) : Color.FromArgb(205, 212, 205)), bx + bs + 8f, r.Y + (r.Height - 15f) / 2f);
+        }
+
         private void DrawEye(IGfx g, RectangleF r, bool shown, bool hover)
         {
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
@@ -244,6 +263,7 @@ namespace GameViewer.App.Render
             DrawField(g, l.NameField, 1, FocusField == 1);
             DrawField(g, l.PassField, 2, FocusField == 2);
             DrawEye(g, l.Eye, ShowPass, Hover == BtnEye);
+            DrawCheck(g, l.AutoCheck, "자동 로그인", AutoLogin, Hover == BtnAuto);
             bool reg = View == AccountView.Register, busy = s.AccountBusy;
             string label = busy ? (reg ? "가입하는 중" : "접속하는 중") : (reg ? "가입하고 시작" : "로그인");
             Button(g, l.Primary, label, !busy, Hover == BtnSubmit, true);

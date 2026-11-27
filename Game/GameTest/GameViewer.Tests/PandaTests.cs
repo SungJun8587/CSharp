@@ -223,6 +223,51 @@ namespace GameViewer.Tests
             T.Check(maxStep < 0.12, "poses move smoothly: no popping between frames (largest vertex step " + maxStep + " m per 1/30 s)");
         }
 
+        /// <summary>팔다리(.limbs): 파일이 메시와 맞고, 앉은 자세에서는 그대로이며, 걸을 때 대각선 쌍이 반대로 흔들리고 발이 땅 위에 놓인다.</summary>
+        public static void Limbs()
+        {
+            string dir = FindPandaDir(); if (dir == null) { Console.WriteLine("  (Assets/pandas 없음: 건너뜀)"); return; }
+            PandaMesh m = PandaMesh.Parse(File.ReadAllBytes(Path.Combine(dir, "panda_play.pmesh")));
+            T.Check(!m.HasLimbs, "no limbs before attaching");
+            T.Check(m.TryAttachLimbs(Path.Combine(dir, "panda_play.pmesh")) && m.HasLimbs, "limbs file attaches");
+            int[] cnt = new int[5]; for (int i = 0; i < m.VertexCount; ++i) ++cnt[m.LimbId[i]];
+            for (int k = 1; k <= 4; ++k) T.Check(cnt[k] > 100 && cnt[k] < m.VertexCount / 4, "limb " + k + " vertex count: " + cnt[k]);
+            T.Check(cnt[0] > m.VertexCount / 2, "most vertices stay on the body: " + cnt[0]);
+            for (int i = 0; i < m.VertexCount; ++i) if (m.LimbId[i] != 0) T.Check(m.V[i * PandaMesh.Stride + 8] < 0.5f, "limb vertex is not a head vertex");
+            T.Check(m.LimbPivot[0] < 0 && m.LimbPivot[3] > 0 && m.LimbPivot[6] < 0 && m.LimbPivot[9] > 0, "limb pivots: arms/legs left and right");
+            PandaMesh bad = PandaMesh.Parse(File.ReadAllBytes(Path.Combine(dir, "panda_eat.pmesh")));
+            T.Check(!bad.TryAttachLimbs(Path.Combine(dir, "panda_eat.pmesh")) || bad.HasLimbs, "attach is all-or-nothing");
+            bool threw = false; try { bad.AttachLimbs(File.ReadAllBytes(Path.Combine(dir, "panda_play.limbs"))); } catch (InvalidDataException) { threw = true; }
+            T.Check(threw == (bad.VertexCount != m.VertexCount), "a limbs file for another mesh is rejected");
+
+            float[] ang = new float[9];
+            GameViewer.Core.Logic.PetLimbs.Angles(0.05f, 0f, 0f, 1.3f, ang);
+            T.Check(ang[0] == 0 && ang[1] == 0 && ang[2] == 0 && ang[3] == 0 && ang[4] == 1f, "sitting: limbs untouched");
+            GameViewer.Core.Logic.PetLimbs.Angles(1.1f, 1f, 0f, 0.7f, ang);
+            T.Check(Math.Abs((ang[0] - ang[1]) + (ang[3] - ang[2])) > 0.5f && Math.Abs(ang[0] + ang[1] - 2 * (0.40f - 1.1f)) < 1e-4f, "stance is shared and swings are opposite: " + ang[0] + "," + ang[1]);
+            T.Check(Math.Sign(ang[0] - ang[1]) == Math.Sign(ang[3] - ang[2]), "diagonal pairs swing together (arm x<0 with leg x>0)");
+
+            // 땅 접지: 어느 자세에서도 가장 낮은 정점이 땅(높이 0)에 닿는다
+            float[] inst = new float[32];
+            for (float gait = 0; gait < 6.3f; gait += 0.9f)
+            {
+                GameViewer.Core.Logic.PetLimbs.Angles(1.4f, 1f, 0f, gait, ang);
+                PandaTroop.Pose q = new PandaTroop.Pose(); q.Pitch = 1.4f; q.Nod = -1.1f; q.Limb = ang;
+                PandaTroop.Compose(m, 2.2f, q, 0f, inst, 0);
+                float low = float.MaxValue;
+                for (int v = 0; v < m.VertexCount; ++v)
+                {
+                    float x, y, z; int a = v * PandaMesh.Stride;
+                    float lx, ly, lz; m.LimbPoint(m.V[a], m.V[a + 1], m.V[a + 2], m.LimbId[v] - 1, m.LimbW[v] / 255f, ang, out lx, out ly, out lz);
+                    float hx = inst[16] * lx + inst[20] * ly + inst[24] * lz + inst[28], hy = inst[17] * lx + inst[21] * ly + inst[25] * lz + inst[29], hz = inst[18] * lx + inst[22] * ly + inst[26] * lz + inst[30];
+                    float w = m.V[a + 8]; lx += (hx - lx) * w; ly += (hy - ly) * w; lz += (hz - lz) * w;
+                    x = inst[0] * lx + inst[4] * ly + inst[8] * lz + inst[12]; y = inst[1] * lx + inst[5] * ly + inst[9] * lz + inst[13]; z = inst[2] * lx + inst[6] * ly + inst[10] * lz + inst[14];
+                    if (y < low) low = y;
+                }
+                T.Check(low > -0.03f && low < 0.12f, "feet rest on the ground at gait " + gait + ": lowest=" + low);
+            }
+        }
+
         public static void Rolling()
         {
             PandaAssets pa = Meshes(); if (pa == null) return;

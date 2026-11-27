@@ -10,6 +10,7 @@ using System.Windows.Forms;
 using GameViewer.App.Render;
 using GameViewer.Core;
 using GameViewer.Core.Audio;
+using GameViewer.Core.Logic;
 using GameViewer.Core.Protocol;
 
 namespace GameViewer.App
@@ -20,6 +21,58 @@ namespace GameViewer.App
         private readonly TextBox _acctName = new TextBox(), _acctPass = new TextBox(), _charName = new TextBox();
         private AccountView _acctShown = (AccountView)(-1);         // 글자 상자를 마지막으로 맞춘 화면
         private bool _acctPrefilled;
+
+        // ------------------------------------------------------------------ 자동 로그인(토큰과 마지막 캐릭터를 login.json 에 기억한다. 비밀번호는 저장하지 않는다)
+
+        private SavedLogin _savedLogin;                 // 파일에 적어 둔 값(없으면 null)
+        private string LoginKey { get { return SavedLogin.ServerKey(_cfg.Host, _cfg.Port); } }
+
+        /// <summary>시작할 때 저장된 로그인을 읽어 둔다. 설정에서 끄면 파일도 버린다.</summary>
+        private void LoadSavedLogin()
+        {
+            if (!_view.Settings.AutoLogin) { SavedLogin.Delete(_loginPath); _savedLogin = null; return; }
+            _savedLogin = SavedLogin.Load(_loginPath);
+        }
+
+        /// <summary>새 세션에 저장된 로그인을 이어 준다(이 서버용이고 만료 전일 때만). 로그아웃 직후, 명령행 계정, 이미 로그인 중인 세션에는 쓰지 않는다.</summary>
+        private void SeedSavedLogin(ViewerSession s)
+        {
+            if (!_cfg.UseAccount || _cfg.AccountName.Length > 0 || _logoutRequested || !_view.Settings.AutoLogin || _savedLogin == null) return;
+            if (!_savedLogin.UsableFor(LoginKey, SavedLogin.UnixNow())) { ForgetSavedLogin(); return; }
+            s.SeedLogin(_savedLogin.Token, _savedLogin.CharId);
+        }
+
+        private void HookLoginPersistence(ViewerSession s)
+        {
+            s.TokenIssued = OnTokenIssued; s.CharChosen = OnCharChosen; s.LoginForgotten = ForgetSavedLogin;
+        }
+
+        private void OnTokenIssued(string token, uint expiresInSec)
+        {
+            if (!_view.Settings.AutoLogin) return;
+            _savedLogin = new SavedLogin { Server = LoginKey, Token = token, CharId = 0, ExpiresAtUnix = expiresInSec > 0 ? SavedLogin.UnixNow() + expiresInSec : 0 };
+            _savedLogin.Save(_loginPath);
+        }
+
+        private void OnCharChosen(ulong charId)
+        {
+            if (_savedLogin == null || !_view.Settings.AutoLogin || _savedLogin.CharId == charId) return;
+            _savedLogin.CharId = charId;
+            _savedLogin.Save(_loginPath);
+        }
+
+        private void ForgetSavedLogin()
+        {
+            _savedLogin = null;
+            SavedLogin.Delete(_loginPath);
+        }
+
+        private void ToggleAutoLogin()
+        {
+            _view.Settings.AutoLogin = !_view.Settings.AutoLogin;
+            if (!_view.Settings.AutoLogin) ForgetSavedLogin();
+            _view.Settings.Save(_settingsPath);
+        }
 
         private void SetupAccountUi()
         {
@@ -77,6 +130,7 @@ namespace GameViewer.App
             PlaceBox(_charName, l.CharNameBox, _acct.View == AccountView.Create, s.AccountBusy);
             _acct.FocusField = _acctName.Focused ? 1 : _acctPass.Focused ? 2 : _charName.Focused ? 3 : 0;
             _acct.CapsLock = Control.IsKeyLocked(Keys.CapsLock);
+            _acct.AutoLogin = _view.Settings.AutoLogin;
             if (_acctShown != _acct.View)
             {
                 _acctShown = _acct.View;
@@ -147,6 +201,7 @@ namespace GameViewer.App
         private void Logout()
         {
             _logoutRequested = true;
+            ForgetSavedLogin();                     // 로그아웃: 다음 실행에도 자동으로 들어가지 않는다
             try { StartSession(); } finally { _logoutRequested = false; }
             _acct.View = AccountView.Login; _acct.SelChar = 0; _acct.ShowPass = false;
             _acctPass.UseSystemPasswordChar = true; _acctPass.Text = ""; _charName.Text = "";
@@ -237,6 +292,7 @@ namespace GameViewer.App
             {
                 case AccountScreen.BtnSubmit: SubmitLogin(); break;
                 case AccountScreen.BtnToggle: ToggleRegister(); break;
+                case AccountScreen.BtnAuto: ToggleAutoLogin(); break;
                 case AccountScreen.BtnEye: _acct.ShowPass = !_acct.ShowPass; _acctPass.UseSystemPasswordChar = !_acct.ShowPass; _acctPass.Focus(); break;
                 case AccountScreen.BtnEnter: EnterGame(); break;
                 case AccountScreen.BtnNew: EnterCreate(); break;

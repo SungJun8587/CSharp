@@ -3,7 +3,7 @@
     {
       "MonsterId": 1,
       "ItemId": 1001,
-      "ChancePermille": 600,
+      "ChancePermille": 240,
       "MinCount": 1,
       "MaxCount": 3,
       "Rolls": 1
@@ -19,7 +19,7 @@
     {
       "MonsterId": 7,
       "ItemId": 1002,
-      "ChancePermille": 400,
+      "ChancePermille": 160,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -51,7 +51,7 @@
     {
       "MonsterId": 1,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -59,7 +59,7 @@
     {
       "MonsterId": 2,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -67,7 +67,7 @@
     {
       "MonsterId": 2,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -75,7 +75,7 @@
     {
       "MonsterId": 3,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -83,7 +83,7 @@
     {
       "MonsterId": 3,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -91,7 +91,7 @@
     {
       "MonsterId": 4,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -99,7 +99,7 @@
     {
       "MonsterId": 4,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -107,7 +107,7 @@
     {
       "MonsterId": 5,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -115,7 +115,7 @@
     {
       "MonsterId": 5,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -123,7 +123,7 @@
     {
       "MonsterId": 6,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -131,7 +131,7 @@
     {
       "MonsterId": 6,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -139,7 +139,7 @@
     {
       "MonsterId": 7,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -147,7 +147,7 @@
     {
       "MonsterId": 8,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -155,7 +155,7 @@
     {
       "MonsterId": 8,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -163,7 +163,7 @@
     {
       "MonsterId": 9,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -171,7 +171,7 @@
     {
       "MonsterId": 9,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -179,7 +179,7 @@
     {
       "MonsterId": 10,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -187,7 +187,7 @@
     {
       "MonsterId": 10,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -195,7 +195,7 @@
     {
       "MonsterId": 11,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -203,7 +203,7 @@
     {
       "MonsterId": 11,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -211,7 +211,7 @@
     {
       "MonsterId": 12,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -219,7 +219,7 @@
     {
       "MonsterId": 12,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -227,7 +227,7 @@
     {
       "MonsterId": 13,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -235,7 +235,7 @@
     {
       "MonsterId": 13,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -243,7 +243,7 @@
     {
       "MonsterId": 14,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -251,7 +251,7 @@
     {
       "MonsterId": 14,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -259,7 +259,7 @@
     {
       "MonsterId": 15,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -267,7 +267,7 @@
     {
       "MonsterId": 15,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -275,7 +275,7 @@
     {
       "MonsterId": 16,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -283,7 +283,7 @@
     {
       "MonsterId": 16,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -291,7 +291,7 @@
     {
       "MonsterId": 17,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -299,7 +299,7 @@
     {
       "MonsterId": 17,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -307,7 +307,7 @@
     {
       "MonsterId": 18,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -315,7 +315,7 @@
     {
       "MonsterId": 18,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -323,7 +323,7 @@
     {
       "MonsterId": 19,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -331,7 +331,7 @@
     {
       "MonsterId": 19,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -339,7 +339,7 @@
     {
       "MonsterId": 20,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -347,7 +347,7 @@
     {
       "MonsterId": 20,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -355,7 +355,7 @@
     {
       "MonsterId": 21,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -363,7 +363,7 @@
     {
       "MonsterId": 21,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -371,7 +371,7 @@
     {
       "MonsterId": 22,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -379,7 +379,7 @@
     {
       "MonsterId": 22,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -387,7 +387,7 @@
     {
       "MonsterId": 23,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -395,7 +395,7 @@
     {
       "MonsterId": 23,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -403,7 +403,7 @@
     {
       "MonsterId": 24,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -411,7 +411,7 @@
     {
       "MonsterId": 24,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -419,7 +419,7 @@
     {
       "MonsterId": 25,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -427,7 +427,7 @@
     {
       "MonsterId": 25,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -435,7 +435,7 @@
     {
       "MonsterId": 26,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -443,7 +443,7 @@
     {
       "MonsterId": 26,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -451,7 +451,7 @@
     {
       "MonsterId": 27,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -459,7 +459,7 @@
     {
       "MonsterId": 27,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -467,7 +467,7 @@
     {
       "MonsterId": 28,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -475,7 +475,7 @@
     {
       "MonsterId": 28,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -483,7 +483,7 @@
     {
       "MonsterId": 29,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -491,7 +491,7 @@
     {
       "MonsterId": 29,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -499,7 +499,7 @@
     {
       "MonsterId": 30,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -507,7 +507,7 @@
     {
       "MonsterId": 30,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -515,7 +515,7 @@
     {
       "MonsterId": 31,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -523,7 +523,7 @@
     {
       "MonsterId": 31,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -531,7 +531,7 @@
     {
       "MonsterId": 32,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -539,7 +539,7 @@
     {
       "MonsterId": 32,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -547,7 +547,7 @@
     {
       "MonsterId": 33,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -555,7 +555,7 @@
     {
       "MonsterId": 33,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -563,7 +563,7 @@
     {
       "MonsterId": 34,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -571,7 +571,7 @@
     {
       "MonsterId": 34,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -579,7 +579,7 @@
     {
       "MonsterId": 35,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -587,7 +587,7 @@
     {
       "MonsterId": 35,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -595,7 +595,7 @@
     {
       "MonsterId": 36,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -603,7 +603,7 @@
     {
       "MonsterId": 36,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -611,7 +611,7 @@
     {
       "MonsterId": 37,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -619,7 +619,7 @@
     {
       "MonsterId": 37,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -627,7 +627,7 @@
     {
       "MonsterId": 38,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -635,7 +635,7 @@
     {
       "MonsterId": 38,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -643,7 +643,7 @@
     {
       "MonsterId": 39,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -651,7 +651,7 @@
     {
       "MonsterId": 39,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -659,7 +659,7 @@
     {
       "MonsterId": 40,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -667,7 +667,7 @@
     {
       "MonsterId": 40,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -675,7 +675,7 @@
     {
       "MonsterId": 41,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -683,7 +683,7 @@
     {
       "MonsterId": 41,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -691,7 +691,7 @@
     {
       "MonsterId": 42,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -699,7 +699,7 @@
     {
       "MonsterId": 42,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -707,7 +707,7 @@
     {
       "MonsterId": 43,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -715,7 +715,7 @@
     {
       "MonsterId": 43,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -723,7 +723,7 @@
     {
       "MonsterId": 44,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -731,7 +731,7 @@
     {
       "MonsterId": 44,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -739,7 +739,7 @@
     {
       "MonsterId": 45,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -747,7 +747,7 @@
     {
       "MonsterId": 45,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -755,7 +755,7 @@
     {
       "MonsterId": 46,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -763,7 +763,7 @@
     {
       "MonsterId": 46,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -771,7 +771,7 @@
     {
       "MonsterId": 47,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -779,7 +779,7 @@
     {
       "MonsterId": 47,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -787,7 +787,7 @@
     {
       "MonsterId": 48,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -795,7 +795,7 @@
     {
       "MonsterId": 48,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -803,7 +803,7 @@
     {
       "MonsterId": 49,
       "ItemId": 1001,
-      "ChancePermille": 250,
+      "ChancePermille": 100,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1
@@ -811,7 +811,7 @@
     {
       "MonsterId": 49,
       "ItemId": 1002,
-      "ChancePermille": 200,
+      "ChancePermille": 80,
       "MinCount": 1,
       "MaxCount": 2,
       "Rolls": 1

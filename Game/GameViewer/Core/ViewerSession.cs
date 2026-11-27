@@ -121,6 +121,10 @@ namespace GameViewer.Core
         /// <summary>진급을 신청한다. 거리/레벨/공적치는 서버가 검증하고 결과는 ZcRankPromoteRes 로 온다(World.LastPromote).</summary>
         public bool PromoteAtNpc(uint npcId) { return State == SessionState.InZone && npcId != 0 && Send(ZcRankPromoteReq.ToBytes(npcId)); }
 
+        /// <summary>갖고 있는 장비를 입겠다고 요청한다(부위 0~4, 단계 1~6). 보유/사망은 서버가 검증하고 결과는 ZcEquipWearRes, 성공하면 ZcEquipNotify 가 온다.</summary>
+        public bool WearAccessory(byte kind, byte tier) { return State == SessionState.InZone && kind < ZcAccessoryNotify.Kinds && tier >= 1 && tier <= 6 && Send(ZcAccessoryWearReq.ToBytes(kind, tier)); }
+        public bool WearEquip(byte slot, byte tier) { return State == SessionState.InZone && slot < ZcEquipNotify.Slots && tier >= 1 && tier <= 6 && Send(ZcEquipWearReq.ToBytes(slot, tier)); }
+
         /// <summary>판다 장착을 요청한다(tier 0 = 해제).</summary>
         public bool EquipPet(byte tier) { return State == SessionState.InZone && tier <= ZcPetNotify.MaxEntries && Send(ZcPetEquipReq.ToBytes(tier)); }
 

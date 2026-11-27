@@ -949,7 +949,7 @@ namespace GameViewer.App.Render
 
                 float barW = e.IsBoss ? Math.Max(80f, v.Px(5f)) : (self ? Math.Max(96f, v.Px(4.4f)) : Math.Max(34f, v.Px(2.6f))), barH = e.IsBoss ? 8f : (self ? 14f : 7f);
                 bool heroPlate = self && !e.Dead && e.MaxHp > 0;                                // 살아 있는 내 영웅은 명판(이름+레벨 배지+체력바)을 한 번에 그린다
-                if (self) { if (!heroPlate) DrawNickname(g, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, sx, sy - 12, e.Dead, true, RankShown(s, w, e)); }
+                if (self) { if (!heroPlate) DrawNickname(g, string.IsNullOrEmpty(w.MyNickname) ? s.Data.HeroName(e.TemplateId) : w.MyNickname, nameColor, sx, sy - 12, e.Dead, true, RankShown(s, w, e)); }
                 else if (e.IsPlayer) DrawNickname(g, name, nameColor, sx, sy - 12, e.Dead, false, RankShown(s, w, e));
                 else
                 {
@@ -972,7 +972,7 @@ namespace GameViewer.App.Render
                         using (GraphicsPath sel = P.RoundPath(sx - barW / 2 - 3, sy - 4, barW + 6, barH + 6, 6))
                             g.DrawPath(_res.Pen(210, 255, 232, 130, 2f), sel);
                     if (self)
-                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.SelfName) ? s.Data.HeroName(e.TemplateId) : w.SelfName, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now, RankShown(s, w, e));
+                        Ui.HeroPlate(g, _res, _res.Bold, _res.Small, string.IsNullOrEmpty(w.MyNickname) ? s.Data.HeroName(e.TemplateId) : w.MyNickname, nameColor, w.MyLevel, sx, sy - 14, barW, barH, ratio, ghost, e.Hp, e.MaxHp, ptop, pbot, now, RankShown(s, w, e));
                     else
                     {
                         Ui.HpBar(g, _res, sx - barW / 2, sy - 1, barW, barH, ratio, ghost, ptop, pbot, true);

@@ -46,6 +46,8 @@ namespace Core.Ui
         public UiWidget Parent;
         public bool Visible = true;
         public bool Enabled = true;
+        /// <summary>마우스가 이 위젯 위에 있을 때 손 모양 커서를 쓰는가(누를 수 있는 위젯만 true).</summary>
+        public virtual bool WantsHand { get { return false; } }
         public string Name;
         public object Tag;
         private readonly List<UiWidget> _kids = new List<UiWidget>();

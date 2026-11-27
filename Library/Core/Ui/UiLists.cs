@@ -28,6 +28,7 @@ namespace Core.Ui
     /// <summary>칸 격자. 클릭=선택, 더블클릭/우클릭=사용, 끌어 놓기=이동/교환. 끌어 놓기를 받을 칸은 Dropped 로 알린다.</summary>
     public sealed class UiSlotGrid : UiWidget, IUiDropTarget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public int Columns = 6;
         public float Cell = 48, Gap = 4;
         public IUiSlotSource Source;
@@ -186,6 +187,7 @@ namespace Core.Ui
     /// <summary>세로 스크롤 목록. 행 그리기는 DrawRow 가 한다. 휠, 스크롤바 끌기, 부드러운 스크롤을 지원한다.</summary>
     public sealed class UiScrollList : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public float RowHeight = 40;
         public Func<int> Count;
         public Action<IUiCanvas, int, UiRect, bool, bool> DrawRow;        // (canvas, 행 번호, 영역, 선택됨, 마우스 올림)

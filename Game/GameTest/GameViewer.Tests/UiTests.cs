@@ -414,7 +414,7 @@ namespace GameViewer.Tests
             Click(m, g.SlotRect(mat).CenterX, g.SlotRect(mat).CenterY, 1); T.Eq(mc, bag.Cnt[mat], "materials cannot be used");
 
             // 탭 필터
-            UiTabBar tabs = null; foreach (UiWidget k in w.Children) if (k is UiTabBar) tabs = (UiTabBar)k;
+            UiTabBar tabs = null; foreach (UiWidget k in w.Children) if (k is UiTabBar && tabs == null) tabs = (UiTabBar)k;           // 첫 탭 줄 = 종류 탭(둘째는 장비 탭의 부위 보기)
             Click(m, tabs.AbsBounds.X + tabs.AbsBounds.W * 0.3f, tabs.AbsBounds.CenterY);
             T.Check(bag.Filter == ItemKind.Equip, "tab filters the bag to equipment");
             Click(m, g.SlotRect(0).CenterX, g.SlotRect(0).CenterY);
@@ -706,6 +706,8 @@ namespace GameViewer.Tests
             UiRect r0 = m.Dock.RectOf(0, m.Width), r1 = m.Dock.RectOf(1, m.Width);
             T.Check(r1.X > r0.X && Math.Abs(r1.Right - (m.Width - UiDock.Margin)) < 0.01f, "dock is right-aligned");
             T.Check(m.PointerMove(r0.CenterX, r0.CenterY) && m.Dock.Hover == 0, "pointer over the dock is UI input");
+            T.Check(m.PointerOnClickable, "hand cursor over a dock button");
+            m.PointerMove(2f, m.Height - 2f); T.Check(!m.PointerOnClickable, "no hand cursor over empty space");
             Click(m, r0.CenterX, r0.CenterY); T.Check(a == 1 && m.IsOpen("w"), "click opens the window");
             Click(m, r0.CenterX, r0.CenterY, 1); T.Eq(1, a, "right click does nothing");
             // 누른 채 다른 곳에서 놓으면 실행하지 않는다

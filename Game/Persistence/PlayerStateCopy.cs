@@ -26,6 +26,9 @@ public static class PlayerStateCopy
             c.Mails.Add(m.Clone());
         s.Equip.CopyTo(c.Equip, 0);
         s.EquipOwned.CopyTo(c.EquipOwned, 0);
+        c.AccKind = s.AccKind;
+        c.AccTier = s.AccTier;
+        s.AccOwned.CopyTo(c.AccOwned, 0);
         c.EquippedPet = s.EquippedPet;
         return c;
     }

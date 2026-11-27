@@ -25,7 +25,8 @@ namespace GameViewer.App.Render
         private readonly WindowsHud _win;
         private readonly TipBox _tip;
         private readonly MiniMapView _mini;
-        public HudRenderer(Resources res) { _res = res; _combat = new CombatHud(res); _live = new LiveHud(res); _win = new WindowsHud(res); _tip = new TipBox(res); _mini = new MiniMapView(res); }
+        private readonly AutoButtonHud _auto;
+        public HudRenderer(Resources res) { _res = res; _combat = new CombatHud(res); _live = new LiveHud(res); _win = new WindowsHud(res); _tip = new TipBox(res); _mini = new MiniMapView(res); _auto = new AutoButtonHud(res); }
 
         // 화면 위: 왼쪽 위에 경험치 막대(그 아래 정보 창), 오른쪽 위에 재화.
         // 화면 아래: 가운데 스킬 독(기본 공격 + 스킬 칸), 그 양옆에 체력 구슬(왼쪽)과 MP 구슬(오른쪽). 미니맵은 오른쪽 아래.
@@ -60,8 +61,21 @@ namespace GameViewer.App.Render
             return new RectangleF(x0 + i * (Slot + SlotGap) + (i > 0 ? BasicGap - SlotGap : 0f), v.Height - 80, Slot, Slot);
         }
 
-        /// <summary>하단 독(체력 구슬 왼쪽 끝)의 x. 왼쪽 아래 로그 창이 이 앞까지만 쓴다.</summary>
-        public static float DockLeft(ViewState v, int skillCount) { return SkillSlotRect(v, skillCount, 0).Left - 12f - 2f * OrbR + 16f - 6f; }
+        /// <summary>자동 전투 단추의 가운데(체력 구슬 왼쪽 옆, 구슬과 같은 높이). 그리기와 누름 판정이 같은 값을 쓴다.</summary>
+        public static void AutoButtonCenter(ViewState v, int skillCount, out float cx, out float cy)
+        {
+            RectangleF first = SkillSlotRect(v, skillCount, 0);
+            GameViewer.Core.Logic.AutoButton.Center(first.Left - 12f - 2f * OrbR + 16f, first.Top + Slot / 2f, out cx, out cy);
+        }
+
+        /// <summary>자동 전투 단추를 보이고 누를 수 있는 때(전투 중이고 월드맵/영웅 선택/존 변경 창이 닫혀 있다).</summary>
+        public static bool AutoButtonShown(ViewerSession s, ViewState v)
+        {
+            return s.State == SessionState.InZone && s.World.Self != null && !v.MapOpen && !v.HeroSelectOpen && !v.ZoneSelectOpen;
+        }
+
+        /// <summary>하단 독(자동 전투 단추 왼쪽 끝)의 x. 왼쪽 아래 로그 창이 이 앞까지만 쓴다.</summary>
+        public static float DockLeft(ViewState v, int skillCount) { return SkillSlotRect(v, skillCount, 0).Left - 12f - 2f * OrbR + 16f - GameViewer.Core.Logic.AutoButton.Span - 6f; }
 
         /// <summary>사각형 네 모서리에 금빛 꺾쇠 장식을 그린다.</summary>
         public static void Corners(IGfx g, Resources res, RectangleF r, float len, Color c)
@@ -87,6 +101,7 @@ namespace GameViewer.App.Render
 
         public void Draw(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
+            _mouseX = v.MouseX; _mouseY = v.MouseY;
             DrawInfoPanel(g, s, pilot, v, now);
             DrawMiniMap(g, s, v, now);
             if (s.State == SessionState.InZone && s.World.Self != null)
@@ -94,6 +109,7 @@ namespace GameViewer.App.Render
                 DrawSelfBar(g, s, v, now);
                 DrawSkillBar(g, s, v, now);
                 DrawPotions(g, s, v, now);
+                if (AutoButtonShown(s, v)) _auto.Draw(g, s, v, pilot, now);
                 DrawSlotDrag(g, s, v);
             }
             if (s.State == SessionState.InZone && s.World.Self != null) { DrawExpBar(g, s, v, now); DrawPetBar(g, s, now); SpawnCoins(s, now); DrawWallet(g, s, v, now); DrawCombatPower(g, s, now); DrawCoins(g, s, v, now); }
@@ -113,6 +129,7 @@ namespace GameViewer.App.Render
             if (s.State == SessionState.InZone && s.World.Self != null) DrawSkillTip(g, s, v, now);
             _live.DrawConnection(g, s, v, now);
             _live.DrawIntro(g, s, v, now);
+            _live.DrawRegionBanner(g, s, v, now);
         }
 
         // ------------------------------------------------------------------ 영웅 선택 창 (H)
@@ -249,16 +266,16 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>단축키 칩(금빛 작은 단추 모양)을 (x, y) 에 그리고 오른쪽 끝 x 를 돌려준다. 높이는 h.</summary>
-        private float KeyChip(IGfx g, string key, float x, float y, float h)
+        private float KeyChip(IGfx g, string key, float x, float y, float h, bool soft = false)
         {
             float w = Math.Max(h, g.MeasureString(key, _res.Bold).Width + 12f);
             using (GraphicsPath kb = P.RoundPath(x, y, w, h, 6f))
             {
-                using (LinearGradientBrush kg = GfxBrush.Linear(new RectangleF(x, y - 1, w, h + 2), Color.FromArgb(255, 246, 214, 130), Color.FromArgb(255, 176, 128, 44), 90f))
+                using (LinearGradientBrush kg = GfxBrush.Linear(new RectangleF(x, y - 1, w, h + 2), soft ? Color.FromArgb(255, 120, 138, 164) : Color.FromArgb(255, 246, 214, 130), soft ? Color.FromArgb(255, 58, 70, 92) : Color.FromArgb(255, 176, 128, 44), 90f))
                     g.FillPath(kg, kb);
-                g.DrawPath(_res.Pen(220, 255, 240, 190, 1f), kb);
+                g.DrawPath(_res.Pen(220, soft ? 190 : 255, soft ? 206 : 240, soft ? 228 : 190, 1f), kb);
             }
-            g.DrawString(key, _res.Bold, _res.Brush(Color.FromArgb(40, 26, 8)), new RectangleF(x, y, w, h), _res.Center);
+            g.DrawString(key, _res.Bold, _res.Brush(soft ? Color.FromArgb(246, 250, 255) : Color.FromArgb(40, 26, 8)), new RectangleF(x, y, w, h), _res.Center);
             return x + w;
         }
 
@@ -439,8 +456,36 @@ namespace GameViewer.App.Render
         /// 레벨 업 직후에는 막대가 잠깐 번쩍인다.
         /// </summary>
         /// <summary>경험치바 아래 전투력 알약(눌러서 영웅 정보 창을 연다). 클릭 판정에 쓰는 영역.</summary>
+        private bool HasMouseIn(RectangleF r) { return _mouseX >= 0f && r.Contains(_mouseX, _mouseY); }
+        private float _mouseX = -1f, _mouseY = -1f;                        // 마지막으로 그린 화면에서 마우스 위치(윗줄 알약의 호버 표시용)
         private static RectangleF _cpRect;       // 마지막으로 그린 전투력 알약 자리(재화 알약 바로 오른쪽이라 재화 수에 따라 움직인다)
         public static RectangleF CombatPowerRect() { return _cpRect; }       // 재화 알약 바로 오른쪽(경험치바와 같은 첫 줄)
+
+        /// <summary>
+        /// 맨 윗줄 알약(재화, 전투력, 도움말)의 공통 판: 오른쪽 위 창 단추(UiDock)와 같은 금속 판 양식. 바닥 그림자 두 겹 + 위는 밝고 아래는 어두운 몸통 +
+        /// 아래쪽 포인트 색 빛 + 위쪽 유리 광택 + 안쪽 홈 + 포인트 색 테두리. glow 는 아래쪽 빛의 세기(0..1), hot 이면 한 단계 밝다.
+        /// </summary>
+        private void DrawPlate(IGfx g, RectangleF r, float rad, Color accent, float glow, bool hot)
+        {
+            using (GraphicsPath s2 = P.RoundPath(r.X, r.Y + 3f, r.Width, r.Height, rad)) g.FillPath(_res.Brush(64, 0, 0, 0), s2);
+            using (GraphicsPath s1 = P.RoundPath(r.X, r.Y + 1.6f, r.Width, r.Height, rad)) g.FillPath(_res.Brush(112, 0, 0, 0), s1);
+            using (GraphicsPath body = P.RoundPath(r.X, r.Y, r.Width, r.Height, rad))
+            {
+                using (LinearGradientBrush bb = GfxBrush.Linear(new RectangleF(r.X, r.Y - 1f, r.Width, r.Height + 2f), hot ? Color.FromArgb(240, 76, 88, 110) : Color.FromArgb(240, 58, 68, 88), Color.FromArgb(240, 22, 27, 38), 90f))
+                    g.FillPath(bb, body);
+                GfxState st = g.Save();
+                g.SetClip(body, CombineMode.Intersect);
+                float hy = r.Y + r.Height * 0.5f;
+                using (LinearGradientBrush lg = GfxBrush.Linear(new RectangleF(r.X, hy, r.Width, r.Height * 0.5f + 1f), Color.FromArgb(0, accent), Color.FromArgb((int)(78 * glow), accent), 90f))
+                    g.FillRectangle(lg, r.X, hy, r.Width, r.Height * 0.5f);
+                using (LinearGradientBrush gl = GfxBrush.Linear(new RectangleF(r.X, r.Y, r.Width, r.Height * 0.46f + 1f), Color.FromArgb(58, 255, 255, 255), Color.FromArgb(4, 255, 255, 255), 90f))
+                    g.FillRectangle(gl, r.X, r.Y, r.Width, r.Height * 0.46f);
+                g.Restore(st);
+                using (GraphicsPath g1 = P.RoundPath(r.X + 1.6f, r.Y + 1.6f, r.Width - 3.2f, r.Height - 3.2f, Math.Max(2f, rad - 1.6f))) g.DrawPath(_res.Pen(80, 0, 0, 0, 1f), g1);
+                using (GraphicsPath g2 = P.RoundPath(r.X + 2.8f, r.Y + 2.8f, r.Width - 5.6f, r.Height - 5.6f, Math.Max(2f, rad - 2.8f))) g.DrawPath(_res.Pen(30, 255, 255, 255, 1f), g2);
+                g.DrawPath(_res.Pen(Color.FromArgb(hot ? 255 : 225, accent), 1.5f), body);
+            }
+        }
 
         /// <summary>전투력 알약. 값이 오른 직후(레벨 업, 스킬 구매)에는 1.4초 동안 금색으로 반짝인다.</summary>
         private void DrawCombatPower(IGfx g, ViewerSession s, long now)
@@ -449,16 +494,18 @@ namespace GameViewer.App.Render
             RectangleF r = _cpRect;
             uint cp = s.World.MyCombatPower;
             bool flash = s.World.CombatPowerRaisedMs > 0 && now - s.World.CombatPowerRaisedMs < 1400;
-            using (GraphicsPath pill = P.RoundPath(r.X, r.Y, r.Width, r.Height, 8))
-            {
-                using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), flash ? Color.FromArgb(235, 120, 82, 16) : Color.FromArgb(220, 30, 28, 36), flash ? Color.FromArgb(235, 70, 44, 8) : Color.FromArgb(220, 10, 12, 20), 90f))
-                    g.FillPath(pb, pill);
-                g.DrawPath(_res.Pen(flash ? Color.FromArgb(255, 255, 214, 110) : Color.FromArgb(150, 214, 170, 80), 1.2f), pill);
-                g.FillPolygon(_res.Brush(flash ? 255 : 210, 255, 214, 110), new PointF[] { new PointF(r.X + 11f, r.Y + r.Height / 2f - 5f), new PointF(r.X + 16f, r.Y + r.Height / 2f), new PointF(r.X + 11f, r.Y + r.Height / 2f + 5f), new PointF(r.X + 6f, r.Y + r.Height / 2f) });
-            }
-            g.DrawString("전투력", _res.Small, _res.Brush(Color.FromArgb(190, 200, 205)), new RectangleF(r.X + 22f, r.Y, 46f, r.Height), _leftMid);
+            bool cpHot = HasMouseIn(r);
+            DrawPlate(g, r, 9f, flash ? Color.FromArgb(255, 214, 110) : Color.FromArgb(214, 170, 80), flash ? 1f : 0.75f, cpHot);
+            float scx = r.X + 15f, scy = r.Y + r.Height / 2f;                                                 // 칼 문양: 칼날 + 날밑 + 손잡이
+            Color blade = flash ? Color.FromArgb(255, 255, 236, 170) : Color.FromArgb(255, 238, 206, 120);
+            g.DrawLine(_res.Pen(210, 20, 12, 0, 5f), scx - 5f, scy + 5f, scx + 5.5f, scy - 5.5f);
+            g.DrawLine(_res.Pen(blade, 3f), scx - 4f, scy + 4f, scx + 5f, scy - 5f);
+            g.DrawLine(_res.Pen(210, 20, 12, 0, 4.4f), scx - 5.5f, scy + 0.5f, scx - 0.5f, scy + 5.5f);
+            g.DrawLine(_res.Pen(Color.FromArgb(255, 200, 150, 60), 2.4f), scx - 5f, scy + 1f, scx - 1f, scy + 5f);
+            g.FillEllipse(_res.Brush(blade), scx - 7.4f, scy + 4.4f, 3.4f, 3.4f);
+            g.DrawString("전투력", _res.Small, _res.Brush(Color.FromArgb(196, 206, 212)), new RectangleF(r.X + 28f, r.Y, 46f, r.Height), _leftMid);
             uint shown = s.World.DisplayedCombatPower(now);
-            g.DrawString(cp > 0 ? shown.ToString("N0") : "-", _res.Bold, _res.Brush(flash ? Color.FromArgb(255, 240, 170) : Color.FromArgb(255, 218, 120)), new RectangleF(r.X + 64f, r.Y, r.Width - 74f, r.Height), _rightMid);
+            _res.OutlinedText(g, cp > 0 ? shown.ToString("N0") : "-", _res.Bold, flash ? Color.FromArgb(255, 244, 176) : Color.FromArgb(255, 220, 122), r.Right - 12f, r.Y + r.Height / 2f, _rightMid);
 
             // 변화량: 알약 바로 아래에 ▲ +N / ▼ -N 이 떠올랐다가(처음 0.25초) 사라진다(마지막 0.6초)
             int delta = s.World.CombatPowerDeltaShown(now);
@@ -543,11 +590,16 @@ namespace GameViewer.App.Render
                         g.SetClip(new RectangleF(fill.X, fill.Y, fill.Width, fill.Height), CombineMode.Intersect);
                         g.FillRectangle(sh, sx - 30f, y, 60f, h);
                     }
+                    if (fill.Width > 18f)                                                                                  // 채움 끝: 빛이 모이는 끝자락
+                        using (LinearGradientBrush tip = GfxBrush.Linear(new RectangleF(fill.Right - 18f, y, 18f, h), Color.FromArgb(0, ct), Color.FromArgb(150, Col.Light(ct, 0.55f)), LinearGradientMode.Horizontal))
+                            g.FillRectangle(tip, fill.Right - 18f, y, 18f, h);
                     g.FillRectangle(_res.Brush(200, 255, 255, 255), fill.Right - 2f, fill.Y + 1, 2f, h - 2f);              // 채움 끝의 밝은 선
                 }
                 g.Restore(st);
                 st = g.Save();
                 g.SetClip(frame, CombineMode.Intersect);
+                using (LinearGradientBrush topSh = GfxBrush.Linear(new RectangleF(bx, y, bw, 7f), Color.FromArgb(90, 0, 0, 0), Color.FromArgb(0, 0, 0, 0), LinearGradientMode.Vertical))
+                    g.FillRectangle(topSh, bx, y, bw, 7f);                                                       // 위쪽 안쪽 그늘(움푹 들어간 느낌)
                 if (flash) g.FillRectangle(_res.Brush((int)(170 * (1f - since / 1400f)), 255, 240, 170), bx, y, bw, h);
                 for (int i = 1; i < 10; ++i) g.DrawLine(_res.Pen(70, 0, 0, 0, 1f), bx + bw * i / 10f, y + 3, bx + bw * i / 10f, y + h - 3);      // 10% 눈금
                 g.Restore(st);
@@ -561,12 +613,16 @@ namespace GameViewer.App.Render
             // 레벨 원판: 금속 테두리 + 어두운 속 + 레벨 숫자 (레벨 업 때 잠깐 빛난다)
             float bxc = x + 20f, r = badgeR, k = r / 20f;
             if (flash) g.FillEllipse(_res.Brush((int)(150 * (1f - since / 1400f)), 255, 230, 120), bxc - r - 8, cy - r - 8, 2 * r + 16, 2 * r + 16);
+            g.FillEllipse(_res.Brush(110, 0, 0, 0), bxc - r + 1f, cy - r + 3f, 2 * r, 2 * r);                              // 바닥 그림자
             using (LinearGradientBrush rim = GfxBrush.Linear(new RectangleF(bxc - r, cy - r, 2 * r, 2 * r), Color.FromArgb(255, 246, 214, 130), Color.FromArgb(255, 150, 106, 40), 60f))
                 g.FillEllipse(rim, bxc - r, cy - r, 2 * r, 2 * r);
+            g.DrawEllipse(_res.Pen(210, 48, 30, 6, 1.4f), bxc - r, cy - r, 2 * r, 2 * r);                                 // 바깥 윤곽
             float ins = 4f * k;
             using (LinearGradientBrush core = GfxBrush.Linear(new RectangleF(bxc - r + ins, cy - r + ins, 2 * r - 2 * ins, 2 * r - 2 * ins), Color.FromArgb(255, 54, 62, 92), Color.FromArgb(255, 14, 16, 30), 90f))
                 g.FillEllipse(core, bxc - r + ins, cy - r + ins, 2 * r - 2 * ins, 2 * r - 2 * ins);
             g.DrawEllipse(_res.Pen(200, 255, 236, 170, 1.2f), bxc - r + ins, cy - r + ins, 2 * r - 2 * ins, 2 * r - 2 * ins);
+            g.DrawEllipse(_res.Pen(Color.FromArgb(170, ct), 1.4f), bxc - r + ins + 2f * k, cy - r + ins + 2f * k, 2 * r - 2 * ins - 4f * k, 2 * r - 2 * ins - 4f * k);      // 안쪽 색 고리(막대 색과 같다)
+            g.DrawArc(_res.Pen(120, 255, 255, 255, 1.4f), bxc - r + 2.5f * k, cy - r + 2.5f * k, 2 * r - 5f * k, 2 * r - 5f * k, 200f, 100f);                       // 테두리 윗면 광택
             _res.OutlinedText(g, "LV", _res.Small, tagColor, bxc, cy - 11f * k, _res.Center);
             _res.OutlinedText(g, level.ToString(), k >= 1f ? _res.Big : _res.Bold, Color.FromArgb(255, 244, 190), bxc, cy + 6f * k, _res.Center);
         }
@@ -612,20 +668,19 @@ namespace GameViewer.App.Render
                 wx += pw + WalletColGap; _walletEndX = x + pw;
                 _walletIcon[id] = new PointF(x + hh * 0.5f, y + hh * 0.5f);
                 long pulseAge; { long pm; pulseAge = _coinPulse.TryGetValue(id, out pm) ? now - pm : 1000000L; }
-                using (GraphicsPath pill = P.RoundPath(x, y, pw, hh, hh / 2f))
+                Color pacc = gold ? Color.FromArgb(222, 188, 112) : red ? Color.FromArgb(236, 112, 104) : blue ? Color.FromArgb(112, 182, 255) : Color.FromArgb(160, 196, 224);
+                DrawPlate(g, new RectangleF(x, y, pw, hh), hh / 2f, pacc, 0.8f, false);
+                if (pulseAge >= 0 && pulseAge < 320)                                  // 코인이 닿는 순간: 테두리가 환하게 번쩍인다
                 {
-                    using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(x, y, pw, hh + 1), Color.FromArgb(235, 62, 52, 34), Color.FromArgb(235, 16, 13, 9), 90f))
-                        g.FillPath(pb, pill);
-                    using (LinearGradientBrush gl = GfxBrush.Linear(new RectangleF(x, y, pw, hh * 0.5f + 1), Color.FromArgb(60, 255, 240, 190), Color.FromArgb(0, 255, 240, 190), 90f))
-                        g.FillRectangle(gl, x + 6, y + 2, pw - 12, hh * 0.45f);
-                    g.DrawPath(_res.Pen(240, 222, 188, 112, 2f), pill);
-                    if (pulseAge >= 0 && pulseAge < 320)                                  // 코인이 닿는 순간: 테두리가 환하게 번쩍인다
+                    float pl = 1f - pulseAge / 320f;
+                    using (GraphicsPath pill = P.RoundPath(x, y, pw, hh, hh / 2f))
                     {
-                        float pl = 1f - pulseAge / 320f;
                         g.FillPath(_res.Brush((int)(70 * pl), 255, 226, 130), pill);
                         g.DrawPath(_res.Pen((int)(255 * pl), 255, 240, 170, 2.6f), pill);
                     }
                 }
+                g.FillEllipse(_res.Brush(150, 0, 0, 0), x + 2.5f, y + 2.5f, hh - 5f, hh - 5f);                  // 아이콘 받침(어두운 홈)
+                g.DrawEllipse(_res.Pen(Color.FromArgb(150, pacc), 1f), x + 2.5f, y + 2.5f, hh - 5f, hh - 5f);
                 Color coin = gold ? Color.FromArgb(255, 205, 70) : Color.FromArgb(150, 210, 255);
                 float cd = hh - 4f, cx0 = x + 4f, cy0 = y + (hh - cd) / 2f;
                 Bitmap icon = CurrencyIcons.Get(id);
@@ -1058,6 +1113,8 @@ namespace GameViewer.App.Render
                     double ang = (-90 + 360 * frac) * Math.PI / 180.0;
                     g.DrawLine(_res.Pen(150, 255, 255, 255, 1.4f), x + size / 2, y + size / 2, x + size / 2 + (float)Math.Cos(ang) * size, y + size / 2 + (float)Math.Sin(ang) * size);
                     g.Restore(g2);
+                    g.FillEllipse(_res.Brush(120, 0, 0, 0), x + size / 2 - 15f, y + size / 2 - 15f, 30f, 30f);          // 숫자 밑받침(아이콘 위에서도 또렷하게)
+                    g.DrawEllipse(_res.Pen(90, 255, 255, 255, 1f), x + size / 2 - 15f, y + size / 2 - 15f, 30f, 30f);
                     _res.OutlinedText(g, (leftMs / 1000.0).ToString(leftMs >= 10000 ? "0" : "0.0"), _res.Big, Color.White, x + size / 2, y + size / 2, _res.Center);
                 }
                 bool noMp = _hasMp && sk != null && sk.MpCost > (uint)Math.Max(0, _mp);
@@ -1084,7 +1141,41 @@ namespace GameViewer.App.Render
 
         private void DrawMiniMap(IGfx g, ViewerSession s, ViewState v, long now)
         {
-            _mini.Draw(g, s, v, now, MiniMapRect(s.Data, v));
+            RectangleF mm = MiniMapRect(s.Data, v);
+            _mini.Draw(g, s, v, now, mm);
+            DrawMapButton(g, v, mm);
+        }
+
+        /// <summary>미니맵 왼쪽 위의 월드맵 단추: 접힌 지도 모양. 마우스가 올라가면 밝아지고 "월드맵" 이름표가 뜬다.</summary>
+        private void DrawMapButton(IGfx g, ViewState v, RectangleF mm)
+        {
+            float x, y; MapButton.Origin(mm.X, mm.Y, out x, out y);
+            float z = MapButton.Size;
+            bool hot = v.MouseX >= 0 && MapButton.Hit(mm.X, mm.Y, v.MouseX, v.MouseY);
+            using (GraphicsPath chip = P.RoundPath(x, y, z, z, 6f))
+            {
+                g.FillPath(_res.Brush(hot ? 225 : 170, hot ? 34 : 10, hot ? 40 : 14, hot ? 58 : 22), chip);
+                g.DrawPath(_res.Pen(hot ? 255 : 150, 214, 186, 110, hot ? 1.6f : 1f), chip);
+            }
+            float l = x + 5f, r = x + z - 5f, t = y + 6f, b = y + z - 6f, w3 = (r - l) / 3f;
+            Color gold = Color.FromArgb(hot ? 255 : 220, 240, 208, 130);
+            PointF[] fold = { new PointF(l, t + 2f), new PointF(l + w3, t), new PointF(l + 2f * w3, t + 2f), new PointF(r, t), new PointF(r, b - 2f), new PointF(l + 2f * w3, b), new PointF(l + w3, b - 2f), new PointF(l, b) };
+            g.FillPolygon(_res.Brush(hot ? 90 : 60, 240, 208, 130), fold);
+            g.DrawPolygon(_res.Pen(gold, 1.2f), fold);
+            g.DrawLine(_res.Pen(gold, 1f), l + w3, t, l + w3, b - 2f);
+            g.DrawLine(_res.Pen(gold, 1f), l + 2f * w3, t + 2f, l + 2f * w3, b);
+            if (hot)
+            {
+                const string label = "월드맵";
+                float tw = g.MeasureString(label, _res.Small).Width + 12f;
+                float tx = x + z + 4f, ty = y + (z - 18f) / 2f;
+                using (GraphicsPath tip = P.RoundPath(tx, ty, tw, 18f, 5f))
+                {
+                    g.FillPath(_res.Brush(225, 12, 14, 22), tip);
+                    g.DrawPath(_res.Pen(170, 214, 186, 110, 1f), tip);
+                }
+                g.DrawString(label, _res.Small, _res.Brush(Color.FromArgb(236, 240, 232)), new RectangleF(tx, ty + 0.5f, tw, 18f), _res.Center);
+            }
         }
 
         private void DrawLog(IGfx g, ViewerSession s, ViewState v, long now)
@@ -1202,37 +1293,35 @@ namespace GameViewer.App.Render
 
         private static GameViewer.Core.Ui.ItemInfo World_Info(uint id) { return GameViewer.Core.World.WorldModel.ItemInfoOf(id); }
 
-        /// <summary>오른쪽 위의 작은 안내 칩: 도움말 단축키(기본 F1)를 알려 준다. 도움말이 열려 있으면 "닫기"로 바뀐다.</summary>
+        /// <summary>오른쪽 위 줄의 도움말 단추: 금빛 둥근 "?" + 이름. 도움말이 열려 있으면 "닫기"로 바뀐다. 눌러서 열고 닫는다(단축키 없음).</summary>
         private void DrawHelpHint(IGfx g, ViewerSession s, ViewState v)
         {
-            string key = KeyBindings.KeyName(v.Settings.Keys.Get(BindAction.ToggleHelp));
-            string label = v.ShowHelp ? "닫기" : "?";
-            float kw = Math.Max(24f, g.MeasureString(key, _res.Bold).Width + 8f), lw = g.MeasureString(label, _res.Small).Width;
+            string label = v.ShowHelp ? "닫기" : "도움말";
+            float lw = g.MeasureString(label, _res.Small).Width;
             bool wallet = s.State == SessionState.InZone && s.World.Self != null;
-            float h = 22f, w = kw + lw + 20f, x = (wallet ? _cpRect.Right : WalletX) + 10f, y = ExpBarY + (ExpBarH - h) / 2f;       // 재화 줄 맨 끝(경험치바와 같은 줄)
+            float h = 22f, w = 26f + lw + 12f, x = (wallet ? _cpRect.Right : WalletX) + 10f, y = ExpBarY + (ExpBarH - h) / 2f;       // 재화 줄 맨 끝(경험치바와 같은 줄)
             _helpHintBottom = y + h;
             v.HelpChip = new RectangleF(x, y, w, h);
             bool hot = v.MouseX >= 0 && v.HelpChip.Contains(v.MouseX, v.MouseY);
-            using (GraphicsPath chip = P.RoundPath(x, y, w, h, 11f))
+            DrawPlate(g, v.HelpChip, 11f, Color.FromArgb(214, 186, 110), 0.55f, hot);
+            float mx = x + 12f, my = y + h / 2f;
+            using (GraphicsPath md = P.EllipsePath(mx, my, 8f, 8f))
             {
-                g.FillPath(_res.Brush(hot ? 215 : 150, hot ? 30 : 8, hot ? 36 : 12, hot ? 52 : 20), chip);
-                g.DrawPath(_res.Pen(hot ? 255 : 120, 214, 186, 110, hot ? 1.6f : 1f), chip);
+                using (LinearGradientBrush mg = GfxBrush.Linear(new RectangleF(mx - 8f, my - 8f, 16f, 17f), Color.FromArgb(255, 250, 222, 140), Color.FromArgb(255, 170, 122, 40), 90f))
+                    g.FillPath(mg, md);
+                g.DrawPath(_res.Pen(220, 255, 240, 190, 1f), md);
             }
-            using (GraphicsPath kb = P.RoundPath(x + 3f, y + 3f, kw, h - 6f, 6f))
-            {
-                using (LinearGradientBrush kg = GfxBrush.Linear(new RectangleF(x + 3f, y + 2f, kw, h - 4f), Color.FromArgb(255, 246, 214, 130), Color.FromArgb(255, 176, 128, 44), 90f))
-                    g.FillPath(kg, kb);
-                g.DrawPath(_res.Pen(220, 255, 240, 190, 1f), kb);
-            }
-            g.DrawString(key, _res.Bold, _res.Brush(Color.FromArgb(40, 26, 8)), new RectangleF(x + 3f, y + 2f, kw, h - 4f), _res.Center);
-            g.DrawString(label, _res.Small, _res.Brush(Color.FromArgb(220, 228, 220)), x + kw + 10f, y + 4f);
+            g.DrawString("?", _res.Bold, _res.Brush(Color.FromArgb(40, 26, 8)), new RectangleF(mx - 8f, my - 9f, 16f, 18f), _res.Center);
+            g.DrawString(label, _res.Small, _res.Brush(Color.FromArgb(226, 232, 224)), x + 24f, y + 4f);
         }
 
         private struct HelpRow { public string Key, Text; public HelpRow(string k, string t) { Key = k; Text = t; } }
 
+        private static bool HasHangul(string s) { for (int i = 0; i < s.Length; ++i) if (s[i] >= 0xAC00 && s[i] <= 0xD7A3) return true; return false; }
+
         /// <summary>
-        /// 도움말: 화면 가운데에 놓이는 카드. 조작 / 전투 / 화면 / 창 네 묶음을 2열로 나누고, 줄마다 금빛 단축키 칩과 설명을 보여 준다.
-        /// 단축키 이름은 키 설정을 따라간다. 뒤는 살짝 어둡게 해서 전투 화면과 구분한다.
+        /// 도움말: 화면 가운데에 놓이는 카드. 금빛 제목 띠(? 문양 + 제목 + 오른쪽 위 X 닫기 단추) 아래에 조작 / 전투 / 화면 / 창 네 묶음을 2열로 나누고,
+        /// 줄마다 단축키 칩(키는 금빛, 마우스/단추 설명은 푸른 회색)과 설명을 보여 준다. 맨 아래에는 몬스터 강함 표. 단축키 이름은 키 설정을 따라간다.
         /// </summary>
         private void DrawHelp(IGfx g, ViewState v)
         {
@@ -1241,11 +1330,12 @@ namespace GameViewer.App.Render
             string[] titles = { "조작", "전투", "화면", "창" };
             HelpRow[][] sec = {
                 new HelpRow[] { new HelpRow("좌클릭", "땅: 이동 / 적: 선택·추적 공격"), new HelpRow("우클릭", "누른 채로 이동"), new HelpRow("미니맵", "클릭해서 이동"), new HelpRow("G", "가까운 관문으로 이동(데모)"), new HelpRow("F6", "시험장(존 0) 지형 변경(치트)") },
-                new HelpRow[] { new HelpRow(K(BindAction.Skill1) + "~" + K(BindAction.Skill9), "스킬(칸에 마우스: 설명)"), new HelpRow(K(BindAction.BasicAttack), "기본 공격"), new HelpRow(K(BindAction.CycleTarget), "대상 전환"), new HelpRow(K(BindAction.AutoBattle), "자동 전투"), new HelpRow(K(BindAction.SelectBoss), "보스 돌진"), new HelpRow("Esc", "취소") },
-                new HelpRow[] { new HelpRow(K(BindAction.FollowToggle), "시점 고정"), new HelpRow("휠 / +-", "확대·축소"), new HelpRow(K(BindAction.CenterCamera), "내 위치로"), new HelpRow(K(BindAction.WorldMap), "월드맵"), new HelpRow(K(BindAction.ToggleLog), "로그 창"), new HelpRow(K(BindAction.Screenshot), "스크린샷") },
+                new HelpRow[] { new HelpRow(K(BindAction.Skill1) + "~" + K(BindAction.Skill9), "스킬(칸에 마우스: 설명)"), new HelpRow(K(BindAction.BasicAttack), "기본 공격"), new HelpRow(K(BindAction.CycleTarget), "대상 전환"), new HelpRow("체력 구슬 옆 단추", "자동 전투"), new HelpRow(K(BindAction.SelectBoss), "보스 돌진"), new HelpRow("Esc", "취소") },
+                new HelpRow[] { new HelpRow(K(BindAction.FollowToggle), "시점 고정"), new HelpRow("휠 / +-", "확대·축소"), new HelpRow(K(BindAction.CenterCamera), "내 위치로"), new HelpRow("미니맵 모서리", "월드맵"), new HelpRow(K(BindAction.ToggleLog), "로그 창"), new HelpRow(K(BindAction.Screenshot), "스크린샷") },
                 new HelpRow[] { new HelpRow(K(BindAction.HeroSelect), "영웅 선택"), new HelpRow(K(BindAction.InfoPanel), "정보 창"), new HelpRow(K(BindAction.ZoneSelect), "존 변경"), new HelpRow(K(BindAction.Chat), "채팅"), new HelpRow(K(BindAction.Reconnect), "재접속") },
             };
-            const float RowH = 24f, TitleH = 30f, ColGap = 28f, PadX = 22f, PadTop = 50f, PadBottom = 30f, SecGap = 12f;
+            const float RowH = 25f, TitleH = 32f, ColGap = 30f, PadX = 26f, PadTop = 62f, PadBottom = 44f, SecGap = 14f;
+            Color gold = Color.FromArgb(255, 226, 130), accent = Color.FromArgb(255, 214, 186, 110);
             float colW = Math.Min(330f, (v.Width - 40f - 2f * PadX - ColGap) / 2f);
             if (colW < 200f) colW = 200f;
             float w = colW * 2f + ColGap + PadX * 2f;
@@ -1255,41 +1345,75 @@ namespace GameViewer.App.Render
             float strengthH = SecGap + TitleH + RowH * 3f;                        // 맨 아래 가로 묶음: 몬스터 강함(설명 한 줄 + 2열 두 줄)
             float h = PadTop + colsH + strengthH + PadBottom;
             float x = (v.Width - w) / 2f, y = Math.Max(ExpBarY + UiDock.Size + 12f, (v.Height - h) / 2f - 20f);       // 가운데보다 조금 위, 맨 윗줄(재화/단추)은 가리지 않는다
-            g.FillRectangle(_res.Brush(90, 0, 0, 0), 0, 0, v.Width, v.Height);
-            Card(g, _res, x, y, w, h, 238);
-            _res.OutlinedText(g, "도움말", _res.Big, Color.FromArgb(255, 226, 130), x + PadX, y + 14f, _leftMid);
-            g.DrawString(K(BindAction.ToggleHelp) + " / 칩 클릭: 닫기", _res.Small, _res.Brush(Color.FromArgb(160, 172, 164)), new RectangleF(x + w - PadX - 200f, y + 12f, 200f, 22f), _rightMid);
+            v.HelpCard = new RectangleF(x, y, w, h);
+            v.HelpClose = new RectangleF(x + w - 44f, y + 9f, 30f, 30f);
+            g.FillRectangle(_res.Brush(130, 0, 0, 0), 0, 0, v.Width, v.Height);
+            Ui.Frame(g, _res, x, y, w, h, 12f, accent);
+
+            // 제목 띠: 금빛이 왼쪽에서 옅어지는 띠 + ? 문양 + 제목 + 설명 + 닫기 단추
+            using (GraphicsPath hp = P.RoundPath(x + 3f, y + 3f, w - 6f, 42f, 10f))
+            using (LinearGradientBrush hb = GfxBrush.Linear(new RectangleF(x + 3f, y + 3f, w - 6f, 43f), Color.FromArgb(110, accent), Color.FromArgb(0, accent), LinearGradientMode.Horizontal))
+                g.FillPath(hb, hp);
+            float mx = x + PadX + 4f, my = y + 25f;
+            using (GraphicsPath md = P.EllipsePath(mx, my, 14f, 14f))
+            {
+                using (LinearGradientBrush mg = GfxBrush.Linear(new RectangleF(mx - 14f, my - 14f, 28f, 29f), Color.FromArgb(255, 250, 222, 140), Color.FromArgb(255, 150, 108, 36), LinearGradientMode.Vertical))
+                    g.FillPath(mg, md);
+                g.DrawPath(_res.Pen(230, 255, 240, 190, 1.2f), md);
+            }
+            g.DrawString("?", _res.Big, _res.Brush(Color.FromArgb(52, 34, 8)), new RectangleF(mx - 14f, my - 15f, 28f, 30f), _res.Center);
+            _res.OutlinedText(g, "도움말", _res.Big, gold, x + PadX + 26f, y + 25f, _leftMid);
+            float tw = g.MeasureString("도움말", _res.Big).Width;
+            g.DrawString("조작과 화면 안내", _res.Small, _res.Brush(Color.FromArgb(170, 182, 172)), new RectangleF(x + PadX + 26f + tw + 12f, y + 14f, 220f, 22f), _leftMid);
+            using (LinearGradientBrush ub = GfxBrush.Linear(new RectangleF(x + 14f, y + 47f, w - 28f, 2f), Color.FromArgb(200, accent), Color.FromArgb(0, accent), LinearGradientMode.Horizontal))
+                g.FillRectangle(ub, x + 14f, y + 47f, w - 28f, 1.6f);
+            Ui.CloseButton(g, _res, v.HelpClose, v.HasMouse && v.HelpClose.Contains(v.MouseX, v.MouseY), accent);
+
             for (int i = 0; i < 4; ++i)
             {
                 int col = i < 2 ? 0 : 1, idx = i < 2 ? i : i - 2;               // 앞 두 묶음은 왼쪽 열, 뒤 두 묶음은 오른쪽 열(위에서부터)
                 float cx = x + PadX + col * (colW + ColGap), cy = y + PadTop;
                 if (idx == 1) cy += TitleH + sec[col * 2].Length * RowH + SecGap;
-                g.DrawString(titles[i], _res.Bold, _res.Brush(Color.FromArgb(255, 226, 130)), cx, cy + 4f);
-                using (LinearGradientBrush dv = GfxBrush.Linear(new RectangleF(cx, cy + 24f, colW, 2f), Color.FromArgb(200, 240, 206, 120), Color.FromArgb(0, 240, 206, 120), 0f))
-                    g.FillRectangle(dv, cx, cy + 25f, colW, 1.5f);
+                HelpSectionTitle(g, titles[i], cx, cy, colW, gold);
                 for (int r = 0; r < sec[i].Length; ++r)
                 {
                     float ry = cy + TitleH + r * RowH;
-                    float ex = KeyChip(g, sec[i][r].Key, cx, ry + 2f, RowH - 4f);
-                    g.DrawString(sec[i][r].Text, _res.Small, _res.Brush(Color.FromArgb(224, 232, 224)), new RectangleF(ex + 8f, ry, cx + colW - ex - 8f, RowH), _leftMid);
+                    if ((r & 1) == 0) using (GraphicsPath st = P.RoundPath(cx - 4f, ry, colW + 8f, RowH, 6f)) g.FillPath(_res.Brush(16, 255, 255, 255), st);      // 한 줄 건너 은은한 줄무늬
+                    float ex = KeyChip(g, sec[i][r].Key, cx, ry + 2f, RowH - 4f, HasHangul(sec[i][r].Key));
+                    g.DrawString(sec[i][r].Text, _res.Small, _res.Brush(Color.FromArgb(226, 234, 226)), new RectangleF(ex + 10f, ry, cx + colW - ex - 10f, RowH), _leftMid);
                 }
             }
 
             // 몬스터 강함: 필드의 이름 앞 ◆ 마크와 이름 색, 월드맵 서식지 색이 무엇을 뜻하는지
             float sy0 = y + PadTop + colsH + SecGap, sx0 = x + PadX, fullW = w - PadX * 2f;
-            g.DrawString("몬스터 강함", _res.Bold, _res.Brush(Color.FromArgb(255, 226, 130)), sx0, sy0 + 4f);
-            using (LinearGradientBrush dv2 = GfxBrush.Linear(new RectangleF(sx0, sy0 + 24f, fullW, 2f), Color.FromArgb(200, 240, 206, 120), Color.FromArgb(0, 240, 206, 120), 0f))
-                g.FillRectangle(dv2, sx0, sy0 + 25f, fullW, 1.5f);
-            g.DrawString("이름 앞 ◆ 마크와 이름 색 = 내 전투력 대비 몬스터 강함", _res.Small, _res.Brush(Color.FromArgb(224, 232, 224)), new RectangleF(sx0, sy0 + TitleH, fullW, RowH), _leftMid);
+            HelpSectionTitle(g, "몬스터 강함", sx0, sy0, fullW, gold);
+            g.DrawString("이름 앞 ◆ 마크와 이름 색 = 내 전투력 대비 몬스터 강함", _res.Small, _res.Brush(Color.FromArgb(226, 234, 226)), new RectangleF(sx0, sy0 + TitleH, fullW, RowH), _leftMid);
             StrengthTier[] tiers = { StrengthTier.Weak, StrengthTier.Even, StrengthTier.Strong, StrengthTier.Deadly };
             for (int ti = 0; ti < tiers.Length; ++ti)
             {
                 float tx0 = sx0 + (ti % 2) * (colW + ColGap), ty0 = sy0 + TitleH + RowH * (1 + ti / 2);
-                StrengthColors.DrawMark(g, _res, tiers[ti], tx0 + 7f, ty0 + RowH / 2f, 11f);
+                Color tc = StrengthColors.Of(tiers[ti], Color.White);
+                using (GraphicsPath pill = P.RoundPath(tx0 - 4f, ty0 + 1f, colW + 8f, RowH - 2f, 9f))
+                {
+                    g.FillPath(_res.Brush(Color.FromArgb(34, tc)), pill);
+                    g.DrawPath(_res.Pen(Color.FromArgb(110, tc), 1f), pill);
+                }
+                StrengthColors.DrawMark(g, _res, tiers[ti], tx0 + 9f, ty0 + RowH / 2f, 11f);
                 string lab = MonsterStrength.Label(tiers[ti]);
-                g.DrawString(lab, _res.Small, _res.Brush(StrengthColors.Of(tiers[ti], Color.White)), new RectangleF(tx0 + 20f, ty0, 80f, RowH), _leftMid);
-                g.DrawString(MonsterStrength.RangeText(tiers[ti]), _res.Small, _res.Brush(Color.FromArgb(160, 172, 164)), new RectangleF(tx0 + 100f, ty0, colW - 100f, RowH), _leftMid);
+                g.DrawString(lab, _res.Small, _res.Brush(tc), new RectangleF(tx0 + 22f, ty0, 80f, RowH), _leftMid);
+                g.DrawString(MonsterStrength.RangeText(tiers[ti]), _res.Small, _res.Brush(Color.FromArgb(176, 188, 178)), new RectangleF(tx0 + 102f, ty0, colW - 102f, RowH), _leftMid);
             }
+            g.DrawString("단축키는 환경설정에서 바꿀 수 있습니다", _res.Small, _res.Brush(Color.FromArgb(130, 142, 134)), new RectangleF(x, y + h - 30f, w, 22f), _res.Center);
+        }
+
+        /// <summary>도움말 묶음 제목: 금빛 마름모 + 제목 + 오른쪽으로 옅어지는 금선.</summary>
+        private void HelpSectionTitle(IGfx g, string title, float x, float y, float w, Color gold)
+        {
+            float dy = y + 14f;
+            g.FillPolygon(_res.Brush(gold), new PointF[] { new PointF(x + 4f, dy - 4.5f), new PointF(x + 8.5f, dy), new PointF(x + 4f, dy + 4.5f), new PointF(x - 0.5f, dy) });
+            g.DrawString(title, _res.Bold, _res.Brush(gold), x + 15f, y + 4f);
+            using (LinearGradientBrush dv = GfxBrush.Linear(new RectangleF(x, y + 24f, w, 2f), Color.FromArgb(200, 240, 206, 120), Color.FromArgb(0, 240, 206, 120), 0f))
+                g.FillRectangle(dv, x, y + 25f, w, 1.5f);
         }
     }
 }

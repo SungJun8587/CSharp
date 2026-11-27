@@ -31,6 +31,13 @@ namespace GameViewer.App.Render
             return new RectangleF(mx, my, Math.Max(200f, v.Width - mx * 2), Math.Max(160f, v.Height - my * 2));
         }
 
+        /// <summary>월드맵 창 오른쪽 위의 닫기 단추. 그리기와 클릭 판정이 같은 값을 쓴다.</summary>
+        public static RectangleF MapCloseRect(ViewState v)
+        {
+            RectangleF w = MapWindow(v);
+            return new RectangleF(w.Right - 44f, w.Y + 8f, 30f, 30f);
+        }
+
         public static RectangleF MapArea(ViewState v)
         {
             RectangleF w = MapWindow(v);
@@ -51,6 +58,13 @@ namespace GameViewer.App.Render
             return m;
         }
 
+        /// <summary>닫기 단추(공통 부품 Ui.CloseButton). 마우스를 올리면 붉게 밝아진다.</summary>
+        private void DrawMapClose(IGfx g, ViewState v, Color accent)
+        {
+            RectangleF r = MapCloseRect(v);
+            Ui.CloseButton(g, _res, r, v.HasMouse && r.Contains(v.MouseX, v.MouseY), accent);
+        }
+
         public void DrawWorldMap(IGfx g, ViewerSession s, ViewState v, long now)
         {
             GameData d = s.Data;
@@ -59,11 +73,38 @@ namespace GameViewer.App.Render
             MapColors pal = MapPalette.For(ZoneTheme.Current);
             Ui.Frame(g, _res, win.X, win.Y, win.Width, win.Height, 12, pal.Accent);
 
-            // 제목 줄: 존 이름 + 사용법 칩
-            _res.OutlinedText(g, "월드맵", _res.Big, Color.FromArgb(255, 238, 190), win.X + 18, win.Y + 10, _left);
+            // 제목 줄: 금빛 띠 + 지도 문양 + 제목 + 존 칩, 오른쪽에 사용법 칩들
+            using (GraphicsPath hp = P.RoundPath(win.X + 3f, win.Y + 3f, win.Width - 6f, 38f, 10f))
+            using (LinearGradientBrush hb = GfxBrush.Linear(new RectangleF(win.X + 3f, win.Y + 3f, win.Width - 6f, 39f), Color.FromArgb(110, pal.Accent), Color.FromArgb(0, pal.Accent), LinearGradientMode.Horizontal))
+                g.FillPath(hb, hp);
+            float mgx = win.X + 20f, mgy = win.Y + 22f;
+            using (GraphicsPath md = P.EllipsePath(mgx, mgy, 14f, 14f))
+            {
+                using (LinearGradientBrush mb = GfxBrush.Linear(new RectangleF(mgx - 14f, mgy - 14f, 28f, 29f), Color.FromArgb(255, 246, 214, 130), Color.FromArgb(255, 150, 108, 36), LinearGradientMode.Vertical))
+                    g.FillPath(mb, md);
+                g.DrawPath(_res.Pen(230, 255, 240, 190, 1.2f), md);
+            }
+            PointF[] fold = { new PointF(mgx - 8f, mgy - 5f), new PointF(mgx - 3f, mgy - 8f), new PointF(mgx + 3f, mgy - 5f), new PointF(mgx + 8f, mgy - 8f), new PointF(mgx + 8f, mgy + 6f), new PointF(mgx + 3f, mgy + 9f), new PointF(mgx - 3f, mgy + 6f), new PointF(mgx - 8f, mgy + 9f) };
+            g.FillPolygon(_res.Brush(255, 52, 34, 8), fold);
+            g.DrawLine(_res.Pen(255, 246, 214, 130, 1.1f), mgx - 3f, mgy - 8f, mgx - 3f, mgy + 6f);
+            g.DrawLine(_res.Pen(255, 246, 214, 130, 1.1f), mgx + 3f, mgy - 5f, mgx + 3f, mgy + 9f);
+            _res.OutlinedText(g, "월드맵", _res.Big, Color.FromArgb(255, 238, 190), win.X + 42f, win.Y + 10f, _left);
             float tw = g.MeasureString("월드맵", _res.Big).Width;
-            MapChip(g, "존 " + s.ZoneId + "  " + ZoneTheme.NameOf(s.ZoneId), win.X + 18 + tw + 12f, win.Y + 15f, false, Color.FromArgb(246, 232, 186), pal.Accent);
-            MapChip(g, "휠 확대   드래그 이동   클릭 이동   NPC 클릭 찾아가기   M / Esc 닫기", win.Right - 16f, win.Y + 15f, true, Color.FromArgb(214, 224, 214), pal.Accent);
+            string zoneText = "존 " + s.ZoneId + "  " + ZoneTheme.NameOf(s.ZoneId);
+            float zx = win.X + 42f + tw + 12f, zw = g.MeasureString(zoneText, _res.Small).Width + 16f;
+            MapChip(g, zoneText, zx, win.Y + 15f, false, Color.FromArgb(246, 232, 186), pal.Accent);
+            string[] hints = { "휠 확대", "드래그 이동", "클릭 이동", "★ 보스 / NPC 클릭: 찾아가기" };
+            float hx = win.Right - 54f, hLimit = zx + zw + 14f;
+            for (int hi = hints.Length - 1; hi >= 0; --hi)
+            {
+                float hw = g.MeasureString(hints[hi], _res.Small).Width + 16f;
+                if (hx - hw < hLimit) break;                                  // 창이 좁으면 앞쪽(덜 중요한) 칩부터 뺀다
+                MapChip(g, hints[hi], hx, win.Y + 15f, true, Color.FromArgb(214, 224, 214), pal.Accent);
+                hx -= hw + 6f;
+            }
+            using (LinearGradientBrush ub = GfxBrush.Linear(new RectangleF(win.X + 14f, win.Y + 41f, win.Width - 28f, 2f), Color.FromArgb(0, pal.Accent), Color.FromArgb(200, pal.Accent), LinearGradientMode.Horizontal))
+                g.FillRectangle(ub, win.X + 14f, win.Y + 41f, win.Width - 28f, 1.6f);                // 제목 줄 밑 금선
+            DrawMapClose(g, v, pal.Accent);
 
             MapProjection m = MapProj(d, v);
             RectangleF area = MapArea(v);
@@ -153,6 +194,17 @@ namespace GameViewer.App.Render
                     g.FillPath(pb, vp);
                 }
             }
+            // 지역 아이콘과 이름 리본(장애물과 비네트 위)
+            if (d.Map != null)
+                foreach (Game.MapCore.MapRegion rg in d.Map.Regions)
+                {
+                    float rcx = m.ToScreenX(rg.X), rcy = m.ToScreenY(rg.Y), rr = Math.Min(rg.Rx, rg.Ry) * m.Scale;
+                    if (rcx < area.X - 80f || rcx > area.Right + 80f || rcy < area.Y - 60f || rcy > area.Bottom + 60f) continue;
+                    float isz = Math.Max(26f, Math.Min(58f, rr * 1.05f));
+                    RegionMarks.Icon(g, _res, rg.Icon, rcx, rcy - 6f, isz);
+                    RegionMarks.Label(g, _res, rg.Name, rcx, rcy + isz * 0.74f, _res.Bold, RegionMarks.TintOf(rg));
+                    if (m.Zoom >= 1.8f && rg.Desc.Length > 0) _res.OutlinedText(g, rg.Desc, _res.Small, Color.FromArgb(226, 232, 214, 190), rcx, rcy + isz * 0.74f + _res.Bold.Height + 9f, _center);
+                }
             // 관문
             for (int i = 0; i < d.Gates.Count; ++i) MapGate(g, d, d.Gates[i], m, area);
 
@@ -171,18 +223,34 @@ namespace GameViewer.App.Render
                     else if (pass == 1) g.FillEllipse(_res.Brush(110, 130, 130, 136), sx - 2.4f, sy - 2.4f, 4.8f, 4.8f);
                     else MapMarks.Dot(g, _res, sx, sy, e.IsMonster ? 3.6f : 4.6f, pass == 2 ? Color.FromArgb(255, 255, 84, 84) : Color.FromArgb(255, 112, 190, 255), pass == 2 ? Color.FromArgb(230, 70, 8, 8) : Color.FromArgb(230, 8, 30, 70));
                 }
-            // 보스
-            foreach (KeyValuePair<ulong, Entity> kv in s.World.Entities)
+            // 보스: 출현 위치(시야 밖이어도)와 살아 있는 보스의 현재 위치. 마우스를 올리면 고리가 켜진다(누르면 그 위치로 간다)
+            float heroMx = 0f, heroMy = 0f;
+            if (s.World.Self != null) s.World.Self.PosAt(now, out heroMx, out heroMy);
+            List<BossMark> bossMarks = BossMapLogic.Build(d, s.World, now, heroMx, heroMy);
+            BossMark hoverBoss = v.HasMouse ? BossMapLogic.AtMapPoint(bossMarks, m, v.MouseX, v.MouseY) : null;
+            int hoverRow = v.HasMouse ? BossListRowAt(area, bossMarks.Count, v.MouseX, v.MouseY) : -1;
+            for (int i = 0; i < bossMarks.Count; ++i)
             {
-                Entity e = kv.Value;
-                if (!e.IsBoss || e.Dead) continue;
-                float ex, ey; e.PosAt(now, out ex, out ey);
-                float sx = m.ToScreenX(ex), sy = m.ToScreenY(ey);
+                BossMark bm = bossMarks[i];
+                float sx = m.ToScreenX(bm.X), sy = m.ToScreenY(bm.Y);
+                if (sx < area.X - 20 || sx > area.Right + 20 || sy < area.Y - 20 || sy > area.Bottom + 20) continue;
+                bool hot = ReferenceEquals(bm, hoverBoss) || i == hoverRow;
                 float ph = (now % 1400) / 1400f, pr = 8f + 20f * ph;
-                g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.8f), sx - pr, sy - pr, pr * 2, pr * 2);
-                g.FillEllipse(_res.Brush(70, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
-                MapMarks.Star(g, _res, sx, sy, 9f, Color.FromArgb(255, 255, 214, 74), Color.FromArgb(240, 90, 44, 0));
-                _res.OutlinedText(g, s.World.NameOf(e), _res.Small, Color.FromArgb(255, 226, 140), sx, sy + 11, _center);
+                if (bm.Live) g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.8f), sx - pr, sy - pr, pr * 2, pr * 2);
+                g.FillEllipse(_res.Brush(bm.Live ? 90 : 50, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
+                MapMarks.Star(g, _res, sx, sy, hot ? 11f : 9f, bm.Live ? Color.FromArgb(255, 255, 214, 74) : Color.FromArgb(235, 214, 170, 74), Color.FromArgb(240, 90, 44, 0));
+                if (hot) g.DrawEllipse(_res.Pen(235, 255, 255, 255, 1.6f), sx - 15f, sy - 15f, 30f, 30f);
+                _res.OutlinedText(g, bm.Name + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, 226, 140), sx, sy + 12, _center);
+            }
+            DrawBossList(g, bossMarks, area, hoverRow, pal.Accent);
+            // 나침반: 북쪽(위)을 가리킨다
+            {
+                float cx0 = area.X + 30f, cy0 = area.Y + 34f;
+                g.FillEllipse(_res.Brush(120, 6, 10, 16), cx0 - 18f, cy0 - 18f, 36f, 36f);
+                g.DrawEllipse(_res.Pen(Color.FromArgb(150, pal.Accent), 1.2f), cx0 - 18f, cy0 - 18f, 36f, 36f);
+                g.FillPolygon(_res.Brush(235, 236, 92, 80), new PointF[] { new PointF(cx0, cy0 - 14f), new PointF(cx0 - 5f, cy0), new PointF(cx0 + 5f, cy0) });
+                g.FillPolygon(_res.Brush(200, 200, 210, 220), new PointF[] { new PointF(cx0, cy0 + 14f), new PointF(cx0 - 5f, cy0), new PointF(cx0 + 5f, cy0) });
+                _res.OutlinedText(g, "N", _res.Small, Color.FromArgb(255, 246, 232, 186), cx0, cy0 - 31f, _center);
             }
             // NPC: 종류 색 점 + 이름. 마우스를 올리면 고리가 켜진다(누르면 그 NPC 에게 찾아간다)
             NpcRow hoverNpc = v.HasMouse ? NpcLogic.AtMapPoint(d.Npcs, m, v.MouseX, v.MouseY) : null;
@@ -314,6 +382,38 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>범례의 강함 한 칸: 마크(◆) + 단계 이름 + (넓으면) 비율 구간.</summary>
+        /// <summary>월드맵 보스 목록 한 줄의 영역(가까운 순 i 번째). 그리기와 클릭 판정이 같은 식을 쓴다.</summary>
+        public const int BossListMax = 6;
+        public static RectangleF BossListRow(RectangleF area, int i) { return new RectangleF(area.Right - 206f, area.Y + 34f + i * 22f, 196f, 20f); }
+
+        /// <summary>화면 좌표가 보스 목록의 몇 번째 줄인지(없으면 -1).</summary>
+        public static int BossListRowAt(RectangleF area, int count, float x, float y)
+        {
+            int n = Math.Min(count, BossListMax);
+            for (int i = 0; i < n; ++i) if (BossListRow(area, i).Contains(x, y)) return i;
+            return -1;
+        }
+
+        private void DrawBossList(IGfx g, List<BossMark> marks, RectangleF area, int hoverRow, Color accent)
+        {
+            int n = Math.Min(marks.Count, BossListMax);
+            if (n == 0) return;
+            RectangleF top = BossListRow(area, 0);
+            _res.OutlinedText(g, "보스 (가까운 순)", _res.Small, Color.FromArgb(255, 246, 232, 186), top.X + top.Width * 0.5f, top.Y - 18f, _center);
+            for (int i = 0; i < n; ++i)
+            {
+                RectangleF r = BossListRow(area, i); BossMark bm = marks[i]; bool hot = i == hoverRow;
+                using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, 8f))
+                {
+                    g.FillPath(_res.Brush(hot ? 210 : 150, hot ? 60 : 6, hot ? 44 : 10, hot ? 14 : 16), p);
+                    g.DrawPath(_res.Pen(Color.FromArgb(hot ? 230 : 120, accent), 1f), p);
+                }
+                MapMarks.Star(g, _res, r.X + 11f, r.Y + 10f, 6f, bm.Live ? Color.FromArgb(255, 255, 214, 74) : Color.FromArgb(235, 214, 170, 74), Color.FromArgb(240, 90, 44, 0));
+                g.DrawString(bm.Name, _res.Small, _res.Brush(Color.FromArgb(255, 236, 224, 190)), new RectangleF(r.X + 22f, r.Y + 1f, 112f, r.Height), _left);
+                g.DrawString(((int)bm.Distance) + "m" + (bm.Live ? " 출현" : ""), _res.Small, _res.Brush(Color.FromArgb(255, 190, 204, 190)), new RectangleF(r.X + 112f, r.Y + 1f, 80f, r.Height), _right);
+            }
+        }
+
         private float LegendStrength(IGfx g, float x, float y, StrengthTier t, bool range)
         {
             StrengthColors.DrawMark(g, _res, t, x + 6f, y + 9f, 10f);

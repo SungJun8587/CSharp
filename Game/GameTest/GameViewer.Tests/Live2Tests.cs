@@ -127,13 +127,13 @@ namespace GameViewer.Tests
             T.Eq("스킬 4", KeyBindings.ActionName(BindAction.Skill4), "action name");
 
             // 설정 파일에 같이 저장된다
-            ViewSettings s = new ViewSettings(); s.Keys.Set(BindAction.AutoBattle, 88, out sw);
+            ViewSettings s = new ViewSettings(); s.Keys.Set(BindAction.SelectBoss, 88, out sw);
             ViewSettings s2 = new ViewSettings();
             T.Check(s2.FromJson(s.ToJson()), "settings json with keys parses");
-            T.Eq(88, s2.Keys.Get(BindAction.AutoBattle), "settings carry key bindings");
+            T.Eq(88, s2.Keys.Get(BindAction.SelectBoss), "settings carry key bindings");
             ViewSettings old = new ViewSettings();
             T.Check(old.FromJson("{\"VolumePercent\": 40}"), "old settings file without keys loads");
-            T.Eq(65, old.Keys.Get(BindAction.AutoBattle), "old file: default keys");
+            T.Eq(66, old.Keys.Get(BindAction.SelectBoss), "old file: default keys");
         }
 
         public static void Tips()

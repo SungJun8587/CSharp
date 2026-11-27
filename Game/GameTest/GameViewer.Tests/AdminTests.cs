@@ -68,9 +68,10 @@ namespace GameViewer.Tests
         public static void SimPackets()
         {
             T.Check((int)AdminOp.Rank == 9 && (int)AdminOp.Merit == 10 && (int)AdminOp.Equip == 11 && (int)AdminOp.EquipGive == 12, "rank/merit/equip/equip-give op codes");
-            byte[] q = ZcCombatSimReq.ToBytes(new CombatSimInput { UseCurrent = false, Level = 33, PetTier = 4, PetLevel = 7, Rank = 12, SkillCount = 5, Weights = new double[] { 1.5, 2.25, 3, 0.5, 2, 40 } });
-            T.Check(q.Length == 68 && BitConverter.ToUInt16(q, 0) == 68 && BitConverter.ToUInt16(q, 2) == 2071 && q[4] == 2 && q[5] == 4 && q[6] == 12 && BitConverter.ToUInt32(q, 8) == 33
-                && BitConverter.ToUInt32(q, 12) == 7 && BitConverter.ToUInt32(q, 16) == 5 && BitConverter.ToDouble(q, 20) == 1.5 && BitConverter.ToDouble(q, 28) == 2.25 && BitConverter.ToDouble(q, 60) == 40, "sim request layout");
+            byte[] q = ZcCombatSimReq.ToBytes(new CombatSimInput { UseCurrent = false, Level = 33, PetTier = 4, PetLevel = 7, Rank = 12, SkillCount = 5, Weights = new double[] { 1.5, 2.25, 3, 0.5, 2, 40 }, Equip = new uint[] { 1, 2, 3, 4, 5 }, AccKind = 5, AccTier = 6 });
+            T.Check(q.Length == 76 && BitConverter.ToUInt16(q, 0) == 76 && BitConverter.ToUInt16(q, 2) == 2071 && q[4] == 2 && q[5] == 4 && q[6] == 12 && BitConverter.ToUInt32(q, 8) == 33
+                && BitConverter.ToUInt32(q, 12) == 7 && BitConverter.ToUInt32(q, 16) == 5 && BitConverter.ToDouble(q, 20) == 1.5 && BitConverter.ToDouble(q, 28) == 2.25 && BitConverter.ToDouble(q, 60) == 40
+                && q[68] == 1 && q[69] == 2 && q[70] == 3 && q[71] == 4 && q[72] == 5 && q[73] == 5 && q[74] == 6, "sim request layout");
             byte[] cur = ZcCombatSimReq.ToBytes(new CombatSimInput { UseCurrent = true });
             T.Check(cur[4] == 1 && BitConverter.ToDouble(cur, 20) == 0, "use-current request: flag 1, no weights flag");
 
@@ -80,15 +81,18 @@ namespace GameViewer.Tests
             b[4] = 0; b[5] = 2; b[6] = 9;
             BitConverter.GetBytes(40u).CopyTo(b, 8); BitConverter.GetBytes(11u).CopyTo(b, 12); BitConverter.GetBytes(6u).CopyTo(b, 16); BitConverter.GetBytes(800u).CopyTo(b, 20);
             BitConverter.GetBytes(3).CopyTo(b, 24); BitConverter.GetBytes(4).CopyTo(b, 28);
-            for (int i = 0; i < 16; ++i) BitConverter.GetBytes(i + 1).CopyTo(b, 32 + i * 4);                 // 단계 4 x 4 값: 1..16
-            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(10.0 + i).CopyTo(b, 96 + i * 8);              // 가중치
-            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(100.0 + i).CopyTo(b, 144 + i * 8);            // 시험 항목
-            BitConverter.GetBytes(621u).CopyTo(b, 192);
-            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(200.0 + i).CopyTo(b, 196 + i * 8);            // 지금 항목
-            BitConverter.GetBytes(1215u).CopyTo(b, 244);
+            for (int i = 0; i < 20; ++i) BitConverter.GetBytes(i + 1).CopyTo(b, 32 + i * 4);                 // 단계 5 x 4 값: 1..20
+            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(10.0 + i).CopyTo(b, 112 + i * 8);             // 가중치
+            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(100.0 + i).CopyTo(b, 160 + i * 8);            // 시험 항목
+            BitConverter.GetBytes(621u).CopyTo(b, 208);
+            for (int i = 0; i < 6; ++i) BitConverter.GetBytes(200.0 + i).CopyTo(b, 212 + i * 8);            // 지금 항목
+            BitConverter.GetBytes(1215u).CopyTo(b, 260);
+            for (int i = 0; i < 5; ++i) b[264 + i] = (byte)(6 - i);                                         // 쓴 장비 단계
+            b[269] = 4; b[270] = 3;                                                                         // 쓴 장신구 종류/단계
             ZcCombatSimRes r = ZcCombatSimRes.Parse(b);
             T.Check(r.Result == 0 && r.PetTier == 2 && r.Rank == 9 && r.Level == 40 && r.PetLevel == 11 && r.SkillCount == 6 && r.AttackIntervalMs == 800 && r.HpRegen == 3 && r.MpRegen == 4, "sim result inputs");
-            T.Check(r.Base.MaxHp == 1 && r.Base.MaxMp == 4 && r.Scaled.MaxHp == 5 && r.WithPet.Defense == 11 && r.Final.MaxMp == 16, "sim result stages");
+            T.Check(r.Base.MaxHp == 1 && r.Base.MaxMp == 4 && r.Scaled.MaxHp == 5 && r.WithPet.Defense == 11 && r.WithEquip.Attack == 14 && r.Final.MaxMp == 20, "sim result stages");
+            T.Check(r.Equip[0] == 6 && r.Equip[4] == 2 && r.AccKind == 4 && r.AccTier == 3, "sim result echoes the equipment and accessory it used");
             T.Check(r.Weights[0] == 10 && r.Weights[5] == 15 && r.Simulated.Terms[0] == 100 && r.Simulated.Terms[5] == 105 && r.Simulated.Total == 621 && r.Current.Terms[2] == 202 && r.Current.Total == 1215, "sim result weights and terms");
             bool bad = false; try { ZcCombatSimRes.Parse(new byte[247]); } catch (PacketFormatException) { bad = true; }
             T.Check(bad, "short sim result rejected");
@@ -153,7 +157,73 @@ namespace GameViewer.Tests
             return r;
         }
 
+        /// <summary>전투력 탭의 장비/장신구 가정: 현재 입은 것으로 채우고, 부위별 단계/장신구 종류/단계를 고르면 그 입력으로 요청한다(단계 0 이면 장신구 종류는 0 으로 보낸다).</summary>
+        public static void CombatTabWhatIf()
+        {
+            UiManager m = new UiManager { Width = 1280, Height = 720 };
+            m.Update(1000);
+            FakeAdmin src = new FakeAdmin();
+            AdminCatalog cat = RankCatalog();
+            cat.Accessories.Set(0, 1, new GameViewer.Core.Logic.AccessoryBonus { Attack = 20 });
+            cat.Accessories.Set(5, 2, new GameViewer.Core.Logic.AccessoryBonus { Speed = 50 });
+            AdminWindow win = new AdminWindow(src, cat);
+            m.Show(win); m.Update(1100);
+            win.Tabs.Selected = 6; win.Tabs.Changed(6);
+
+            ZcCombatSimRes rep = SimReply(40, 2, 11, 2, 6, new double[] { 10, 5, 1, 0.5, 2, 20 }, 777, 777);
+            rep.Equip[0] = 3; rep.Equip[3] = 6; rep.AccKind = 5; rep.AccTier = 2;
+            rep.WithEquip.Attack = 99;
+            src.SimReply = rep; src.SimSeq = 1;
+            win.SimTick(2000);
+            T.Check(win.SimValue(11) == 3 && win.SimValue(12) == 0 && win.SimValue(14) == 6 && win.SimValue(16) == 5 && win.SimValue(17) == 2, "the equipment and accessory the hero wears fill the inputs");
+            T.Check(win.SimTiles.Count == 18 && win.SimTiles[11].Text == "무기 희귀" && win.SimTiles[12].Text == "갑옷 없음" && win.SimTiles[14].Text == "신발 신화" && win.SimTiles[16].Text == "종류 발찌" && win.SimTiles[17].Text == "장신구 고급", "tiles show the worn tiers by name");
+            m.Update(2100); RecordingCanvas c = new RecordingCanvas(); m.Draw(c);
+            T.Check(c.HasText("+ 장비·장신구") && c.HasText("99"), "the staged table has the equipment and accessory row");
+
+            win.SimSelect(11);
+            T.Check(win.SimBox.Visible && !win.SimField.Visible && win.SimBox.Items.Count == 7 && win.SimBox.Selected == 3, "an equipment slot is picked from none plus the six tiers");
+            win.SimBox.Pick(5); win.SimTick(2300);
+            T.Check(src.Sims.Count == 2 && !src.Sims[1].UseCurrent && src.Sims[1].Equip[0] == 5 && src.Sims[1].Equip[3] == 6 && src.Sims[1].Equip[1] == 0 && src.Sims[1].AccKind == 5 && src.Sims[1].AccTier == 2, "a picked equipment tier goes out with the other inputs");
+
+            win.SimSelect(16);
+            T.Check(win.SimBox.Items.Count == 2 && win.SimBox.Items[0].Contains("반지") && win.SimBox.Items[1].Contains("발찌"), "accessory kinds come from the table (only kinds it has)");
+            win.SimBox.Pick(0); win.SimTick(2600);
+            T.Check(src.Sims.Count == 3 && src.Sims[2].AccKind == 0 && src.Sims[2].AccTier == 2, "a picked kind goes out");
+
+            win.SimSelect(17); win.SimBox.Pick(0); win.SimTick(2900);
+            T.Check(src.Sims.Count == 4 && src.Sims[3].AccTier == 0 && src.Sims[3].AccKind == 0, "tier none sends kind 0 (no accessory)");
+            T.Check(win.SimTiles[16].Text == "종류 -" && win.SimTiles[17].Text == "장신구 없음", "tiles show that no accessory is worn");
+
+            // 장신구표가 없으면 종류를 고를 수 없고 단계는 '없음'만 있다
+            AdminWindow bare = new AdminWindow(new FakeAdmin(), RankCatalog());
+            bare.SimSelect(16); T.Check(bare.SimBox.Items.Count == 0, "no accessory table: no kinds to pick");
+            bare.SimSelect(17); T.Check(bare.SimBox.Items.Count == 1, "no accessory table: only 'none' for the tier");
+        }
+
         /// <summary>전투력 탭: 열면 현재 값 요청, 도착한 값으로 입력 칸을 채우고, 편집하면 바뀐 입력만 다시 요청, 가중치는 바뀐 때만 덮어쓰기로 보낸다.</summary>
+        /// <summary>관리 도구 창은 크게 열리고, 시험 탭은 최종 전투력 카드와 묶음(기본/판다/가중치/장비/장신구)별 한 줄 단추로 나뉜다.</summary>
+        public static void SimLayout()
+        {
+            UiManager m = new UiManager { Width = 1280, Height = 720 };
+            m.Update(1000);
+            FakeAdmin src = new FakeAdmin();
+            AdminWindow win = new AdminWindow(src, RankCatalog());
+            m.Show(win); m.Update(1100);
+            T.Check(win.Bounds.W == AdminWindow.WinW && win.Bounds.H == AdminWindow.WinH && win.Bounds.W > UiWindowSize.DialogW && win.Bounds.H > 590 && win.Bounds.H <= 720, "the admin window is larger than the dialog tier but still fits a 720p screen");
+            win.Tabs.Selected = 6; win.Tabs.Changed(6);
+            src.SimReply = SimReply(40, 2, 11, 2, 6, new double[] { 10, 5, 1, 0.5, 2, 20 }, 1234, 1000); src.SimSeq = 1;
+            win.SimTick(2000); m.Update(2100);
+            RecordingCanvas c = new RecordingCanvas(); m.Draw(c);
+            T.Check(c.HasText("최종 전투력 (시험)") && c.HasText("1,234") && c.HasText("1,000") && c.HasText("+234.0"), "the banner shows the tested total, the current total and the difference");
+            T.Check(c.HasText("기본") && c.HasText("판다") && c.HasText("가중치") && c.HasText("장비") && c.HasText("장신구"), "the inputs are grouped under category labels");
+            IList<UiChoiceTile> t = win.SimTiles;
+            T.Check(t.Count == 18 && t[0].Bounds.Y == t[3].Bounds.Y && t[3].Bounds.Y == t[4].Bounds.Y, "level, rank and skill count share the basic row");
+            T.Check(t[1].Bounds.Y == t[2].Bounds.Y && t[1].Bounds.Y > t[0].Bounds.Y, "the pet inputs are on their own row below");
+            T.Check(t[5].Bounds.Y == t[10].Bounds.Y && t[11].Bounds.Y == t[15].Bounds.Y && t[16].Bounds.Y == t[17].Bounds.Y && t[11].Bounds.Y > t[5].Bounds.Y && t[16].Bounds.Y > t[11].Bounds.Y, "weights, equipment and accessory each take a row");
+            bool inside = true; foreach (UiChoiceTile k in t) if (k.Bounds.Right > 528f + 0.5f || k.Bounds.X < 0) inside = false;
+            T.Check(inside, "every input button stays inside the page");
+        }
+
         public static void CombatTab()
         {
             UiManager m = new UiManager { Width = 1280, Height = 720 };
@@ -585,7 +655,7 @@ namespace GameViewer.Tests
             m.Register(AdminWindow.WindowId, () => new AdminWindow(src));
             AdminWindow win = (AdminWindow)m.Open(AdminWindow.WindowId); m.Update(1100);
             T.Check(win.Tabs.Selected == 0 && win.ApplyButton.Visible && !win.AddButton.Visible && !win.SetButton.Visible && !win.MailAddButton.Visible, "a new window starts on the hero tab with only [apply]");
-            T.Check(Math.Abs(win.Amount.Bounds.Y - 414f) < 0.5f, "amount row is at the bottom on the hero tab");
+            T.Check(Math.Abs(win.Amount.Bounds.Y - AdminWindow.AmountY) < 0.5f, "amount row is at the bottom on the hero tab");
             for (int tab = 1; tab <= 5; ++tab)
             {
                 win.Tabs.Selected = tab; win.Tabs.Changed(tab); m.Update(1200 + tab);
@@ -593,7 +663,7 @@ namespace GameViewer.Tests
                 T.Check(win.AddButton.Visible == cs && win.SetButton.Visible == cs && win.ApplyButton.Visible == (tab == 3) && win.MailAddButton.Visible == (tab == 5), "buttons for tab " + tab);
                 m.Close(AdminWindow.WindowId); m.Update(1300 + tab);                      // 이 탭에서 닫았다가 다시 연다
                 win = (AdminWindow)m.Open(AdminWindow.WindowId); m.Update(1400 + tab);
-                T.Check(win.Tabs.Selected == 0 && win.ApplyButton.Visible && !win.AddButton.Visible && !win.SetButton.Visible && !win.MailAddButton.Visible && Math.Abs(win.Amount.Bounds.Y - 414f) < 0.5f, "reopened after tab " + tab + ": hero tab state again");
+                T.Check(win.Tabs.Selected == 0 && win.ApplyButton.Visible && !win.AddButton.Visible && !win.SetButton.Visible && !win.MailAddButton.Visible && Math.Abs(win.Amount.Bounds.Y - AdminWindow.AmountY) < 0.5f, "reopened after tab " + tab + ": hero tab state again");
             }
         }
 

@@ -38,16 +38,22 @@ namespace GameViewer.Core.Logic
 
         public AutoPilot(ViewerSession session) { _s = session; }
 
+        public bool ResumeAuto;             // 자동 전투 중에 대상을 직접 골랐으면, 그 대상과의 싸움이 끝난 뒤 자동 전투로 돌아간다
+
         public void SetAuto(bool on)
         {
             Mode = on ? PilotMode.Auto : PilotMode.Off;
+            ResumeAuto = false;
             if (!on) TargetId = 0;
         }
 
-        public void ChaseTarget(ulong id)
+        private void EndChase() { Mode = ResumeAuto ? PilotMode.Auto : PilotMode.Off; ResumeAuto = false; }
+
+        public void ChaseTarget(ulong id, bool resumeAuto = false)
         {
             TargetId = id;
             Mode = id != 0 ? PilotMode.Chase : PilotMode.Off;
+            ResumeAuto = id != 0 && (resumeAuto || (ResumeAuto && Mode == PilotMode.Chase));
             _blockedHits = 0;
         }
 
@@ -70,7 +76,7 @@ namespace GameViewer.Core.Logic
 
             if (target == null)
             {
-                if (Mode == PilotMode.Chase) { Mode = PilotMode.Off; TargetId = 0; Note = ""; return; }
+                if (Mode == PilotMode.Chase) { EndChase(); TargetId = 0; Note = ""; return; }
                 Roam(now, sx, sy);
                 return;
             }
@@ -112,7 +118,7 @@ namespace GameViewer.Core.Logic
             {
                 // 나무 사이에 갇힌 곳이라 갈 길이 없다. 곧장 요청해 봐야 서버가 거부하고 5초 뒤 같은 대상으로 되돌아오며 나무 둘레를 맴돌므로, 길게 포기하고 다른 대상을 고른다.
                 _unreachable = false;
-                if (Mode == PilotMode.Chase) { Mode = PilotMode.Off; TargetId = 0; Note = ""; return; }
+                if (Mode == PilotMode.Chase) { EndChase(); TargetId = 0; Note = ""; return; }
                 _blacklist[target.Id] = now + UnreachableBlacklistMs; TargetId = 0; _blockedHits = 0; _lastDestX = float.NaN;
                 Note = "닿을 수 없는 대상 → 다른 대상";
                 return;
@@ -219,7 +225,7 @@ namespace GameViewer.Core.Logic
             if (++_blockedHits >= 3 && TargetId != 0)
             {
                 _blacklist[TargetId] = now + 5000;
-                if (Mode == PilotMode.Chase) { Mode = PilotMode.Off; }
+                if (Mode == PilotMode.Chase) EndChase();
                 TargetId = 0; _blockedHits = 0;
             }
         }

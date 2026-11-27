@@ -187,6 +187,9 @@ namespace Core.Ui
             }
             return true;
         }
+        /// <summary>마우스 아래가 누를 수 있는 것(독 단추, 단추/탭/칸/목록 같은 위젯)인가. 마지막 PointerMove 기준. 화면이 손 모양 커서를 고르는 데 쓴다.</summary>
+        public bool PointerOnClickable { get { return Dock.Hover >= 0 || (Ctx.Hover != null && Ctx.Hover.Visible && Ctx.Hover.WantsHand); } }
+
 
         public bool PointerMove(float x, float y)
         {

@@ -28,6 +28,7 @@ namespace GameViewer.App
         private readonly UiDemoData _uiData = new UiDemoData();     // 서버 연동 전 데모 데이터
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private ViewerSession _session;
+        private EquipGainPrompt _equipPrompt;                       // 처치 보상으로 더 좋은 장비를 얻으면 장착을 묻는 창(Core/Ui)
         private AutoPilot _pilot;
         private BossRush _rush;
         private NpcGuide _npcGuide;
@@ -38,6 +39,8 @@ namespace GameViewer.App
         private bool _follow = true;
         private double _targetScale;                    // 확대 목표(부드럽게 따라간다)
         private bool _rightDown;
+        private bool _itemResume;                   // 자동 전투 중에 아이템을 눌러 줍는 동안: 다 주우면 자동 전투를 다시 켠다
+        private bool _clickResume;                  // 이번 클릭 직전에 '대기'(이동 후 자동 전투 복귀) 상태였는가
         private int _fpsFrames; private long _fpsLast;
         private readonly ViewerConfig _cfg;
         private GameData _data;                        // 로딩이 끝나면 채운다
@@ -53,6 +56,7 @@ namespace GameViewer.App
         private bool _sfxPrimed;
         private readonly HeartbeatClock _heart = new HeartbeatClock();
         private readonly string _settingsPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.json");
+        private readonly string _loginPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "login.json");      // 자동 로그인(토큰/마지막 캐릭터)
         private long _introSeen = -1;                   // 마지막으로 연출을 시작한 입장 시각(같은 입장에 연출을 두 번 하지 않게)
         private int _reconnectsSeen;
         private readonly TextBox _chat = new TextBox();
@@ -84,10 +88,12 @@ namespace GameViewer.App
             }
             _start = new StartScreen(_renderer.Res);
             _view.Settings = ViewSettings.Load(_settingsPath);
+            LoadSavedLogin();
             ApplySettings(false);
             _uiData.UseServerData(delegate { return _session; }, delegate { return Now; });          // 가방/재화는 서버가 주는 값으로 채운다
             _uiData.Register(_ui, _view.Settings, delegate { ApplySettings(true); });
             SetupDock();
+            _equipPrompt = new EquipGainPrompt(delegate { return _session; }, _ui);
             _ui.WindowToggled += delegate { if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 0.8f); };
             _chat.Visible = false; _chat.MaxLength = 120; _chat.BorderStyle = BorderStyle.FixedSingle;
             _chat.BackColor = Color.FromArgb(24, 30, 28); _chat.ForeColor = Color.White;
@@ -129,6 +135,7 @@ namespace GameViewer.App
             _uiData.SyncData(_data);
             if (!_demoMode && !_logoutRequested) _session.AdoptLogin(prev);          // 계정 로그인 중이면 존을 바꿔도 다시 로그인하지 않는다(로그아웃이면 이어받지 않는다)
             if (_logoutRequested) _session.SuppressAutoLogin();
+            if (!_demoMode) { HookLoginPersistence(_session); SeedSavedLogin(_session); }
             _pilot = new AutoPilot(_session);
             _rush = new BossRush(_session); _view.Rush = _rush;
             _npcGuide = new NpcGuide(); _view.NpcGuide = _npcGuide; _npcResumeAuto = false;
@@ -438,6 +445,7 @@ namespace GameViewer.App
             long now = Now;
             _ui.Update(now);
             _session.Update(now);
+            _equipPrompt.Update();
             SyncAccountUi();
             if (_gl == null && !AccountBackdrop) TryEnableGl();
             if (AccountBackdrop) { ApplyBgm(); _bgm.Update(); }
@@ -448,6 +456,7 @@ namespace GameViewer.App
             _pilot.Update(now);
             _autoPotion.Update(_view.Settings, now);
             _picker.Update(_view.Settings, now);
+            if (_itemResume && _picker.Target == 0 && !_rush.Active) { _itemResume = false; if (_pilot.Mode == PilotMode.Off) _pilot.SetAuto(true); }
             UpdateNpcWalk(now);
             SyncBag(now);
             UpdateBossRush(now);
@@ -637,11 +646,14 @@ namespace GameViewer.App
             UpdateMouse(e.X, e.Y);
             long now = Now;
             if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
+            bool itemCarry = _itemResume; _itemResume = false;
+            _clickResume = _rush.Active && _rush.ResumeAuto;                           // 이동 단계('대기')에서 땅을 다시 찍으면 새 지점으로 이어 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
             UiNumberField.BlurAll();                                                    // UI 가 받지 않은 클릭(게임 화면): 숫자 칸 입력을 끝낸다
             if (_view.MapOpen)
             {
+                if (e.Button == MouseButtons.Left && WindowsHud.MapCloseRect(_view).Contains(e.X, e.Y)) { _view.MapOpen = false; _mapDrag = false; return; }      // 닫기 단추
                 if (e.Button == MouseButtons.Left) { _mapDrag = true; _mapMoved = false; _mapDownX = e.X; _mapDownY = e.Y; }
                 return;
             }
@@ -656,7 +668,13 @@ namespace GameViewer.App
                 if (e.Button == MouseButtons.Left && !ClickZoneSelect(e.X, e.Y)) _view.ZoneSelectOpen = false;
                 return;
             }
+            if (_view.ShowHelp && e.Button == MouseButtons.Left)                                  // 도움말 카드: X 단추나 카드 밖을 누르면 닫고, 카드 안은 눌러도 게임으로 새지 않는다
+            {
+                if (_view.HelpClose.Contains(e.X, e.Y) || !_view.HelpCard.Contains(e.X, e.Y)) _view.ShowHelp = false;
+                return;
+            }
             if (e.Button == MouseButtons.Left && _view.HelpChip.Contains(e.X, e.Y)) { _view.ShowHelp = !_view.ShowHelp; return; }      // 오른쪽 위 F1 칩 = 도움말 토글
+            if (e.Button == MouseButtons.Left && ClickAutoButton(e.X, e.Y)) return;
             if (e.Button == MouseButtons.Left && ClickMiniMap(e.X, e.Y, now)) return;
             if (e.Button == MouseButtons.Left && _session.State == SessionState.InZone && HudRenderer.CombatPowerRect().Contains(e.X, e.Y)) { ToggleHeroTab(HeroWindow.TabPower); return; }      // 전투력 알약 = 전투력 창(출처별/항목별/강해지는 길)
             if (e.Button == MouseButtons.Left) { int ss = SkillSlotAt(e.X, e.Y); if (ss > 0) { if (CanDragSlot(ss)) _view.DragSlot = ss; else if (_session.World.SkillBookKnown && _session.MySkills[ss - 1] == 0 && ss > ViewerSession.FixedSlots && _session.SlotLockLevel(ss) == 0) _ui.Open(SkillBookWindow.WindowId); return; } }
@@ -672,17 +690,21 @@ namespace GameViewer.App
                 if (hit != null && hit.Id != _session.World.SelfId)
                 {
                     _view.SelectedId = hit.Id;
-                    if (hit.IsMonster && !hit.Dead) { _picker.Cancel(); _pilot.ChaseTarget(hit.Id); }
-                    else if (hit.IsItem) { _pilot.SetAuto(false); _rush.Cancel(); _picker.Request(hit.Id, now); }          // 아이템을 누르면 걸어가서 줍는다
+                    if (hit.IsMonster && !hit.Dead) { _picker.Cancel(); _pilot.ChaseTarget(hit.Id, _pilot.Mode == PilotMode.Auto || (_pilot.Mode == PilotMode.Chase && _pilot.ResumeAuto) || itemCarry || _clickResume); }          // 자동 전투 중에 고른 몬스터와 싸운 뒤에는 자동 전투로 돌아간다
+                    else if (hit.IsItem)
+                    {
+                        _itemResume = _pilot.Mode == PilotMode.Auto || (_pilot.Mode == PilotMode.Chase && _pilot.ResumeAuto) || itemCarry || _clickResume;
+                        _pilot.SetAuto(false); _rush.Cancel(); _picker.Request(hit.Id, now);
+                    }          // 아이템을 누르면 걸어가서 줍는다
                 }
                 else
                 {
                     _picker.Cancel();
                     if (e.Button == MouseButtons.Left) _view.SelectedId = 0;
-                    _pilot.SetAuto(false);
-                    _rush.Cancel(); _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, now, true);
+                    if (_pilot.Mode == PilotMode.Auto || _clickResume) GoToPoint(_view.MouseWorldX, _view.MouseWorldY, null, now);      // 자동 전투 중이었으면 도착 후 이어 간다(꺼지지 않는다)
+                    else { _pilot.SetAuto(false); _rush.Cancel(); _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, now, true); }
                 }
-                if (e.Button == MouseButtons.Right) _rightDown = true;
+                if (e.Button == MouseButtons.Right && !_rush.Active) _rightDown = true;
             }
             base.OnMouseDown(e);
         }
@@ -692,10 +714,10 @@ namespace GameViewer.App
         {
             RectangleF r = HudRenderer.MiniMapRect(_data, _view);
             if (!r.Contains(sx, sy)) return false;
+            if (MapButton.Hit(r.X, r.Y, sx, sy)) { _view.MapOpen = true; _mapDrag = false; return true; }          // 미니맵 모서리의 월드맵 단추
             float wx = _data.WorldMinX + (sx - r.X) / r.Width * (_data.WorldMaxX - _data.WorldMinX);
             float wy = _data.WorldMinY + (sy - r.Y) / r.Height * (_data.WorldMaxY - _data.WorldMinY);
-            _pilot.SetAuto(false);
-            _rush.Cancel(); _session.MoveTo(wx, wy, now, true);
+            GoToPoint(wx, wy, "미니맵", now);
             return true;
         }
 
@@ -704,12 +726,13 @@ namespace GameViewer.App
             if (_phase != Phase.Playing) { StartMouseMove(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseMove(e); return; }
             UpdateMouse(e.X, e.Y);
-            if (_ui.PointerMove(e.X, e.Y)) { _view.HoverId = 0; _view.HoverNpcId = 0; return; }
-            if (_view.MapOpen) { DragMap(e.X, e.Y); return; }
+            if (_ui.PointerMove(e.X, e.Y)) { _view.HoverId = 0; _view.HoverNpcId = 0; Cursor = _ui.PointerOnClickable ? Cursors.Hand : Cursors.Default; return; }
+            if (_view.MapOpen) { Cursor = Cursors.Default; DragMap(e.X, e.Y); return; }
             Entity hover = PickEntity(e.X, e.Y, Now);
             _view.HoverId = hover != null ? hover.Id : 0;
             NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
             _view.HoverNpcId = hn != null ? hn.Id : 0;
+            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵) 위에서는 손 모양
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -783,6 +806,18 @@ namespace GameViewer.App
         private void ZoomBy(double f)
         {
             _targetScale = Math.Max(5, Math.Min(60, _targetScale * f));
+        }
+
+        /// <summary>자동 전투 단추를 누르면 켜고 끈다(돌진/추적 중이면 자동 전투로 바꾼다). 단추 위의 클릭은 지면 이동으로 새지 않는다.</summary>
+        private bool ClickAutoButton(int sx, int sy)
+        {
+            if (!HudRenderer.AutoButtonShown(_session, _view)) return false;
+            float cx, cy; HudRenderer.AutoButtonCenter(_view, _session.MySkills.Count, out cx, out cy);
+            if (!AutoButton.Hit(cx, cy, sx, sy)) return false;
+            AutoButtonState st = AutoButton.State(_pilot.Mode, _rush);
+            _picker.Cancel(); _npcWalkId = 0;
+            _pilot.SetAuto(AutoButton.PressTurnsOn(st));
+            return true;
         }
 
         private void UpdateMouse(int x, int y)
@@ -930,7 +965,7 @@ namespace GameViewer.App
             {
                 case Keys.G: if (_demoMode) WalkToNearestGate(now); break;
                 case Keys.F6: CycleTestTerrain(e.Shift, now); break;       // 시험장(존 0) 지형 치트(고정 키, 키 설정에는 없다)
-                case Keys.Escape: _pilot.SetAuto(false); _view.SelectedId = 0; _session.StopMoving(now); break;
+                case Keys.Escape: _itemResume = false; _pilot.SetAuto(false); _view.SelectedId = 0; _session.StopMoving(now); break;
                 case Keys.Oemplus: case Keys.Add: ZoomBy(1.15); break;
                 case Keys.OemMinus: case Keys.Subtract: ZoomBy(1 / 1.15); break;
                 case Keys.Left: PanCamera(-4, 0); break;
@@ -1006,14 +1041,11 @@ namespace GameViewer.App
             {
                 case BindAction.BasicAttack: BasicAttack(now); break;
                 case BindAction.SelectBoss: SelectBoss(now); break;
-                case BindAction.AutoBattle: _pilot.SetAuto(_pilot.Mode != PilotMode.Auto); break;
                 case BindAction.FollowToggle: _follow = !_follow; break;
                 case BindAction.CenterCamera: _follow = true; break;
                 case BindAction.CycleTarget: CycleTarget(now, e.Shift); break;
-                case BindAction.ToggleHelp: _view.ShowHelp = !_view.ShowHelp; break;
                 case BindAction.ToggleLog: _view.LogMode = (_view.LogMode + 1) % 3; _view.LogScroll = 0; break;
                 case BindAction.Chat: OpenChat(); break;
-                case BindAction.WorldMap: _view.MapOpen = true; _mapDrag = false; break;
                 case BindAction.HeroSelect: OpenHeroSelect(); break;
                 case BindAction.ZoneSelect: OpenZoneSelect(); break;
                 case BindAction.Screenshot: SaveScreenshot(); break;
@@ -1054,7 +1086,6 @@ namespace GameViewer.App
 
         private void MapKey(Keys k)
         {
-            if (k == Keys.Escape || (int)k == _view.Settings.Keys.Get(BindAction.WorldMap)) { _view.MapOpen = false; _mapDrag = false; return; }
             MapProjection m = WindowsHud.MapProj(_data, _view);
             RectangleF a = WindowsHud.MapArea(_view);
             if (k == Keys.Oemplus || k == Keys.Add) { m.ZoomAt(a.X + a.Width / 2, a.Y + a.Height / 2, 1.25f); }
@@ -1087,14 +1118,32 @@ namespace GameViewer.App
         {
             MapProjection m = WindowsHud.MapProj(_data, _view);
             if (!m.Contains(sx, sy)) return;
+            // 보스: 목록 줄이나 지도의 ★ 를 누르면 그 위치로 길을 찾아 간다(가는 길에 싸우지 않는다)
+            Entity hero = _session.World.Self;
+            float hx = 0f, hy = 0f; if (hero != null) hero.PosAt(Now, out hx, out hy);
+            List<BossMark> bosses = BossMapLogic.Build(_data, _session.World, Now, hx, hy);
+            int row = WindowsHud.BossListRowAt(WindowsHud.MapArea(_view), bosses.Count, sx, sy);
+            BossMark bm = row >= 0 ? bosses[row] : BossMapLogic.AtMapPoint(bosses, m, sx, sy);
+            if (bm != null) { _view.MapOpen = false; StartBossSpotRush(bm, Now); return; }
             NpcRow np = NpcLogic.AtMapPoint(_data.Npcs, m, sx, sy);        // NPC 표시를 누르면 그 NPC 에게 찾아간다
             if (np != null) { _view.MapOpen = false; StartNpcRush(np, Now); return; }
             float wx = m.ToWorldX(sx), wy = m.ToWorldY(sy);
             if (wx < _data.WorldMinX || wx > _data.WorldMaxX || wy < _data.WorldMinY || wy > _data.WorldMaxY) return;
-            _pilot.SetAuto(false); _rush.Cancel();
-            _session.MoveTo(wx, wy, Now, true);
-            _session.World.AddLog(Now, 0, "지도에서 (" + wx.ToString("0") + ", " + wy.ToString("0") + ") 로 이동");
+            GoToPoint(wx, wy, "지도의 지점", Now);
             _view.MapOpen = false;
+        }
+
+        /// <summary>월드맵/미니맵에서 찍은 지점까지 길을 찾아 간다. 자동 전투 중이었으면 단추가 '대기'로 바뀌고 도착하면 자동 전투를 이어 간다(꺼지지 않는다).</summary>
+        private void GoToPoint(float wx, float wy, string name, long now)
+        {
+            if (!_session.CanAct) return;
+            _npcWalkId = 0; _picker.Cancel();
+            bool resume = _pilot.Mode == PilotMode.Auto || _clickResume || (_rush.Active && _rush.ResumeAuto);
+            _clickResume = false;
+            string label = name == null ? "지정 지점" : name;
+            _rush.BeginSpot(now, resume, label + " (" + wx.ToString("0") + ", " + wy.ToString("0") + ")", wx, wy, true);
+            _pilot.SetAuto(false);
+            if (name != null) _session.World.AddLog(now, 0, name + " (" + wx.ToString("0") + ", " + wy.ToString("0") + ") 로 갑니다");
         }
 
         private bool ClickLogTab(int sx, int sy)
@@ -1201,7 +1250,7 @@ namespace GameViewer.App
             if (since < 0 || since == _introSeen) return;
             bool again = _introSeen >= 0;
             _introSeen = since;
-            _view.IntroStartMs = since; _view.IntroBanner = !again;
+            _view.IntroStartMs = since; _view.IntroBanner = !again; _view.Regions.Reset();
             _view.MapOpen = false;
             if (again && _session.ReconnectCount > _reconnectsSeen)
             {
@@ -1368,6 +1417,10 @@ namespace GameViewer.App
                     _npcResumeAuto = _rush.ResumeAuto;
                     OpenNpc(_rush.Npc);
                     break;
+                case RushStep.Arrived when _rush.HasSpot:
+                    if (!_rush.BossName.StartsWith("지정 지점")) _session.World.AddLog(now, 0, "도착: " + _rush.BossName);
+                    if (_rush.ResumeAuto) _pilot.SetAuto(true);
+                    break;
                 case RushStep.Arrived:
                     _view.SelectedId = _rush.BossId;
                     _session.World.AddLog(now, 0, "보스 도착: " + _rush.BossName);
@@ -1433,6 +1486,17 @@ namespace GameViewer.App
             NpcRow np = _npcGuide.Npc;
             _npcGuide.Dismiss();
             StartNpcRush(np, now);
+        }
+
+        /// <summary>월드맵에서 고른 보스 위치까지 자동으로 간다. 도착하면 멈춘다(자동 전투였으면 이어 간다).</summary>
+        private void StartBossSpotRush(BossMark bm, long now)
+        {
+            if (bm == null || !_session.CanAct) return;
+            _npcWalkId = 0; _picker.Cancel();
+            bool resume = _pilot.Mode == PilotMode.Auto;
+            _rush.BeginSpot(now, resume, bm.Name, bm.X, bm.Y);
+            _pilot.SetAuto(false);
+            _session.World.AddLog(now, 0, bm.Name + " 위치로 갑니다 - 다른 키나 클릭으로 멈춥니다");
         }
 
         /// <summary>NPC 앞까지 자동으로 간다(안내 배너와 월드맵의 NPC 표시가 같이 쓴다). 도착하면 대화창이 열린다.</summary>

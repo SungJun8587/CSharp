@@ -4,6 +4,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
@@ -74,20 +75,22 @@ internal static class CombatSimTests
 
     private static void Wire()
     {
-        Program.Check("전투력 시험 패킷: 번호 고정(2071/2072)과 크기", CombatSimPacketType.Req == 2071 && CombatSimPacketType.Res == 2072 && ZcCombatSimReq.Size == 68 && ZcCombatSimRes.Size == 248);
+        Program.Check("전투력 시험 패킷: 번호 고정(2071/2072)과 크기", CombatSimPacketType.Req == 2071 && CombatSimPacketType.Res == 2072 && ZcCombatSimReq.Size == 76 && ZcCombatSimRes.Size == 272);
         Program.Check("관리 코드: 계급/공적치 값 고정(뷰어와 같은 표)", (int)AdminOp.Rank == 9 && (int)AdminOp.Merit == 10);
 
         byte[] b = new byte[ZcCombatSimReq.Size];
-        new ZcCombatSimReq { Flags = 3, PetTier = 4, Rank = 12, Level = 33, PetLevel = 7, SkillCount = 5, Offense = 1.5, Defense = 2.25, Hp = 3, Mp = 0.5, Regen = 2, Skill = 40 }.Write(b);
+        new ZcCombatSimReq { Flags = 3, PetTier = 4, Rank = 12, Level = 33, PetLevel = 7, SkillCount = 5, Offense = 1.5, Defense = 2.25, Hp = 3, Mp = 0.5, Regen = 2, Skill = 40, Equip = new byte[] { 1, 2, 3, 4, 5 }, AccKind = 5, AccTier = 6 }.Write(b);
         bool ok = ZcCombatSimReq.TryRead(b, out ZcCombatSimReq q);
         Program.Check("전투력 시험 패킷: 요청 왕복", ok && q.UseCurrent && q.HasWeights && q.PetTier == 4 && q.Rank == 12 && q.Level == 33 && q.PetLevel == 7 && q.SkillCount == 5
-            && q.Offense == 1.5 && q.Defense == 2.25 && q.Hp == 3 && q.Mp == 0.5 && q.Regen == 2 && q.Skill == 40 && BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(2)) == 2071);
+            && q.Offense == 1.5 && q.Defense == 2.25 && q.Hp == 3 && q.Mp == 0.5 && q.Regen == 2 && q.Skill == 40 && BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(2)) == 2071
+            && q.Equip!.AsSpan().SequenceEqual(new byte[] { 1, 2, 3, 4, 5 }) && q.AccKind == 5 && q.AccTier == 6);
 
         ZcCombatSimRes r = new ZcCombatSimRes
         {
             Result = 0, PetTier = 2, Rank = 9, Level = 40, PetLevel = 11, SkillCount = 6, AttackIntervalMs = 800, HpRegen = 3, MpRegen = 4,
             Base = new CombatSimStage { MaxHp = 1, Attack = 2, Defense = 3, MaxMp = 4 }, Scaled = new CombatSimStage { MaxHp = 5, Attack = 6, Defense = 7, MaxMp = 8 },
-            WithPet = new CombatSimStage { MaxHp = 9, Attack = 10, Defense = 11, MaxMp = 12 }, Final = new CombatSimStage { MaxHp = 13, Attack = 14, Defense = 15, MaxMp = 16 },
+            WithPet = new CombatSimStage { MaxHp = 9, Attack = 10, Defense = 11, MaxMp = 12 }, WithEquip = new CombatSimStage { MaxHp = 17, Attack = 18, Defense = 19, MaxMp = 20 }, Final = new CombatSimStage { MaxHp = 13, Attack = 14, Defense = 15, MaxMp = 16 },
+            Equip = new byte[] { 6, 5, 4, 3, 2 }, AccKind = 4, AccTier = 3,
             WOffense = 10, WDefense = 5, WHp = 1, WMp = 0.5, WRegen = 2, WSkill = 20,
             Simulated = new CombatSimTerms { Offense = 1.25, Defense = 2, Hp = 3, Mp = 4, Regen = 5, Skill = 6, Total = 21 },
             Current = new CombatSimTerms { Offense = 7, Defense = 8, Hp = 9, Mp = 10, Regen = 11, Skill = 12, Total = 57 },
@@ -96,17 +99,20 @@ internal static class CombatSimTests
         r.Write(rb);
         ok = ZcCombatSimRes.TryRead(rb, out ZcCombatSimRes g);
         Program.Check("전투력 시험 패킷: 결과 왕복", ok && g.PetTier == 2 && g.Rank == 9 && g.Level == 40 && g.PetLevel == 11 && g.SkillCount == 6 && g.AttackIntervalMs == 800 && g.HpRegen == 3 && g.MpRegen == 4
-            && g.Base.MaxHp == 1 && g.Scaled.Attack == 6 && g.WithPet.Defense == 11 && g.Final.MaxMp == 16 && g.WOffense == 10 && g.WSkill == 20
+            && g.Base.MaxHp == 1 && g.Scaled.Attack == 6 && g.WithPet.Defense == 11 && g.WithEquip.Attack == 18 && g.Final.MaxMp == 16 && g.WOffense == 10 && g.WSkill == 20
+            && g.Equip!.AsSpan().SequenceEqual(new byte[] { 6, 5, 4, 3, 2 }) && g.AccKind == 4 && g.AccTier == 3
             && g.Simulated.Offense == 1.25 && g.Simulated.Total == 21 && g.Current.Skill == 12 && g.Current.Total == 57 && BinaryPrimitives.ReadUInt16LittleEndian(rb.AsSpan(2)) == 2072);
         // 뷰어의 패킷 코드와 바이트가 맞는지(서버가 쓴 결과를 뷰어가 읽고, 뷰어가 쓴 요청을 서버가 읽는다)
         GameViewer.Core.Protocol.ZcCombatSimRes vr = GameViewer.Core.Protocol.ZcCombatSimRes.Parse(rb);
         Program.Check("전투력 시험 패킷: 뷰어가 서버의 결과를 같은 값으로 읽는다", vr.PetTier == 2 && vr.Rank == 9 && vr.Level == 40 && vr.PetLevel == 11 && vr.SkillCount == 6 && vr.AttackIntervalMs == 800 && vr.HpRegen == 3 && vr.MpRegen == 4
-            && vr.Base.MaxHp == 1 && vr.Scaled.Attack == 6 && vr.WithPet.Defense == 11 && vr.Final.MaxMp == 16 && vr.Weights[0] == 10 && vr.Weights[5] == 20
+            && vr.Base.MaxHp == 1 && vr.Scaled.Attack == 6 && vr.WithPet.Defense == 11 && vr.WithEquip.Attack == 18 && vr.Final.MaxMp == 16 && vr.Weights[0] == 10 && vr.Weights[5] == 20
+            && vr.Equip.AsSpan().SequenceEqual(new byte[] { 6, 5, 4, 3, 2 }) && vr.AccKind == 4 && vr.AccTier == 3
             && vr.Simulated.Terms[0] == 1.25 && vr.Simulated.Terms[5] == 6 && vr.Simulated.Total == 21 && vr.Current.Terms[5] == 12 && vr.Current.Total == 57);
-        byte[] vq = GameViewer.Core.Protocol.ZcCombatSimReq.ToBytes(new GameViewer.Core.Protocol.CombatSimInput { Level = 33, PetTier = 4, PetLevel = 7, Rank = 12, SkillCount = 5, Weights = new[] { 1.5, 2.25, 3, 0.5, 2, 40 } });
+        byte[] vq = GameViewer.Core.Protocol.ZcCombatSimReq.ToBytes(new GameViewer.Core.Protocol.CombatSimInput { Level = 33, PetTier = 4, PetLevel = 7, Rank = 12, SkillCount = 5, Weights = new[] { 1.5, 2.25, 3, 0.5, 2, 40 }, Equip = new uint[] { 1, 2, 3, 4, 5 }, AccKind = 5, AccTier = 6 });
         Program.Check("전투력 시험 패킷: 서버가 뷰어의 요청을 같은 값으로 읽는다", ZcCombatSimReq.TryRead(vq, out ZcCombatSimReq sq) && !sq.UseCurrent && sq.HasWeights && sq.Level == 33 && sq.PetTier == 4 && sq.PetLevel == 7 && sq.Rank == 12 && sq.SkillCount == 5
-            && sq.Offense == 1.5 && sq.Defense == 2.25 && sq.Hp == 3 && sq.Mp == 0.5 && sq.Regen == 2 && sq.Skill == 40);
-        Program.Check("전투력 시험 패킷: 짧은 패킷은 거부", !ZcCombatSimReq.TryRead(new byte[67], out _) && !ZcCombatSimRes.TryRead(new byte[247], out _));
+            && sq.Offense == 1.5 && sq.Defense == 2.25 && sq.Hp == 3 && sq.Mp == 0.5 && sq.Regen == 2 && sq.Skill == 40
+            && sq.Equip!.AsSpan().SequenceEqual(new byte[] { 1, 2, 3, 4, 5 }) && sq.AccKind == 5 && sq.AccTier == 6);
+        Program.Check("전투력 시험 패킷: 짧은 패킷은 거부", !ZcCombatSimReq.TryRead(new byte[75], out _) && !ZcCombatSimRes.TryRead(new byte[271], out _));
     }
 
     private static void Explain()
@@ -242,6 +248,38 @@ internal static class CombatSimTests
         Program.Check("전투력 시험: 계급표에 없는 계급 / 스킬 수 상한 초과는 BadArg", Sim(new ZcCombatSimReq { Level = 5, Rank = 3 }).Result == (byte)AdminResult.BadArg && Sim(new ZcCombatSimReq { Level = 5, SkillCount = 10001 }).Result == (byte)AdminResult.BadArg);
         res = Sim(new ZcCombatSimReq { Level = 5, Rank = 3 });
         Program.Check("전투력 시험: 실패 결과의 나머지 칸은 0", res.Level == 0 && res.Simulated.Total == 0 && res.Final.Attack == 0);
+
+        // 장비/장신구 가정(what-if): 표가 꺼져 있으면 입은 것이 없어야 하고, 켜지면 표에 있는 칸만 받는다.
+        uint powerNow = p.CombatPower;
+        Program.Check("전투력 시험: 장비/장신구 표가 꺼져 있으면 입은 것을 넣으면 BadArg",
+            Sim(new ZcCombatSimReq { Level = 6, Equip = new byte[] { 3, 0, 0, 0, 0 } }).Result == (byte)AdminResult.BadArg && Sim(new ZcCombatSimReq { Level = 6, AccKind = 0, AccTier = 2 }).Result == (byte)AdminResult.BadArg);
+        zone.Equips = GameDataLoader.LoadEquips(data)!;
+        zone.Accessories = GameDataLoader.LoadAccessories(data)!;
+        res = Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank });
+        ZcCombatSimRes plain = res;
+        Program.Check("전투력 시험: 장비/장신구를 안 넣으면 그 단계는 판다 단계와 같다", plain.Result == 0 && plain.WithEquip.Attack == plain.WithPet.Attack && plain.WithEquip.MaxHp == plain.WithPet.MaxHp
+            && plain.Equip!.All(x => x == 0) && plain.AccTier == 0 && plain.AccKind == 0);
+        res = Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, Equip = new byte[] { 6, 6, 6, 6, 6 } });
+        ZcCombatSimRes geared = res;
+        Program.Check("전투력 시험: 신화 장비 한 벌을 가정하면 공격/방어/체력이 오르고 전투력이 오른다(캐릭터는 그대로)",
+            geared.Result == 0 && geared.WithEquip.Attack > plain.WithPet.Attack && geared.WithEquip.Defense > plain.WithPet.Defense && geared.WithEquip.MaxHp > plain.WithPet.MaxHp
+            && geared.Simulated.Total > plain.Simulated.Total && geared.Current.Total == plain.Current.Total && p.CombatPower == powerNow && p.Equip.All(x => x == 0)
+            && geared.Equip!.SequenceEqual(new byte[] { 6, 6, 6, 6, 6 }));
+        res = Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, AccKind = 0, AccTier = 6 });
+        Program.Check("전투력 시험: 반지(공격)를 가정하면 공격만 오르고, 부적(경험치)은 전투력을 바꾸지 않는다",
+            res.Result == 0 && res.WithEquip.Attack > plain.WithPet.Attack && res.WithEquip.MaxHp == plain.WithPet.MaxHp && res.AccKind == 0 && res.AccTier == 6
+            && Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, AccKind = 3, AccTier = 6 }) is { Result: 0 } charm && charm.Simulated.Total == plain.Simulated.Total && charm.WithEquip.Attack == plain.WithPet.Attack);
+        res = Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, AccKind = 5, AccTier = 6 });
+        Program.Check("전투력 시험: 발찌(이동 속도)는 전투력을 바꾸지 않는다", res.Result == 0 && res.Simulated.Total == plain.Simulated.Total && res.AccKind == 5 && res.AccTier == 6);
+        res = Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, Equip = new byte[] { 6, 6, 6, 6, 6 }, AccKind = 1, AccTier = 6 });
+        Program.Check("전투력 시험: 장비와 장신구를 함께 가정하면 둘의 보너스가 같은 단계에 겹쳐 더해진다", res.Result == 0 && res.WithEquip.Defense > geared.WithEquip.Defense && res.WithEquip.MaxHp > geared.WithEquip.MaxHp && res.Final.Attack >= res.WithEquip.Attack);
+        Program.Check("전투력 시험: 단계 0 이면 장신구 종류는 무시된다(종류 3 + 단계 0 = 안 낌)", Sim(new ZcCombatSimReq { Level = p.Level, Rank = p.Rank, AccKind = 3, AccTier = 0 }) is { Result: 0, AccKind: 0, AccTier: 0 });
+        Program.Check("전투력 시험: 표에 없는 장비 단계(7)/장신구 단계(7)/종류(6)는 BadArg",
+            Sim(new ZcCombatSimReq { Level = p.Level, Equip = new byte[] { 7, 0, 0, 0, 0 } }).Result == (byte)AdminResult.BadArg
+            && Sim(new ZcCombatSimReq { Level = p.Level, AccKind = 0, AccTier = 7 }).Result == (byte)AdminResult.BadArg && Sim(new ZcCombatSimReq { Level = p.Level, AccKind = 6, AccTier = 1 }).Result == (byte)AdminResult.BadArg);
+        Program.Check("전투력 시험: 가정 시험이 결과를 어긋나게 하지 않는다(UseCurrent 는 실제 입은 것을 그대로)", Sim(Cur()) is { Result: 0 } cur0 && cur0.Equip!.All(x => x == 0) && cur0.Simulated.Total == (uint)p.CombatPower);
+        zone.Equips = new EquipData();
+        zone.Accessories = new AccessoryData();
 
         // 사망 중에도 읽기 전용이라 된다
         System.Reflection.FieldInfo dead = typeof(ZoneEntity).GetField("_dead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;

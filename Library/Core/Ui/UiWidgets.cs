@@ -37,6 +37,7 @@ namespace Core.Ui
 
     public sealed class UiButton : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public string Text;
         public Action Click;
         public UiButtonStyle Style = UiButtonStyle.Normal;
@@ -89,6 +90,7 @@ namespace Core.Ui
 
     public sealed class UiTabBar : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public string[] Tabs;
         public int Selected;
         public Action<int> Changed;
@@ -157,6 +159,7 @@ namespace Core.Ui
 
     public sealed class UiCheckbox : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public string Text;
         public bool Checked;
         public Action<bool> Changed;
@@ -191,6 +194,7 @@ namespace Core.Ui
     /// <summary>값 슬라이더. 라벨 | 트랙 | 값 글자. 끄는 동안 Changed 가 계속 불린다.</summary>
     public sealed class UiSlider : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public string Text;
         public int Min, Max, Step = 1, Value;
         public Action<int> Changed;
@@ -248,6 +252,7 @@ namespace Core.Ui
     /// <summary>수량 조절: [−] 값 [+] [최대]. Min..Max 로 자른다.</summary>
     public sealed class UiStepper : UiWidget
     {
+        public override bool WantsHand { get { return Enabled; } }
         public int Min = 1, Max = 99, Value = 1;
         public Action<int> Changed;
         private readonly UiLabel _label;

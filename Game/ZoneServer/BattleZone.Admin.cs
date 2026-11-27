@@ -240,8 +240,14 @@ public sealed partial class BattleZone
     private AdminResult RunCombatSim(ZonePlayer player, HeroTemplate hero, in ZcCombatSimReq q, ref ZcCombatSimRes res)
     {
         uint level = q.Level, petTier = q.PetTier, petLevel = q.PetLevel, rank = q.Rank, skills = q.SkillCount;
+        byte[] equip = new byte[EquipData.Slots];
+        byte accKind = q.AccTier == 0 ? (byte)0 : q.AccKind, accTier = q.AccTier;
+        if (q.Equip != null)
+            Array.Copy(q.Equip, equip, Math.Min(q.Equip.Length, equip.Length));
         if (q.UseCurrent)
         {
+            Array.Copy(player.Equip, equip, equip.Length);
+            accKind = player.AccKind; accTier = player.AccTier;
             level = player.Level;
             petTier = player.Pets.Equipped;
             petLevel = petTier != 0 ? player.Pets.LevelOf(petTier) : 0u;
@@ -251,7 +257,7 @@ public sealed partial class BattleZone
         else if (level < 1 || level > _levels.MaxLevel
             || petTier > PetRules.MaxTier || (petTier != 0 && (_pets.FindTier(petTier) == null || petLevel < 1 || petLevel > _pets.MaxLevel))
             || (Ranks.Enabled ? rank >= (uint)Ranks.Count : rank != 0)
-            || skills > MaxSimSkills)
+            || skills > MaxSimSkills || !SimEquipOk(equip, accKind, accTier))
             return AdminResult.BadArg;
         if (petTier == 0)
             petLevel = 0;
@@ -267,12 +273,13 @@ public sealed partial class BattleZone
                 return AdminResult.BadArg;
         }
 
-        CombatStats fin = StatsStaged(hero, level, petTier, petLevel, rank, player.Equip, out CombatStats scaled, out CombatStats withPet);
+        CombatStats fin = StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip);
         // 전투력의 입력은 SetCombatStats 가 보정한 값이다. 회복량/간격은 단계와 무관하게 영웅 기본 그대로다.
         static CombatSimStage St(in CombatStats s) => new CombatSimStage { MaxHp = s.MaxHp, Attack = s.Attack, Defense = s.Defense, MaxMp = s.MaxMp };
         res.PetTier = (byte)petTier; res.Rank = (byte)rank; res.Level = level; res.PetLevel = petLevel; res.SkillCount = skills;
         res.AttackIntervalMs = fin.AttackIntervalMs; res.HpRegen = fin.HpRegen; res.MpRegen = fin.MpRegen;
-        res.Base = St(hero.Stats); res.Scaled = St(scaled); res.WithPet = St(withPet); res.Final = St(fin);
+        res.Base = St(hero.Stats); res.Scaled = St(scaled); res.WithPet = St(withPet); res.WithEquip = St(withEquip); res.Final = St(fin);
+        res.Equip = equip; res.AccKind = accKind; res.AccTier = accTier;
         res.WOffense = weights.OffenseWeight; res.WDefense = weights.DefenseWeight; res.WHp = weights.MaxHpWeight;
         res.WMp = weights.MaxMpWeight; res.WRegen = weights.RegenWeight; res.WSkill = weights.SkillWeight;
         res.Simulated = Terms(weights.Explain(fin, (int)skills));
@@ -281,6 +288,15 @@ public sealed partial class BattleZone
     }
 
     private const uint MaxSimSkills = 10000;
+
+    /// <summary>시험 입력의 장비/장신구가 표에 있는 칸인지(0 = 안 입음은 늘 받는다). 표가 꺼져 있으면 입은 것이 없어야 한다.</summary>
+    private bool SimEquipOk(byte[] equip, byte accKind, byte accTier)
+    {
+        for (int s = 0; s < equip.Length; ++s)
+            if (!Equips.CanWear((uint)s, equip[s]))
+                return false;
+        return accTier == 0 ? accKind == 0 : Accessories.CanWear(accKind, accTier);
+    }
 
     private static CombatSimTerms Terms(in CombatPowerData.Breakdown b) => new CombatSimTerms
     {

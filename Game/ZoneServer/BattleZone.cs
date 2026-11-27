@@ -84,6 +84,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             _monsters.SetBossSystem(_bosses);
         }
 
+        _equipDropRng = new Random(unchecked((int)ZoneId * 17 + 3));
+        _accessoryDropRng = new Random(unchecked((int)ZoneId * 19 + 5));
         _drops = new DropSystem(this, dropData);
         _drops.TrackPredicate = _pets.IsFood;         // 판다 먹이는 지면 전체가 아니라 이 목록으로 찾는다
         _petVisitFn = PetVisit;
@@ -133,6 +135,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (!_pendingRestores.Remove(charId, out PendingRestore r))
             return null;
         return r.ExpireMs > TimeUtil.MonotonicNowMillis() ? r.State : null;
+    }
+
+    /// <summary>입장을 거부할 때 받아 둔 상태를 Gateway에 돌려보내 잃지 않게 한다(다음 입장이나 저장에 쓰인다). 받아 둔 상태가 없으면 아무것도 하지 않는다.</summary>
+    private void ReturnRestore(ulong charId)
+    {
+        PlayerState? restore = TakeRestore(charId);
+        if (restore != null)
+            SendPacketToGateway(new ZoneStateSave { State = restore });
     }
 
     /// <summary>관문으로 들어온 도착 지점이 유효한지(이 존, 영역 안, 장애물 위가 아님)를 보고 시작 위치를 정한다.</summary>
@@ -205,7 +215,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
         float monsterSpeed = _monsters.GetMaxSpawnSpeed();
         // 이동속도 버프를 받은 영웅이 낼 수 있는 최고 속도로 검사한다(위치 허용 오차가 속도에 비례해 늘어난다).
-        float buffMul = 1.0f + _heroes.GetMaxSpeedBuffPercent() * 0.01f;
+        float buffMul = (1.0f + _heroes.GetMaxSpeedBuffPercent() * 0.01f) * (1.0f + Accessories.MaxSpeedPermille * 0.001f);     // 이동속도 버프와 발찌가 겹친 최고 배율
         float viewRange = GetGuaranteedViewRange();
 
         foreach (KeyValuePair<uint, HeroTemplate> pair in _heroes.Heroes)
@@ -314,6 +324,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         HeroTemplate? hero = _heroes.Resolve(heroId);
         if (hero == null)
         {
+            ReturnRestore(charId);
             SendEnterRes(res, ZoneEnterResult.InvalidHero);
             return;
         }
@@ -327,6 +338,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (Capacity != 0 && (uint)_sessionToPlayer.Count >= Capacity)
         {
             LogThrottle.Warning("battlezone.zone-full", 1000, "[BattleZone] enter rejected: zone is full. zoneId={0}, capacity={1}, charId={2}", ZoneId, Capacity, charId);
+            ReturnRestore(charId);
             SendEnterRes(res, ZoneEnterResult.ZoneFull);
             return;
         }
@@ -365,9 +377,11 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         RestorePackages(player, restore);
         RestoreMails(player, restore);
         RestoreEquip(player, restore);                      // 장비 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
+        RestoreAccessory(player, restore);                  // 장신구 능력치 보너스도 마찬가지다
         RestoreRank(player, restore);                       // 계급 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
         RestorePets(player, restore);                       // 장착한 판다의 영웅 보정이 능력치에 들어가므로 능력치보다 먼저 복원한다
         player.SetCombatStats(HeroStatsOf(player, hero));
+        player.SetSpeed(HeroSpeedOf(player, hero));         // 발찌의 이동 속도 보너스(입장 전이라 알릴 필요가 없다)
         if (restore != null)
         {
             if (restore.HasVitals && restore.HeroId == hero.Id)
@@ -400,7 +414,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendSkillBook(player);
         SendPetBook(player);
         SendRank(player);
+        if (player.Name.Length != 0) SendPacket(player, new ZcPlayerNameNotify { EntityId = player.Id, Name = player.Name, Rank = ShownRank(player) });       // 내 닉네임(자기 스폰 통지가 오지 않거나 클라이언트가 목록 없이 바로 들어온 경우에도 보이게)
         SendEquip(player);
+        SendAccessory(player);
         SendHeroStats(player);
         RefreshCombatPower(player, true);
         SendInventory(player);
@@ -436,13 +452,29 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (RemoveEntity(charId))
             Interlocked.Decrement(ref _playerCount);
 
-        SendPacketToGateway(new ZoneStateSave { State = state });
+        SendLeaveState(state);
+    }
+
+    /// <summary>
+    /// 떠나는 플레이어의 최종 상태를 Gateway 에 보낸다. 연결이 없어 못 보내면 재등록 뒤 보내도록 쥐고 있는다(다른 존에서 더 새로운 상태가
+    /// 생기지 않았다면 FlushOrphanStates 가 보낸다). 추방은 연결이 끊긴 동안에도 일어날 수 있어 이 경로가 필요하다.
+    /// </summary>
+    private void SendLeaveState(PlayerState state)
+    {
+        ZoneStateSave save = new ZoneStateSave { State = state };
+        Span<byte> buf = stackalloc byte[ZoneStateSave.PacketSize];
+        save.Write(buf);
+        if (!_link.TrySendToGateway(buf))
+            _orphanStates[state.CharId] = (state, NowMs + OrphanStateTtlMs);
     }
 
     /// <summary>주기 저장 간격(ms). 존 서버가 비정상 종료되어도 잃는 진행은 이 시간 안쪽이다.</summary>
     private const ulong AutoSaveIntervalMs = 30_000;
 
+    private const ulong AutoSaveSliceMs = 1_000;                                        // 저장을 이 간격의 조각으로 나눠 한 틱에 몰리지 않게 한다
+    private const ulong AutoSaveSlices = AutoSaveIntervalMs / AutoSaveSliceMs;
     private ulong _nextAutoSaveMs;
+    private ulong _autoSaveSlice;                                                       // 다음에 저장할 조각 번호(0 ~ AutoSaveSlices-1)
 
     /// <summary>
     /// 마지막 저장 뒤 진행(경험치/재화/아이템/스킬)이 바뀐 플레이어의 상태를 Gateway에 보낸다. 퇴장 때만 저장하면 존 서버가 죽을 때 그 사이 진행이 사라진다.
@@ -453,11 +485,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         ulong now = NowMs;
         if (now < _nextAutoSaveMs)
             return;
-        _nextAutoSaveMs = now + AutoSaveIntervalMs;
+        _nextAutoSaveMs = now + AutoSaveSliceMs;
+        ulong slice = _autoSaveSlice;
+        _autoSaveSlice = (slice + 1) % AutoSaveSlices;
 
+        // 플레이어 ID 로 조각을 정해, 조각마다 일부만 저장한다. 바뀐 플레이어는 늦어도 AutoSaveIntervalMs 안에 한 번 저장된다.
         foreach (ZonePlayer p in _sessionToPlayer.Values)
         {
-            if (p.SaveDirty && !p.IsLeaving)
+            if (p.SaveDirty && !p.IsLeaving && p.Id % AutoSaveSlices == slice)
                 SaveNow(p);
         }
     }
@@ -485,6 +520,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SnapshotMails(player, st);
         player.Equip.CopyTo(st.Equip, 0);
         player.EquipOwned.CopyTo(st.EquipOwned, 0);
+        st.AccKind = player.AccKind;
+        st.AccTier = player.AccTier;
+        player.AccOwned.CopyTo(st.AccOwned, 0);
         if (player.IsAlive)
         {
             ZoneGateLink? g = ZoneLinkTable.Find(_gates, player.Pos, _minX, _minY, _maxX, _maxY, GateReach);
@@ -644,6 +682,12 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)RankPacketType.PromoteReq:
                     HandleRankPromote(player, packet);
                     break;
+                case (ZonePacketType)EquipPacketType.WearReq:
+                    HandleEquipWear(player, packet);
+                    break;
+                case (ZonePacketType)AccessoryPacketType.WearReq:
+                    HandleAccessoryWear(player, packet);
+                    break;
                 case (ZonePacketType)ShopPacketType.BuyReq:
                     HandleShopBuy(player, packet);
                     break;
@@ -716,7 +760,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)DuelPacketType.Req => RequestKind.Duel,
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.Purchase,
         (ZonePacketType)PetPacketType.BuyReq or (ZonePacketType)PetPacketType.EquipReq => RequestKind.Purchase,       // 구매/장착은 Purchase 묶음의 빈도 제한을 나눠 쓴다
-        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq => RequestKind.Purchase,
+        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
         (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.Purchase,       // 우편도 Purchase 묶음
         (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.Purchase,     // 패키지/상점 상태도 Purchase 묶음
         _ => RequestKind.Other,
@@ -940,7 +984,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             MpRegen = s.MpRegen,
             AttackIntervalMs = s.AttackIntervalMs,
             AttackRange = s.AttackRange,
-            Speed = hero != null ? hero.Speed : 0.0f,
+            Speed = hero != null ? HeroSpeedOf(player, hero) : 0.0f,
         });
     }
 
@@ -1164,6 +1208,10 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             MaxHp = victim.CombatStats.MaxHp,
         };
         BroadcastCombatPacket(victim, attacker, n);
+        if (attacker is ZonePlayer fighter)
+            fighter.CombatUntilMs = NowMs + AccessoryData.CombatLockMs;       // 장신구 교체 제한(전투 중 금지): 때리거나 맞은 때부터 한동안
+        if (victim is ZonePlayer struck)
+            struck.CombatUntilMs = NowMs + AccessoryData.CombatLockMs;
         PetOnDamaged(attacker, victim);
         _monsters.OnDamaged(attacker, victim, damage);
     }
@@ -1178,9 +1226,11 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (victim is Monster slain && !slain.IsSummoned && killer is ZonePlayer killerPlayer)
         {
             uint monsterExp = _levels.ExpOf(slain.Template.Id);
-            GrantExp(killerPlayer, monsterExp);
+            GrantExp(killerPlayer, AccessoryData.Boost(monsterExp, Accessories.ExpPermille(killerPlayer.AccKind, killerPlayer.AccTier), ref killerPlayer.ExpBonusCarry));       // 부적 등 낀 장신구의 경험치 보너스(공적치는 원래 경험치로 계산한다)
             GrantCurrency(killerPlayer, slain.Template.Id);
             GrantMerit(killerPlayer, slain, monsterExp);
+            GrantEquipDrops(killerPlayer, slain);
+            GrantAccessoryDrops(killerPlayer, slain);
         }
         _monsters.OnDied(victim);
     }
@@ -1327,12 +1377,21 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
     protected override void OnUpdate(uint dtMs)
     {
-        base.OnUpdate(dtMs);
-        _monsters.Update();
-        DuelUpdate();
-        PetUpdate();
-        AutoSave();
+        // 단계마다 예외를 따로 격리한다: 한 단계가 계속 예외를 던져도 나머지(특히 맨 끝의 주기 저장)가 멈추지 않는다.
+        try { base.OnUpdate(dtMs); }
+        catch (Exception e) { LogUpdateFailure("field", e); }
+        try { _monsters.Update(); }
+        catch (Exception e) { LogUpdateFailure("monsters", e); }
+        try { DuelUpdate(); }
+        catch (Exception e) { LogUpdateFailure("duel", e); }
+        try { PetUpdate(); }
+        catch (Exception e) { LogUpdateFailure("pets", e); }
+        try { AutoSave(); }
+        catch (Exception e) { LogUpdateFailure("autosave", e); }
     }
+
+    private void LogUpdateFailure(string step, Exception e)
+        => LogThrottle.Error("battlezone.update-failed." + step, 1000, "[BattleZone] exception in update step. zoneId={0}, step={1}, what={2}", ZoneId, step, e);
 
     protected override uint GetRespawnDelayMs(ZoneEntity victim)
         => _monsters.IsAiMonster(victim) ? _monsters.GetRespawnDelayMs(victim) : base.GetRespawnDelayMs(victim);

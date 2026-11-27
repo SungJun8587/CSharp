@@ -1,5 +1,5 @@
 ﻿//***************************************************************************
-// EquipArt.cs : 장비 아이콘(무기 / 갑옷 / 투구 / 신발 / 장갑). id = 부위(0~4), grade = 단계(1~6, 0 = 빈 칸의 흐린 실루엣).
+// EquipArt.cs : 장비 아이콘(무기 / 갑옷 / 투구 / 신발 / 장갑)과 장신구 아이콘(id 5~10 = 반지 / 목걸이 / 귀걸이 / 부적 / 징표 / 발찌). id = 부위(0~4), grade = 단계(1~6, 0 = 빈 칸의 흐린 실루엣).
 //               유럽 중세 기사 장비 모양: 긴 칼(홈 파인 칼날 + 십자 날밑 + 가죽 손잡이 + 둥근 자루머리), 어깨 갑옷이 달린 흉갑과 허리 띠,
 //               사슬 목가리개 + 얼굴 가리개 투구, 쇠 정강이 판과 박차가 달린 장화, 마디 손가락과 나팔 팔 보호대의 판금 장갑.
 //               단계마다 금속 색이 다르다(일반 회색, 고급 초록, 희귀 파랑, 영웅 보라, 전설 주황, 신화 붉은 금). 5단계부터 뒤에 빛무리가 깔린다.
@@ -47,10 +47,72 @@ namespace GameViewer.App.Render
                 case 1: Cuirass(k); break;
                 case 2: Helm(k); break;
                 case 3: Sabaton(k); break;
-                default: Gauntlet(k); break;
+                case 4: Gauntlet(k); break;
+                default: Jewel(k, slot - 5); break;
             }
             if (tier >= 4) Sparkle(0.84f, 0.14f, 0.07f, C(255, 248, 210, 230));
             if (tier == 6) Sparkle(0.14f, 0.8f, 0.05f, C(255, 230, 200, 200));
+        }
+
+        // ------------------------------------------------------------------ 장신구
+
+        /// <summary>장신구 종류(0 반지, 1 목걸이, 2 귀걸이, 3 부적, 4 징표, 5 발찌)의 아이콘: 금속 테두리에 단계 색 보석.</summary>
+        private void Jewel(EquipPal k, int kind)
+        {
+            switch (kind)
+            {
+                case 0:                                                                                      // 반지: 금 띠 + 위의 보석
+                    Ring(R(0.2f, 0.4f, 0.6f, 0.46f), k.Line, Ow * 3.4f);
+                    Ring(R(0.2f, 0.4f, 0.6f, 0.46f), k.GoldHi, Ow * 2.1f);
+                    Gem(k, 0.5f, 0.3f, 0.15f, 0.17f);
+                    break;
+                case 1:                                                                                      // 목걸이: 늘어진 사슬 + 펜던트
+                {
+                    PointF[] chain = new PointF[13];
+                    for (int i = 0; i < chain.Length; ++i) { float t = i / 12f, u = 2f * t - 1f; chain[i] = P(0.14f + 0.72f * t, 0.12f + 0.46f * (1f - u * u)); }
+                    for (int i = 0; i + 1 < chain.Length; ++i) Seg(chain[i], chain[i + 1], k.Line, Ow * 2.6f);              // 열린 선이라 조각을 잇는다
+                    for (int i = 0; i + 1 < chain.Length; ++i) Seg(chain[i], chain[i + 1], k.GoldHi, Ow * 1.5f);
+                    Seg(P(0.5f, 0.58f), P(0.5f, 0.64f), k.GoldLo, Ow * 1.6f);
+                    Gem(k, 0.5f, 0.76f, 0.15f, 0.19f);
+                    break;
+                }
+                case 2:                                                                                      // 귀걸이: 고리 + 매달린 보석
+                    Ring(R(0.4f, 0.08f, 0.2f, 0.22f), k.Line, Ow * 3f);
+                    Ring(R(0.4f, 0.08f, 0.2f, 0.22f), k.GoldHi, Ow * 1.8f);
+                    Seg(P(0.5f, 0.3f), P(0.5f, 0.42f), k.GoldLo, Ow * 1.6f);
+                    Gem(k, 0.5f, 0.66f, 0.17f, 0.24f);
+                    break;
+                case 3:                                                                                      // 부적: 아래가 뾰족한 종이 + 붉은 줄 + 가운데 보석
+                {
+                    PointF[] body = { P(0.3f, 0.08f), P(0.7f, 0.08f), P(0.7f, 0.8f), P(0.5f, 0.94f), P(0.3f, 0.8f) };
+                    Piece(k, body, k.Tier == 0 ? k.Hi : C(246, 232, 196), k.Tier == 0 ? k.Lo : C(196, 168, 112), 90f);
+                    Seg(P(0.3f, 0.2f), P(0.7f, 0.2f), k.Tier == 0 ? k.Lo : C(176, 40, 40), Ow * 1.4f);
+                    Seg(P(0.3f, 0.7f), P(0.7f, 0.7f), k.Tier == 0 ? k.Lo : C(176, 40, 40), Ow * 1.4f);
+                    Gem(k, 0.5f, 0.45f, 0.1f, 0.12f);
+                    break;
+                }
+                case 4:                                                                                      // 징표: 리본 + 둥근 메달
+                    Piece(k, new[] { P(0.3f, 0.06f), P(0.5f, 0.06f), P(0.56f, 0.46f), P(0.4f, 0.4f) }, k.LeatherHi, k.LeatherLo, 90f);
+                    Piece(k, new[] { P(0.5f, 0.06f), P(0.7f, 0.06f), P(0.6f, 0.4f), P(0.44f, 0.46f) }, k.LeatherHi, k.LeatherLo, 90f);
+                    Oval(R(0.22f, 0.36f, 0.56f, 0.56f), k.GoldLo);
+                    Oval(R(0.24f, 0.38f, 0.52f, 0.52f), k.GoldHi);
+                    Gem(k, 0.5f, 0.64f, 0.14f, 0.16f);
+                    break;
+                default:                                                                                     // 발찌: 넓은 고리 + 구슬 셋
+                    Ring(R(0.12f, 0.28f, 0.76f, 0.5f), k.Line, Ow * 3f);
+                    Ring(R(0.12f, 0.28f, 0.76f, 0.5f), k.GoldHi, Ow * 1.8f);
+                    for (int i = 0; i < 3; ++i) { float bx = 0.3f + i * 0.2f; Oval(R(bx - 0.06f, 0.7f - 0.05f * (i == 1 ? 0f : 1f), 0.12f, 0.12f), k.Hi); Ring(R(bx - 0.06f, 0.7f - 0.05f * (i == 1 ? 0f : 1f), 0.12f, 0.12f), k.Line, Ow * 0.5f); }
+                    Gem(k, 0.5f, 0.34f, 0.09f, 0.1f);
+                    break;
+            }
+        }
+
+        /// <summary>마름모 보석(가운데 x,y, 반폭 rx, 반높이 ry): 단계 색 면 + 윗면 광택 + 윤곽.</summary>
+        private void Gem(EquipPal k, float x, float y, float rx, float ry)
+        {
+            PointF[] g = { P(x, y - ry), P(x + rx, y), P(x, y + ry), P(x - rx, y) };
+            Piece(k, g, k.Tier == 0 ? k.Hi : Color.FromArgb(Math.Min(255, k.Gem.R + 40), Math.Min(255, k.Gem.G + 40), Math.Min(255, k.Gem.B + 40)), k.Tier == 0 ? k.Lo : k.Hi, 90f);
+            Tint(new[] { P(x, y - ry), P(x + rx * 0.5f, y - ry * 0.1f), P(x, y), P(x - rx, y) }, Lt(k, 90));
         }
 
         // ------------------------------------------------------------------ 도우미

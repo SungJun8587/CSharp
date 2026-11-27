@@ -201,6 +201,35 @@ namespace GameViewer.App.Render
             }
         }
 
+        // ------------------------------------------------------------------ 지역 이름 알림
+
+        /// <summary>영웅이 이름 붙은 지역(대나무 군락 등)에 들어서면 화면 위쪽에 이름을 잠깐 띄운다. 존 입장 연출 중에는 띄우지 않는다.</summary>
+        public void DrawRegionBanner(IGfx g, ViewerSession s, ViewState v, long now)
+        {
+            if (s.State != SessionState.InZone) return;
+            Entity me = s.World.Self;
+            System.Collections.Generic.IList<Game.MapCore.MapRegion> regs = s.Data.Map != null ? s.Data.Map.Regions : null;
+            if (me != null && regs != null && regs.Count > 0) { float mx, my; me.PosAt(now, out mx, out my); v.Regions.Update(regs, mx, my, now); }
+            if (v.IntroStartMs >= 0 && ZoneIntro.Active(v.IntroStartMs, now)) return;
+            Game.MapCore.MapRegion r; float a = v.Regions.BannerAlpha(now, out r);
+            if (a <= 0.004f || r == null) return;
+            Color tint = RegionMarks.TintOf(r);
+            float cx = v.Width / 2f, cy = v.Height * 0.2f, rise = (1f - a) * 10f;
+            int ia = Resources.Clamp((int)(255 * a));
+            float lineW = Math.Min(v.Width * 0.34f, 340f) * (0.4f + 0.6f * a);
+            Color mid = Color.FromArgb((int)(150 * a), 4, 14, 8), edge = Color.FromArgb(0, 4, 14, 8);
+            using (LinearGradientBrush l1 = GfxBrush.Linear(new RectangleF(cx - 260f, cy - 38f + rise, 260f, 76f), edge, mid, LinearGradientMode.Horizontal))
+                g.FillRectangle(l1, cx - 260f, cy - 38f + rise, 260f, 76f);
+            using (LinearGradientBrush l2 = GfxBrush.Linear(new RectangleF(cx, cy - 38f + rise, 260f, 76f), mid, edge, LinearGradientMode.Horizontal))
+                g.FillRectangle(l2, cx, cy - 38f + rise, 260f, 76f);
+            g.DrawLine(_res.Pen(Color.FromArgb((int)(190 * a), tint), 1.6f), cx - lineW / 2f, cy - 36f + rise, cx + lineW / 2f, cy - 36f + rise);
+            g.DrawLine(_res.Pen(Color.FromArgb((int)(190 * a), tint), 1.6f), cx - lineW / 2f, cy + 36f + rise, cx + lineW / 2f, cy + 36f + rise);
+            float tw = g.MeasureString(r.Name, _res.Huge).Width;
+            RegionMarks.Icon(g, _res, r.Icon, cx - tw / 2f - 30f, cy - 6f + rise, 30f * a);
+            _res.OutlinedText(g, r.Name, _res.Huge, Color.FromArgb(ia, 244, 252, 226), cx + (r.Icon.Length > 0 ? 14f : 0f), cy - 22f + rise, _center);
+            if (r.Desc.Length > 0) _res.OutlinedText(g, r.Desc, _res.Small, Color.FromArgb((int)(220 * a), 214, 226, 204), cx, cy + 16f + rise, _center);
+        }
+
         // ------------------------------------------------------------------ 존 입장 연출
 
         public void DrawIntro(IGfx g, ViewerSession s, ViewState v, long now)

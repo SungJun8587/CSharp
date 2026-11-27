@@ -70,7 +70,7 @@ namespace GameViewer.Core.Ui
         private readonly UiTabBar _tabs;
         private readonly UiWidget _general, _power;
         private readonly HeroEquipView _equipView;
-        private readonly UiEquipSlot[] _slots = new UiEquipSlot[EquipNames.Slots];
+        private readonly UiEquipSlot[] _slots = new UiEquipSlot[EquipNames.Slots + 1];       // 5 부위 + 장신구
         private int _selSlot;
 
         public HeroWindow(IUiHeroSource source, IUiEquipSource equip = null, IUiPowerSource power = null) : base(WindowId, "영웅 정보", UiWindowSize.TallW, UiWindowSize.HeroH)
@@ -83,7 +83,7 @@ namespace GameViewer.Core.Ui
             _general = Add(new HeroInfoView(source, body));
             _power = Add(new PowerView(power ?? new FixedPowerSource(new UiPowerInfo()), body));
             _equipView = Add(new HeroEquipView(_equip, body, delegate { return _selSlot; }));
-            for (int i = 0; i < EquipNames.Slots; ++i)
+            for (int i = 0; i < _slots.Length; ++i)
             {
                 int slot = i;
                 _slots[i] = new UiEquipSlot(i, SlotRect(i, body), delegate { return _equip.Get(); });
@@ -107,7 +107,8 @@ namespace GameViewer.Core.Ui
                 case 1: return new UiRect(x0 + SlotW + SlotGapX, y0 + SlotPitchY, SlotW, SlotH);               // 갑옷
                 case 2: return new UiRect(x0 + SlotW + SlotGapX, y0, SlotW, SlotH);                            // 투구
                 case 3: return new UiRect(x0 + SlotW + SlotGapX, y0 + 2 * SlotPitchY, SlotW, SlotH);           // 신발
-                default: return new UiRect(x0 + 2 * (SlotW + SlotGapX), y0 + SlotPitchY, SlotW, SlotH);        // 장갑
+                case 4: return new UiRect(x0 + 2 * (SlotW + SlotGapX), y0 + SlotPitchY, SlotW, SlotH);        // 장갑
+                default: return new UiRect(x0 + 2 * (SlotW + SlotGapX), y0 + 2 * SlotPitchY, SlotW, SlotH);    // 장신구(장갑 아래 오른쪽 구석)
             }
         }
 
@@ -125,14 +126,14 @@ namespace GameViewer.Core.Ui
         /// <summary>장비 탭에서 능력치를 보여 줄 부위를 고른다(슬롯을 누르면 호출).</summary>
         public void SelectSlot(int slot)
         {
-            _selSlot = slot >= 0 && slot < EquipNames.Slots ? slot : 0;
+            _selSlot = slot >= 0 && slot <= EquipNames.Slots ? slot : 0;
             for (int k = 0; k < _slots.Length; ++k) _slots[k].Selected = k == _selSlot;
         }
 
         public int SelectedSlot { get { return _selSlot; } }
         public int Tab { get { return _tabs.Selected; } }
         public UiTabBar Tabs { get { return _tabs; } }
-        /// <summary>부위 슬롯(0 무기, 1 갑옷, 2 투구, 3 신발, 4 장갑).</summary>
+        /// <summary>부위 슬롯(0 무기, 1 갑옷, 2 투구, 3 신발, 4 장갑, 5 장신구).</summary>
         public UiEquipSlot EquipSlotAt(int i) { return _slots[i]; }
     }
 
@@ -151,7 +152,8 @@ namespace GameViewer.Core.Ui
         /// <summary>고른 부위의 상세를 글줄로 만든다: [0] 이름, [1] 능력치, [2] 다음 단계(또는 안내). 그릴 때와 시험이 같은 글을 쓴다.</summary>
         public static string[] DetailLines(UiEquipInfo i, int slot)
         {
-            if (slot < 0 || slot >= EquipNames.Slots) slot = 0;
+            if (slot < 0 || slot > EquipNames.Slots) slot = 0;
+            if (slot == EquipNames.AccessorySlot) return AccessoryLines(i);
             if (!i.Known) return new[] { EquipNames.SlotName(slot), "장비 정보를 받는 중입니다.", "" };
             int tier = i.Worn[slot];
             string owned = "";
@@ -162,11 +164,46 @@ namespace GameViewer.Core.Ui
             return new[] { EquipNames.ItemName(slot, tier), stat, next };
         }
 
+        /// <summary>장신구 칸의 상세: [0] 이름, [1] 효과, [2] 다음 단계(또는 안내).</summary>
+        private static string[] AccessoryLines(UiEquipInfo i)
+        {
+            if (!i.AccKnown) return new[] { "장신구", "장신구 정보를 받는 중입니다.", "" };
+            int k = i.AccKind, t = i.AccTier;
+            if (t < 1)
+            {
+                string own = "";
+                for (int kk = 0; kk < AccessoryNames.Kinds; ++kk) for (int tt = 1; tt <= EquipNames.Tiers; ++tt) if ((i.AccOwned[kk] & (1 << tt)) != 0) own += (own.Length == 0 ? "" : ", ") + AccessoryNames.ItemName(kk, tt);
+                return new[] { "장신구 - 비어 있음", "낀 장신구가 없습니다. 가방의 장비 탭에서 장착하세요.", own.Length == 0 ? "" : "갖고 있는 장신구: " + own };
+            }
+            string stat = i.AccTable.Has(k, t) ? i.AccTable.Get(k, t).Line() : "효과 표가 없습니다.";
+            string next = t >= EquipNames.Tiers ? "가장 높은 단계입니다." : i.AccTable.Has(k, t + 1) ? "다음 단계 " + AccessoryNames.ItemName(k, t + 1) + ": " + i.AccTable.Get(k, t + 1).Line() : "";
+            return new[] { AccessoryNames.ItemName(k, t), stat, next };
+        }
+
         private struct StatRow { public string Label; public uint Cur, Next, Max; }
+
+        /// <summary>장신구가 올려 주는 항목 줄(능력치 4가지 + 처치 경험치/공적치, 이동 속도). 칸이 좁아 앞의 두 줄만 쓴다.</summary>
+        private static List<StatRow> AccessoryRows(UiEquipInfo i, int tier)
+        {
+            List<StatRow> rows = new List<StatRow>();
+            int k = i.AccKind;
+            GameViewer.Core.Logic.AccessoryBonus cur = i.AccTable.Get(k, tier), max = i.AccTable.Get(k, EquipNames.Tiers);
+            GameViewer.Core.Logic.AccessoryBonus next = tier < EquipNames.Tiers && i.AccTable.Has(k, tier + 1) ? i.AccTable.Get(k, tier + 1) : cur;
+            if (max.Attack != 0) rows.Add(new StatRow { Label = "공격력", Cur = cur.Attack, Next = next.Attack, Max = max.Attack });
+            if (max.Defense != 0) rows.Add(new StatRow { Label = "방어력", Cur = cur.Defense, Next = next.Defense, Max = max.Defense });
+            if (max.Hp != 0) rows.Add(new StatRow { Label = "체력", Cur = cur.Hp, Next = next.Hp, Max = max.Hp });
+            if (max.Mp != 0) rows.Add(new StatRow { Label = "MP", Cur = cur.Mp, Next = next.Mp, Max = max.Mp });
+            if (max.Exp != 0) rows.Add(new StatRow { Label = "경험치", Cur = cur.Exp, Next = next.Exp, Max = max.Exp });
+            if (max.Merit != 0) rows.Add(new StatRow { Label = "공적치", Cur = cur.Merit, Next = next.Merit, Max = max.Merit });
+            if (max.Speed != 0) rows.Add(new StatRow { Label = "이동", Cur = cur.Speed, Next = next.Speed, Max = max.Speed });
+            if (rows.Count > 2) rows.RemoveRange(2, rows.Count - 2);
+            return rows;
+        }
 
         /// <summary>고른 부위의 능력치 줄: 이 부위가 올려 주는 항목(6단계에서 0 이 아닌 것)마다 지금 값, 다음 단계 값, 6단계 값.</summary>
         private static List<StatRow> StatRows(UiEquipInfo i, int slot, int tier)
         {
+            if (slot == EquipNames.AccessorySlot) return AccessoryRows(i, tier);
             List<StatRow> rows = new List<StatRow>();
             EquipBonus cur = i.Table.Get(slot, tier), max = i.Table.Get(slot, EquipNames.Tiers);
             EquipBonus next = tier < EquipNames.Tiers && i.Table.Has(slot, tier + 1) ? i.Table.Get(slot, tier + 1) : cur;
@@ -187,12 +224,13 @@ namespace GameViewer.Core.Ui
             UiRect sheet = new UiRect(o.X + 10, o.Y + 6, o.W - 20, 2 * 92 + 80 + 8);
             c.Gradient(sheet, unchecked((int)0x40303A4C), unchecked((int)0x180E131B), 10);
             c.Stroke(sheet, unchecked((int)0x24FFFFFF), 1, 10);
-            for (int k = 0; k < EquipNames.Slots; ++k)
+            for (int k = 0; k <= EquipNames.Slots; ++k)
             {
                 if (k == 1) continue;
                 UiRect r = HeroWindow.SlotRect(k, o);
-                bool on = i.Known && i.Worn[k] != 0;
-                int col = on ? UiTheme.WithAlpha(EquipNames.Color(i.Worn[k]), k == sel ? 200 : 110) : unchecked((int)0x30FFFFFF);
+                int wt = (k == EquipNames.AccessorySlot ? i.AccKnown : i.Known) ? EquipNames.WornTier(i, k) : 0;
+                bool on = wt != 0;
+                int col = on ? UiTheme.WithAlpha(EquipNames.Color(wt), k == sel ? 200 : 110) : unchecked((int)0x30FFFFFF);
                 c.Line(armor.CenterX, armor.CenterY, r.CenterX, r.CenterY, col, k == sel ? 2.4f : 1.6f);
             }
             UiRect core = armor.Inflate(10);
@@ -206,8 +244,8 @@ namespace GameViewer.Core.Ui
             c.Stroke(o, unchecked((int)0x40FFFFFF), 1, 6);
             UiEquipInfo i = _src.Get();
             int slot = _selected();
-            if (slot < 0 || slot >= EquipNames.Slots) slot = 0;
-            int tier = i.Known ? i.Worn[slot] : 0;
+            if (slot < 0 || slot > EquipNames.Slots) slot = 0;
+            int tier = (slot == EquipNames.AccessorySlot ? i.AccKnown : i.Known) ? EquipNames.WornTier(i, slot) : 0;
             DrawSheet(c, o, i, slot);
 
             // 하단부터 잡는다: 맨 아래 개수 줄, 그 위 합계 칸 네 개와 머리말, 남는 자리가 상세 카드
@@ -217,7 +255,7 @@ namespace GameViewer.Core.Ui
 
             if (i.Known)
             {
-                EquipBonus total = i.Table.Total(i.Worn);
+                EquipBonus total = i.Table.Total(i.Worn) + i.AccBonus();                 // 입은 장비 + 낀 장신구
                 c.Text("장비 합계", new UiRect(o.X + 14, headY, o.W - 28, 16), new UiTextStyle(12, total.IsZero ? UiTheme.TextDim : UiTheme.Gold, UiAlign.Left, true));
                 string[] labels = { "공격력", "방어력", "체력", "MP" };
                 uint[] vals = { total.Attack, total.Defense, total.Hp, total.Mp };
@@ -231,7 +269,7 @@ namespace GameViewer.Core.Ui
                     c.Text(vals[k] == 0 ? "-" : EquipBonus.Percent(vals[k]), new UiRect(chip.X + 2, chip.Y + 19, chip.W - 4, 20), new UiTextStyle(13, vals[k] == 0 ? UiTheme.Disabled : UiTheme.Gold, UiAlign.Center, vals[k] != 0));
                 }
             }
-            c.Text(i.Known ? "입은 장비 " + i.WornCount() + " / " + EquipNames.Slots + "칸    갖고 있는 장비 " + i.OwnedCount() + "개" : "장비 정보를 받는 중입니다.", new UiRect(o.X + 10, footY, o.W - 20, 18), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Center));
+            c.Text(i.Known ? "입은 장비 " + i.WornCount() + " / " + EquipNames.Slots + "칸    장신구 " + (i.AccTier > 0 ? AccessoryNames.ItemName(i.AccKind, i.AccTier) : "없음") + "    갖고 있는 장비 " + i.OwnedCount() + "개" : "장비 정보를 받는 중입니다.", new UiRect(o.X + 10, footY, o.W - 20, 18), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Center));
         }
 
         // 고른 부위의 상세 카드: 아이콘, 이름, 단계 표시줄(갖고 있는 단계), 능력치 막대(지금 값과 다음 단계 값), 다음 단계 안내
@@ -246,7 +284,7 @@ namespace GameViewer.Core.Ui
             UiRect icon = new UiRect(card.X + 12, card.Y + 10, 44, 44);
             c.Gradient(icon, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 7);
             if (tier >= 1) c.Gradient(icon.Inflate(-2), UiTheme.WithAlpha(tc, 70), UiTheme.WithAlpha(tc, 8), 6);
-            if (i.Known) c.Icon(UiIconKind.Equip, (uint)slot, icon.Inflate(-4), tier);
+            if (slot == EquipNames.AccessorySlot ? i.AccKnown : i.Known) c.Icon(UiIconKind.Equip, (uint)(slot == EquipNames.AccessorySlot ? EquipNames.AccessorySlot + (tier >= 1 ? i.AccKind : 0) : slot), icon.Inflate(-4), tier);
             c.Stroke(icon, tier >= 1 ? tc : unchecked((int)0x40FFFFFF), 1.4f, 7);
 
             float tx = card.X + 64, tw = card.W - 64 - 10;
@@ -254,20 +292,20 @@ namespace GameViewer.Core.Ui
             if (i.Known && tier >= 1)
                 c.Text(tier + " / " + EquipNames.Tiers + " 단계", new UiRect(card.Right - 74, card.Y + 10, 64, 18), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Right));
 
-            if (i.Known)
+            if (slot == EquipNames.AccessorySlot ? i.AccKnown : i.Known)
             {
                 // 단계 표시줄: 6칸. 갖고 있는 단계는 그 단계 색으로 채우고(입은 단계가 가장 진하다), 입은 단계에는 흰 테두리를 두른다.
                 for (int t = 1; t <= EquipNames.Tiers; ++t)
                 {
                     UiRect pip = new UiRect(tx + (t - 1) * 19, card.Y + 34, 16, 8);
-                    bool own = (i.Owned[slot] & (1 << t)) != 0 || t == tier;
+                    bool own = ((slot == EquipNames.AccessorySlot ? i.AccOwned[i.AccKind] : i.Owned[slot]) & (1 << t)) != 0 || t == tier;
                     c.Fill(pip, own ? (t == tier ? EquipNames.Color(t) : UiTheme.WithAlpha(EquipNames.Color(t), 150)) : unchecked((int)0x30FFFFFF), 3);
                     if (t == tier) c.Stroke(pip.Inflate(1.5f), unchecked((int)0xFFFFFFFF), 1.2f, 4);
                 }
                 c.Text("보유 단계 / 흰 테두리 = 착용", new UiRect(tx + 6 * 19 + 4, card.Y + 30, 150, 14), new UiTextStyle(10, UiTheme.TextDim));
             }
 
-            if (!i.Known || tier < 1)
+            if (!(slot == EquipNames.AccessorySlot ? i.AccKnown : i.Known) || tier < 1)
             {
                 c.Text(d[1], new UiRect(card.X + 14, card.Y + 62, card.W - 28, 20), new UiTextStyle(13, UiTheme.TextDim));
                 if (d[2].Length > 0) c.Text(d[2], new UiRect(card.X + 14, card.Y + 84, card.W - 28, 18), new UiTextStyle(11, UiTheme.TextDim));

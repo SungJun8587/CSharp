@@ -15,3 +15,9 @@ panda_play.*  (the playing panda)
   https://sketchfab.com/3d-models/cute-panda-7e0d6770139b4a25bae2bcdf26c2b427
   Sketchfab Standard license (https://sketchfab.com/licenses): worldwide use on all media, commercial or not, in derivative works.
   The model may not be redistributed on its own.
+
+panda_play.limbs  (limb split + walking gait of the playing panda, used by the pet panda)
+  The diagonal limb pairing of the four-legged walking gait is modeled on "TZ_Panda" by niktonigde (https://sketchfab.com/niktonigde)
+  https://sketchfab.com/3d-models/tz-panda-175a6fdbcff742bc9b18ce93d6a28d37
+  Licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+  The limb file itself is generated from the playing panda mesh by Tools\panda_convert\make_limbs.py; the playing panda's look is unchanged.

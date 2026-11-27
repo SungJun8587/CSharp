@@ -229,8 +229,10 @@ namespace GameViewer.App.Forest
             public float X, Z, Yaw;                          // 자리(월드 xz)와 앞쪽 방향(+z 가 이 방향을 향한다)
             public float Pitch, Roll, Squash, Hop;           // 몸: 앞으로 굴림(rad), 옆 기울임(rad), 납작해짐(0..), 뜀(m)
             public float Nod, HeadYaw, HeadTilt;             // 머리: 끄덕임(+ = 숙임), 두리번, 갸웃(rad)
+            public float[] Limb;                             // 팔다리 각도 4개(앞발 x<0, 앞발 x>0, 뒷발 x<0, 뒷발 x>0; PetLimbs.Angles). null 이면 모두 0
         }
 
+        static readonly float[] NoLimb = new float[4];
         static float[] Trans(float x, float y, float z) { float[] m = Mat4.Identity(); m[12] = x; m[13] = y; m[14] = z; return m; }
         static float[] Scl(float x, float y, float z) { float[] m = new float[16]; m[0] = x; m[5] = y; m[10] = z; m[15] = 1f; return m; }
         static float[] RotX(float a) { float c = (float)Math.Cos(a), s = (float)Math.Sin(a); float[] m = Mat4.Identity(); m[5] = c; m[6] = s; m[9] = -s; m[10] = c; return m; }
@@ -251,6 +253,15 @@ namespace GameViewer.App.Forest
             float[] mh = Mul(m0, head);                                          // 머리쪽 받침점은 머리 변환까지 받은 뒤의 위치로 잰다
             float low = float.MaxValue; float[] s = mesh.SupportBody;
             for (int i = 0; i < s.Length; i += 3) { float y = m0[1] * s[i] + m0[5] * s[i + 1] + m0[9] * s[i + 2] + m0[13]; if (y < low) low = y; }
+            if (mesh.HasLimbs)
+            {
+                float[] ang = q.Limb ?? NoLimb; s = mesh.SupportLimb;
+                for (int i = 0; i < s.Length; i += 5)
+                {
+                    float lx, ly, lz; mesh.LimbPoint(s[i], s[i + 1], s[i + 2], (int)s[i + 3], s[i + 4], ang, out lx, out ly, out lz);
+                    float y = m0[1] * lx + m0[5] * ly + m0[9] * lz + m0[13]; if (y < low) low = y;
+                }
+            }
             s = mesh.SupportHead;
             for (int i = 0; i < s.Length; i += 3) { float y = mh[1] * s[i] + mh[5] * s[i + 1] + mh[9] * s[i + 2] + mh[13]; if (y < low) low = y; }
             float[] body = Mul(Trans(q.X, ground - low + q.Hop, q.Z), m0);

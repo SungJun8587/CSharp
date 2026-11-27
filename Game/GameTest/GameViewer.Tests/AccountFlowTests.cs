@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using GameViewer.Core;
 using GameViewer.Core.Data;
+using GameViewer.Core.Logic;
 using GameViewer.Core.Protocol;
 using GameViewer.Core.World;
 using Pk = GameViewer.Core.Protocol.ServerPackets;
@@ -327,6 +328,94 @@ namespace GameViewer.Tests
                 T.Check(gl.HasValue && new PacketReader(gl.Value.Data, 4).U64() == 10000000001UL, "adopted character is logged in directly");
                 T.Eq(4u, b.Config.HeroId, "hero stays with the character");
                 b.Dispose();
+            }
+        }
+
+        /// <summary>자동 로그인 저장 값: 파일 왕복(큰 캐릭터 번호/따옴표), 깨진 파일, 서버/만료 판정, 지우기.</summary>
+        public static void SavedLoginStore()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gv-login-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                T.Check(SavedLogin.Load(path) == null, "saved login: no file means none");
+                SavedLogin a = new SavedLogin { Server = SavedLogin.ServerKey(" Example.COM ", 7000), Token = "tok\"en\\x", CharId = 10000000001UL, ExpiresAtUnix = 2000000000L };
+                T.Check(a.Save(path), "saved login: saves");
+                SavedLogin b = SavedLogin.Load(path);
+                T.Check(b != null && b.Token == a.Token && b.CharId == 10000000001UL && b.ExpiresAtUnix == 2000000000L && b.Server == "example.com:7000", "saved login: round trip keeps the character id and token exactly");
+                T.Check(b.UsableFor("example.com:7000", 1999999999L), "saved login: usable before expiry on the same server");
+                T.Check(!b.UsableFor("example.com:7000", 2000000000L), "saved login: not usable at expiry");
+                T.Check(!b.UsableFor("other.com:7000", 1L), "saved login: never sent to another server");
+                T.Check(new SavedLogin { Server = "s", Token = "t" }.UsableFor("s", long.MaxValue), "saved login: unknown expiry is left to the server");
+                T.Check(!new SavedLogin { Server = "s", Token = "" }.UsableFor("s", 1L), "saved login: empty token is unusable");
+                System.IO.File.WriteAllText(path, "{ not json");
+                T.Check(SavedLogin.Load(path) == null, "saved login: broken file means none");
+                System.IO.File.WriteAllText(path, "{\"Server\":\"s\",\"Token\":\"\"}");
+                T.Check(SavedLogin.Load(path) == null, "saved login: file without a token means none");
+                a.Save(path); SavedLogin.Delete(path);
+                T.Check(!System.IO.File.Exists(path), "saved login: delete removes the file");
+                SavedLogin.Delete(path);
+            }
+            finally { try { System.IO.File.Delete(path); } catch (Exception) { } }
+        }
+
+        /// <summary>저장된 로그인으로 시작: 로그인 화면 없이 토큰 인증 -> 마지막 캐릭터로 바로 입장. 그 캐릭터가 거절되면 목록을 받아 와서 고르게 한다.</summary>
+        public static void SeededLogin()
+        {
+            using (FakeGateway gw = new FakeGateway())
+            {
+                ViewerConfig c = Cfg(gw.Port);
+                ViewerSession s = NewSession(c);
+                s.AutoReconnect = false;
+                System.Collections.Generic.List<ulong> chosen = new System.Collections.Generic.List<ulong>();
+                int issued = 0;
+                s.CharChosen = delegate (ulong id) { chosen.Add(id); };
+                s.TokenIssued = delegate (string t, uint sec) { ++issued; };
+                s.SeedLogin("TOK-S", 10000000001UL);
+                s.SeedLogin("TOK-OTHER", 7UL);                        // 이미 로그인 정보가 있으면 덮어쓰지 않는다
+                s.Start(Now);
+                Frame? tl = Expect(gw, s, AccountPacketType.TokenLoginReq, 2000);
+                T.Check(tl.HasValue && Str(tl.Value.Data, 4, 200) == "TOK-S", "seeded: authenticates with the saved token");
+                T.Eq(0, gw.Count(AccountPacketType.LoginReq), "seeded: no password login");
+                gw.Send(Auth(AccountResult.Ok, ""));
+                Frame? gl = Expect(gw, s, (ushort)GatewayPacketType.GwLoginReq, 2000);
+                T.Check(gl.HasValue && new PacketReader(gl.Value.Data, 4).U64() == 10000000001UL, "seeded: logs the last character in directly");
+                T.Eq(0, gw.Count(AccountPacketType.CharListReq), "seeded: no list on the way in");
+                T.Check(chosen.Count == 1 && chosen[0] == 10000000001UL && issued == 0, "seeded: reports the character, no new token");
+
+                // 그 캐릭터가 이미 접속 중이라 거절: 목록을 받아 와서 고르게 한다(목록 없이 멈추지 않는다)
+                gw.Send(Pk.LoginRes(false, GatewayResult.AlreadyLoggedIn, 0));
+                T.Check(Expect(gw, s, AccountPacketType.CharListReq, 2000).HasValue, "seeded: rejected character falls back to the list request");
+                gw.Send(List(Ch(10000000001UL, 2, 7, "용사"), Ch(10000000002UL, 1, 3, "궁수")));
+                T.Check(Pump(s, delegate { return s.CharsLoaded; }, 2000) && s.State == SessionState.CharSelect && s.Chars.Count == 2, "seeded: list is shown");
+                T.Check(chosen.Count == 2 && chosen[1] == 0UL, "seeded: rejected character is forgotten");
+                s.Dispose();
+            }
+        }
+
+        /// <summary>저장된 토큰이 만료/거절되면 알리고 로그인 화면으로 돌아온다. 비밀번호 로그인에서는 새 토큰을 알린다.</summary>
+        public static void SeededTokenRejected()
+        {
+            using (FakeGateway gw = new FakeGateway())
+            {
+                ViewerConfig c = Cfg(gw.Port);
+                ViewerSession s = NewSession(c);
+                s.AutoReconnect = false;
+                int forgotten = 0;
+                s.LoginForgotten = delegate { ++forgotten; };
+                s.SeedLogin("TOK-OLD", 10000000001UL);
+                s.Start(Now);
+                Expect(gw, s, AccountPacketType.TokenLoginReq, 2000);
+                gw.Send(Auth(AccountResult.TokenExpired, ""));
+                T.Check(Pump(s, delegate { return s.State == SessionState.Authenticating && !s.AccountBusy && s.AccountMessage != null; }, 2000), "rejected seed: back to the login screen");
+                T.Check(forgotten == 1 && !s.HasToken, "rejected seed: saved login is forgotten and the token dropped");
+
+                string issuedToken = null; uint issuedSec = 0;
+                s.TokenIssued = delegate (string t, uint sec) { issuedToken = t; issuedSec = sec; };
+                T.Check(s.Authenticate("alice01", "pw-12345678", false, Now), "rejected seed: password login is possible");
+                Expect(gw, s, AccountPacketType.LoginReq, 2000);
+                gw.Send(Auth(AccountResult.Ok, "TOK-NEW"));
+                T.Check(Pump(s, delegate { return issuedToken != null; }, 2000) && issuedToken == "TOK-NEW" && issuedSec == 43200u, "password login reports the new token and its lifetime");
+                s.Dispose();
             }
         }
     }

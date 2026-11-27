@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using GameViewer.Core;
 using GameViewer.Core.Data;
 using GameViewer.Core.Protocol;
 using GameViewer.Core.Ui;
@@ -100,6 +101,149 @@ namespace GameViewer.Tests
             T.Check(!vw.Equip(0, out s0, out t0), "the all tab shows no equipment");
         }
 
+        public static void GainPackets()
+        {
+            T.Eq((ushort)2078, ZcEquipWearReq.Type, "wear req type"); T.Eq((ushort)2079, ZcEquipWearRes.Type, "wear res type"); T.Eq((ushort)2080, ZcEquipGainNotify.Type, "gain type");
+            byte[] req = ZcEquipWearReq.ToBytes(2, 5);
+            T.Check(req.Length == 8 && (req[2] | (req[3] << 8)) == 2078 && req[4] == 2 && req[5] == 5, "wear request layout: slot at 4, tier at 5");
+            ZcEquipWearRes res = ZcEquipWearRes.Parse(new ZcEquipWearRes { Result = 2, Slot = 1, Tier = 4 }.ToBytes());
+            T.Check(res.Result == 2 && res.Slot == 1 && res.Tier == 4, "wear result round trip");
+            ZcEquipGainNotify g = ZcEquipGainNotify.Parse(new ZcEquipGainNotify { Slot = 4, Tier = 6 }.ToBytes());
+            T.Check(g.Slot == 4 && g.Tier == 6, "gain notify round trip");
+            bool bad = false; try { ZcEquipGainNotify.Parse(new byte[6]); } catch (PacketFormatException) { bad = true; }
+            T.Check(bad, "short gain notify is rejected");
+            T.Check(ZcEquipWearRes.Text((byte)EquipWearResult.NotOwned).Length > 0 && ZcEquipWearRes.Text(0) == "", "result texts: failures have text, success is empty");
+        }
+
+        static ViewerSession OfflineSession(List<byte[]> sent)
+        {
+            ViewerConfig c = new ViewerConfig(); c.DataDir = Program.Dir("GameData"); c.ZoneId = 1; c.HeroId = 1; c.CharId = 5;
+            ViewerSession s = new ViewerSession(c, GameData.Load(c.DataDir, c.ZoneId));
+            s.SendOverride = delegate (byte[] p) { sent.Add(p); return true; };
+            s.EnterOffline(100, 100, "test", 1000);
+            return s;
+        }
+
+        static void Notify(ViewerSession s, byte[] worn, byte[] owned, long now)
+        {
+            ZcEquipNotify n = new ZcEquipNotify();
+            Array.Copy(worn, n.Worn, worn.Length); Array.Copy(owned, n.Owned, owned.Length);
+            s.InjectFrame(Pk.F(n.ToBytes()), now);
+        }
+
+        public static void GainWorld()
+        {
+            List<byte[]> sent = new List<byte[]>();
+            ViewerSession s = OfflineSession(sent);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 0, Tier = 3 }.ToBytes()), 1100);
+            T.Check(s.World.EquipGains.Count == 1 && s.World.EquipGains.Peek().Tier == 3, "a gain is queued for the prompt");
+            for (int i = 0; i < 40; ++i) s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 1, Tier = 1 }.ToBytes()), 1200 + i);
+            T.Check(s.World.EquipGains.Count == WorldModel.MaxEquipGains, "the queue is capped (oldest dropped)");
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 9, Tier = 1 }.ToBytes()), 1300);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 1, Tier = 0 }.ToBytes()), 1300);
+            T.Check(s.World.EquipGains.Count == WorldModel.MaxEquipGains, "a gain with a bad slot or tier is ignored");
+            s.InjectFrame(Pk.F(new ZcEquipWearRes { Result = (byte)EquipWearResult.NotOwned, Slot = 0, Tier = 5 }.ToBytes()), 1400);
+            T.Check(s.World.LastEquipWear != null && s.World.LastEquipWear.Result == 2 && s.World.EquipWearSeq == 1, "a wear result is kept");
+
+            T.Check(s.WearEquip(0, 3) && sent.Count == 1 && sent[0][4] == 0 && sent[0][5] == 3, "WearEquip sends the request");
+            T.Check(!s.WearEquip(5, 3) && !s.WearEquip(0, 0) && !s.WearEquip(0, 7) && sent.Count == 1, "bad slot or tier is not sent");
+        }
+
+        public static void GainPrompt()
+        {
+            List<byte[]> sent = new List<byte[]>();
+            ViewerSession s = OfflineSession(sent);
+            UiManager m = new UiManager { Width = 1280, Height = 720 };
+            m.Update(1000);
+            ViewerSession cur = s;
+            EquipGainPrompt prompt = new EquipGainPrompt(delegate { return cur; }, m);
+
+            // 더 좋은 장비를 얻으면 묻는다
+            Notify(s, new byte[] { 1, 0, 0, 0, 0 }, new byte[] { (1 << 1) | (1 << 3), 0, 0, 0, 0 }, 1100);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 0, Tier = 3 }.ToBytes()), 1100);
+            prompt.Update();
+            EquipGainWindow win = m.Find(EquipGainWindow.WindowId) as EquipGainWindow;
+            T.Check(win != null && win.Slot == 0 && win.Tier == 3 && win.WornTier == 1 && !win.Modal, "a better piece opens a non-modal prompt");
+            T.Check(win.Bounds.X > m.Width / 2 && win.Bounds.Y > m.Height / 2, "the prompt sits at the lower right, out of the way");
+            T.Check(win.CurrentText().Contains("일반 무기") && win.DiffText().Contains("공격력 +") && win.DiffText().Contains("%"), "it shows the current piece and the attack gain");
+            T.Check(s.World.EquipGains.Count == 0, "the queue is drained");
+            win.WearButton.Click();
+            T.Check(sent.Count == 1 && sent[0][4] == 0 && sent[0][5] == 3 && m.Find(EquipGainWindow.WindowId) == null, "[장착] sends the wear request and closes the prompt");
+
+            // 같거나 낮은 단계, 갖고 있지 않은 단계는 묻지 않는다
+            Notify(s, new byte[] { 3, 0, 0, 0, 0 }, new byte[] { (1 << 1) | (1 << 3), 0, 0, 0, 0 }, 1200);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 0, Tier = 3 }.ToBytes()), 1200);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 0, Tier = 1 }.ToBytes()), 1200);
+            prompt.Update();
+            T.Check(m.Find(EquipGainWindow.WindowId) == null && prompt.PendingCount == 0, "the same or a lower tier is not asked about");
+
+            // 빈 부위는 아무 단계든 묻는다. 같은 부위에서 여러 번 얻으면 마지막 것만 묻는다
+            Notify(s, new byte[] { 3, 0, 0, 0, 0 }, new byte[] { 1 << 3, 1 << 2, 0, 1 << 4, 0 }, 1300);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 1, Tier = 2 }.ToBytes()), 1300);
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 3, Tier = 4 }.ToBytes()), 1300);
+            prompt.Update();
+            win = m.Find(EquipGainWindow.WindowId) as EquipGainWindow;
+            T.Check(win != null && win.Slot == 1 && win.Tier == 2 && win.CurrentText().Contains("없음") && prompt.PendingCount == 1, "an empty slot is asked about, one prompt at a time (the other waits)");
+            win.LaterButton.Click();
+            T.Check(m.Find(EquipGainWindow.WindowId) == null && sent.Count == 1, "[나중에] only closes (nothing is sent)");
+            prompt.Update();
+            win = m.Find(EquipGainWindow.WindowId) as EquipGainWindow;
+            T.Check(win != null && win.Slot == 3 && win.Tier == 4, "the next one is asked after the first is closed");
+
+            // 열려 있는 동안 같거나 더 좋은 것을 입으면 저절로 닫힌다
+            Notify(s, new byte[] { 3, 0, 0, 4, 0 }, new byte[] { 1 << 3, 1 << 2, 0, 1 << 4, 0 }, 1400);
+            prompt.Update();
+            T.Check(m.Find(EquipGainWindow.WindowId) == null, "the prompt closes itself once that piece is worn");
+
+            // 존을 떠나면 비운다
+            s.InjectFrame(Pk.F(new ZcEquipGainNotify { Slot = 2, Tier = 1 }.ToBytes()), 1500);
+            Notify(s, new byte[] { 3, 0, 0, 4, 0 }, new byte[] { 1 << 3, 1 << 2, 1 << 1, 1 << 4, 0 }, 1500);
+            prompt.Update();
+            T.Check(m.Find(EquipGainWindow.WindowId) != null, "another gain opens a prompt again");
+            cur = null;                                    // 존에서 나갔다(세션이 없다)
+            prompt.Update();
+            T.Check(m.Find(EquipGainWindow.WindowId) == null && prompt.PendingCount == 0, "losing the session closes the prompt and clears the queue");
+        }
+
+        public static void BagWear()
+        {
+            ItemCatalog cat = ItemCatalog.Demo();
+            UiBag bag = new UiBag(cat, 24, 24);
+            UiEquipInfo e = new UiEquipInfo { Known = true };
+            e.Owned[0] = (1 << 2) | (1 << 6); e.Worn[0] = 6;
+            List<string> worn = new List<string>();
+            UiManager m = new UiManager { Width = 1280, Height = 720 };
+            m.Update(1000);
+            InventoryWindow win = new InventoryWindow(bag, new UiWallet(), new NoBackend(), delegate { return e; }, delegate (int s, int t) { worn.Add(s + ":" + t); });
+            m.Show(win);
+            bag.Filter = ItemKind.Equip;
+            UiBagView vw = new UiBagView(bag, delegate { return e; });
+            int items = 0;
+            for (int i = 0; i < bag.Unlocked; ++i) if (vw.Real(i) >= 0) ++items;
+            win.Grid.SelectSlot(items);                  // 무기 2단계(입고 있지 않다)
+            T.Check(win.UseButton.Visible && win.UseButton.Enabled && win.UseButton.Text == "장착", "an owned piece that is not worn can be worn from the bag");
+            win.UseButton.Click();
+            T.Check(worn.Count == 1 && worn[0] == "0:2", "the wear button asks for that slot and tier");
+            win.Grid.Activate(items);
+            T.Check(worn.Count == 2, "double click / right click wears it too");
+            win.Grid.SelectSlot(items + 1);              // 무기 6단계(입고 있다)
+            T.Check(win.UseButton.Visible && !win.UseButton.Enabled, "the worn piece cannot be worn again (button disabled)");
+            win.Grid.Activate(items + 1);
+            T.Check(worn.Count == 2, "activating the worn piece does nothing");
+            InventoryWindow viewOnly = new InventoryWindow(bag, new UiWallet(), new NoBackend(), delegate { return e; });
+            m.Show(viewOnly);
+            viewOnly.Grid.SelectSlot(items);
+            T.Check(!viewOnly.UseButton.Visible, "without a wear action the equipment cell stays view-only");
+        }
+
+        sealed class NoBackend : IInventoryBackend
+        {
+            public void Move(int from, int to) { }
+            public void Use(int slot, Action<UiResult> done) { }
+            public void Discard(int slot, uint count, Action<UiResult> done) { }
+            public void Sort() { }
+        }
+
         public static void Names()
         {
             T.Eq("영웅 무기", EquipNames.ItemName(0, 4), "item name = tier + slot, like Equip.json");
@@ -127,7 +271,7 @@ namespace GameViewer.Tests
             c = new RecordingCanvas(); m.Draw(c);
             T.Check(!c.HasText("Lv 7") && c.HasText("정보를 받는 중"), "equipment tab replaces the hero info; unknown state says it is waiting");
             List<RecordingCanvas.Op> icons = Icons(c);
-            T.Check(icons.Count == 5, "five slots always draw an icon (empty silhouettes too)");
+            T.Check(icons.Count == 6, "six slots (five equipment parts and the accessory) always draw an icon (empty silhouettes too)");
             bool allEmpty = true; foreach (RecordingCanvas.Op o in icons) if (o.Grade != 0) allEmpty = false;
             T.Check(allEmpty && c.HasText("무기") && c.HasText("투구") && c.HasText("갑옷") && c.HasText("신발") && c.HasText("장갑"), "empty slots show the faint silhouette and the slot name");
 

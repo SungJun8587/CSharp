@@ -89,3 +89,33 @@ public sealed class EquipData
         return s;
     }
 }
+
+/// <summary>EquipDrop.json(장비 드롭표)의 행. 몬스터를 잡으면 행마다 독립적으로 ChancePermille(1000분율)로 굴려 맞으면 처치자가 그 장비를 갖게 된다.</summary>
+public sealed class EquipDropRow : ITierDropRow
+{
+    public const string FileName = "EquipDrop.json";
+    public const int MaxPerKill = 16;               // 한 번 잡아서 얻을 수 있는 장비 수의 상한(행이 이보다 많아도 앞에서부터 이만큼만 준다)
+    public const uint AnySlot = 255;                // Slot 에 쓰면 처치자가 그 단계를 아직 갖지 않은 부위 중 하나를 무작위로 고른다
+
+    public uint MonsterId { get; set; }
+    public uint Slot { get; set; }                  // 부위 번호(0~4) 또는 AnySlot
+    public uint Tier { get; set; }                  // 단계(1~6)
+    public uint ChancePermille { get; set; }        // 1..1000
+
+    uint ITierDropRow.Group => Slot;
+}
+
+public sealed class EquipDropTable
+{
+    public List<EquipDropRow> EquipDrop { get; set; } = new List<EquipDropRow>();
+}
+
+/// <summary>몬스터별 장비 드롭. 로드가 끝나면 바꾸지 않으며 존들이 같이 쓴다. 행 규칙과 검증은 TierDropData 와 같다(부위 0~4 또는 AnySlot, 단계 1~6, 확률 1..1000).</summary>
+public sealed class EquipDropData : TierDropData<EquipDropRow>
+{
+    public EquipDropData() : base(EquipData.Slots, EquipData.MaxTier, EquipDropRow.AnySlot) { }
+
+    /// <summary>몬스터 참조와, 장비 표가 켜져 있으면 장비 칸이 표에 있는지 검사한다. 틀리면 이유를 돌려준다.</summary>
+    public bool Validate(MonsterData monsters, EquipData equips, out string error)
+        => ValidateCore(monsters, equips.Enabled, equips.CanWear, "equip", "slot", "Equip", out error);
+}

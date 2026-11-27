@@ -38,11 +38,11 @@ namespace GameViewer.App.Render
 
         private string TipText(int i)
         {
-            string a = KeyBindings.KeyName(Keys.Get(BindAction.AutoBattle)), hh = KeyBindings.KeyName(Keys.Get(BindAction.HeroSelect)), b = KeyBindings.KeyName(Keys.Get(BindAction.SelectBoss));
+            string hh = KeyBindings.KeyName(Keys.Get(BindAction.HeroSelect)), b = KeyBindings.KeyName(Keys.Get(BindAction.SelectBoss));
             switch (i % TipCount)
             {
                 case 0: return "좌클릭으로 이동하고 몬스터를 누르면 쫓아가서 공격합니다";
-                case 1: return KeyBindings.KeyName(Keys.Get(BindAction.Skill1)) + "~" + KeyBindings.KeyName(Keys.Get(BindAction.Skill9)) + " 키로 영웅 스킬을 쓰고, " + a + " 키로 자동 전투를 켤 수 있습니다";
+                case 1: return KeyBindings.KeyName(Keys.Get(BindAction.Skill1)) + "~" + KeyBindings.KeyName(Keys.Get(BindAction.Skill9)) + " 키로 영웅 스킬을 쓰고, 체력 구슬 옆 단추로 자동 전투를 켤 수 있습니다";
                 case 2: return "게임 중 " + hh + " 키로 언제든 다른 영웅으로 다시 접속할 수 있습니다";
                 case 3: return b + " 키는 가장 가까운 보스에게 몬스터를 무시하고 돌진합니다 (다른 키나 클릭으로 멈춤)";
                 case 4: return "스킬 칸에 마우스를 올리면 사거리·재사용 시간·피해 설명이 나옵니다. 키는 오른쪽 위 환경설정 단추에서 바꿀 수 있습니다";
@@ -392,7 +392,7 @@ namespace GameViewer.App.Render
         /// <summary>화면 맨 아래의 작은 출처 표기(대나무 판다 모델은 CC-BY 라 화면에서 밝혀야 한다).</summary>
         private void LoadingCredit(IGfx g, int w, int h, float alpha)
         {
-            g.DrawString("Panda models: \"Cute cartoon panda with bamboo\" by Tetsuya19217113 (CC BY 4.0), \"Cute Panda\" by kenchoo - Sketchfab", _res.Small, _res.Brush((int)(120 * alpha), 200, 215, 200), new RectangleF(0, h - 26f, w, 18f), _res.Center);
+            g.DrawString("Panda models: \"Cute cartoon panda with bamboo\" by Tetsuya19217113 (CC BY 4.0), \"Cute Panda\" by kenchoo, pet gait after \"TZ_Panda\" by niktonigde (CC BY 4.0), \"Bamboo\" by 1-3D.com (CC BY-SA 4.0) - Sketchfab", _res.Small, _res.Brush((int)(120 * alpha), 200, 215, 200), new RectangleF(0, h - 26f, w, 18f), _res.Center);
         }
 
         private StringFormat _rightFmt;

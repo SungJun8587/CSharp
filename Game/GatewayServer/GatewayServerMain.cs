@@ -300,7 +300,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             case ZoneServerPacketType.ZoneHeartbeat: return HandleZoneHeartbeat(session, packet);
             case ZoneServerPacketType.ZoneEnterRes: return HandleZoneEnterRes(session, packet);
             case ZoneServerPacketType.ZoneKickNotify: return HandleZoneKick(session, packet);
-            case (ZoneServerPacketType)PlayerStatePacketType.Save: return HandleStateSave(packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.Save: return HandleStateSave(session, packet);
             case ZoneServerPacketType.ZoneRelayToClient: return HandleRelayToClient(session, packet);
             case ZoneServerPacketType.ZoneRelayToClients: return HandleRelayToClients(session, packet);
             default:
@@ -364,7 +364,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             AuthenticateThenLogin(client, req.CharId);
             return true;
         }
-        FinishLogin(client, req.CharId, true, 0);
+        FinishLogin(client, req.CharId, true, 0, "모험가" + req.CharId);          // 계정 인증을 쓰지 않을 때는 캐릭터 이름이 없으니 기본 닉네임을 준다(없으면 영웅 직업 이름만 보인다)
         return true;
     }
 
@@ -448,7 +448,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         }
 
         // 메모리에 보관한 상태가 없고 저장소가 있으면 DB 에서 읽어 온 뒤 입장한다(읽기가 끝날 때까지 패킷 처리는 막지 않는다).
-        if (_store != null && !_states.ContainsKey(client.CharId))
+        if (_store != null && !HasLiveState(client.CharId))
         {
             LoadThenEnter(_store, client, zoneId, heroId);
             return true;
@@ -456,6 +456,22 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
         EnterZoneCore(client, zoneId, heroId);
         return true;
+    }
+
+    /// <summary>입장에 쓸 수 있는 보관 상태가 있는지. 만료됐지만 아직 청소되지 않은 항목은 없는 것으로 본다(입장 때 버려지므로, 그대로 두면 DB 를 읽지 않고 빈 상태로 입장한다).</summary>
+    private bool HasLiveState(ulong charId)
+        => _states.TryGetValue(charId, out StoredState? held) && held.ExpireMs > TimeUtil.MonotonicNowMillis();
+
+    /// <summary>DB 에서 읽은 상태를 보관 상태로 올린다. 그 사이 존이 더 새 상태를 보냈으면 그것을 지키고, 만료된 항목만 교체한다.</summary>
+    private void PutLoadedState(ulong charId, StoredState loaded)
+    {
+        while (!_states.TryAdd(charId, loaded))
+        {
+            if (!_states.TryGetValue(charId, out StoredState? existing))
+                continue;                                   // 그 사이 빠졌다: 다시 넣어 본다
+            if (existing.ExpireMs > TimeUtil.MonotonicNowMillis() || _states.TryUpdate(charId, loaded, existing))
+                return;
+        }
     }
 
     private const int PlayerLoadTimeoutMs = 10_000;     // 저장소 읽기 제한 시간(ms)
@@ -481,7 +497,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                 return;
             }
             if (t.Result != null)
-                _states.TryAdd(charId, new StoredState(t.Result, TimeUtil.MonotonicNowMillis() + StateTtlMs));     // 그 사이 존이 더 새 상태를 보냈으면 그것을 지키려고 덮어쓰지 않는다
+                PutLoadedState(charId, new StoredState(t.Result, TimeUtil.MonotonicNowMillis() + StateTtlMs));     // 그 사이 존이 더 새 상태를 보냈으면 그것을 지키려고 덮어쓰지 않는다
             RunParkedEnter(new ParkedEnter(client, zoneId, heroId));
         }, TaskScheduler.Default);
     }
@@ -777,12 +793,19 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     }
 
     /// <summary>존 서버가 보낸 떠난 플레이어의 상태를 보관하고, 그 상태를 기다리던 입장이 있으면 이어서 처리한다.</summary>
-    private bool HandleStateSave(ReadOnlySpan<byte> packet)
+    private bool HandleStateSave(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
         if (!ZoneStateSave.TryRead(packet, out ZoneStateSave save) || save.State.CharId == 0)
             return false;
 
         ulong charId = save.State.CharId;
+        if (IsSupersededZoneState(session.ZoneId, charId))
+        {
+            // 퇴장 상태가 기다리는 시간(SaveWaitMs)보다 늦게 왔고 그 사이 캐릭터가 다른 존에 입장했다: 이 상태는 그 존의 진행보다 옛것이라
+            // 보관/저장하면 더 새로운 상태를 덮어쓴다.
+            LogThrottle.Warning("gw.stale-state", 2000, "[GatewayServerMain] stale zone state dropped. charId={0}, fromZone={1}", charId, session.ZoneId);
+            return true;
+        }
         _states[charId] = new StoredState(save.State, TimeUtil.MonotonicNowMillis() + StateTtlMs);
         // DB 로는 비동기로 내려 쓴다(패킷 처리는 기다리지 않는다). 종료 중이라 받지 못하면 이 상태는 DB 에 남지 않으므로 알린다.
         WriteBehindPlayerStore? store = _store;
@@ -792,6 +815,19 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (!save.State.Interim)
             ReleaseSavePending(charId);
         return true;
+    }
+
+    /// <summary>
+    /// 이 상태를 보낸 존이 아닌 다른 존에 캐릭터가 지금 들어가 있으면 true(그 상태는 이미 지난 존의 것이다).
+    /// 정상 흐름에서는 상태가 오기 전에 다음 입장이 보류되므로 이런 일이 없고, 마감이 지나 상태 없이 입장한 경우에만 생긴다.
+    /// 연결이 끊겨 클라이언트가 없거나 아직 어느 존에도 없으면 늘 받는다.
+    /// </summary>
+    private bool IsSupersededZoneState(uint fromZoneId, ulong charId)
+    {
+        if (!_chars.TryGetValue(charId, out ulong sessionId) || !_clients.TryGetValue(sessionId, out GatewayClientSession? c))
+            return false;
+        uint current = c.ZoneId;
+        return current != 0 && current != fromZoneId;
     }
 
     /// <summary>상태 대기를 풀고, 보류된 입장이 있으면 지금 처리한다(그 사이 연결이 끊겼으면 버린다).</summary>

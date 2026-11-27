@@ -96,6 +96,27 @@ public sealed class SpawnArea
     public float Radius { get; set; } = 10f;
 }
 
+/// <summary>이름 붙은 지역(대나무 군락 등): 월드 좌표의 타원. 미니맵/월드맵에 영역과 이름을 그리고, 영웅이 들어서면 이름 알림을 띄운다.</summary>
+public sealed class MapRegion
+{
+    public string Name { get; set; } = "";
+    /// <summary>아이콘 종류(예: "bamboo"). 모르는 종류는 아이콘 없이 영역만 그린다.</summary>
+    public string Icon { get; set; } = "";
+    public string Desc { get; set; } = "";
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Rx { get; set; }
+    public float Ry { get; set; }
+
+    /// <summary>(x, y)가 타원 안인가. scale 은 반지름 배율(1 = 그대로).</summary>
+    public bool Contains(float x, float y, float scale = 1f)
+    {
+        if (!(Rx > 0f) || !(Ry > 0f)) return false;
+        float dx = (x - X) / (Rx * scale), dy = (y - Y) / (Ry * scale);
+        return dx * dx + dy * dy <= 1f;
+    }
+}
+
 public sealed class MapFile
 {
     public const int CurrentVersion = 1;
@@ -112,6 +133,8 @@ public sealed class MapFile
     public Dictionary<string, ObjectTemplate> Templates { get; set; } = new();
     public List<MapObject> Objects { get; set; } = new();
     public List<SpawnArea> Spawns { get; set; } = new();
+    /// <summary>이름 붙은 지역들(없을 수 있다).</summary>
+    public List<MapRegion> Regions { get; set; } = new();
 
     /// <summary>지면 타일 ID (행 우선, Width*Height).</summary>
     public ushort[] Tiles { get; set; } = Array.Empty<ushort>();
@@ -176,6 +199,8 @@ public sealed class MapFile
     public string? Validate()
     {
         if (TileDefs == null || Templates == null || Objects == null || Spawns == null || Tiles == null || Blocked == null) return "map has a missing section (null)";
+        if (Regions == null) Regions = new List<MapRegion>();                                        // 지역이 없는 옛 맵 파일(또는 null)
+        foreach (MapRegion r in Regions) if (r == null || r.Name.Length == 0 || !(r.Rx > 0f) || !(r.Ry > 0f) || !float.IsFinite(r.X) || !float.IsFinite(r.Y)) return "region needs a name and positive radii";
         if (Width <= 0 || Height <= 0) return "Width/Height must be positive";
         if ((long)Width * Height > MaxCells) return "map is too large";
         if (!(TileSize > 0f) || !float.IsFinite(TileSize)) return "TileSize must be positive and finite";

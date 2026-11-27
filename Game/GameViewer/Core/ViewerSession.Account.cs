@@ -36,6 +36,23 @@ namespace GameViewer.Core
         private bool _registering;
         private bool _autoLoginTried;
 
+        /// <summary>비밀번호 로그인으로 새 토큰을 받았다(토큰, 남은 초). 자동 로그인 저장용: 화면 쪽이 파일에 적는다.</summary>
+        public Action<string, uint> TokenIssued;
+        /// <summary>캐릭터로 로그인을 시작했다(0 이면 고른 캐릭터가 거절되어 비웠다). 자동 로그인이 마지막 캐릭터를 기억하는 데 쓴다.</summary>
+        public Action<ulong> CharChosen;
+        /// <summary>서버가 토큰을 받아 주지 않는다(깨졌거나 만료). 저장된 자동 로그인을 버릴 때 쓴다.</summary>
+        public Action LoginForgotten;
+
+        /// <summary>
+        /// 저장해 둔 로그인(토큰과 마지막 캐릭터)으로 시작한다. 접속이 끝나면 토큰으로 인증하고, 캐릭터가 있으면 그 캐릭터로 바로 들어간다.
+        /// Start 전에 부른다. 이미 로그인 정보가 있으면(존 바꾸기/재접속) 건드리지 않는다.
+        /// </summary>
+        public void SeedLogin(string token, ulong charId)
+        {
+            if (string.IsNullOrEmpty(token) || _token.Length > 0 || State != SessionState.Idle) return;
+            _token = token; _selectedChar = charId;
+        }
+
         private void SetAccountMessage(string text, bool error) { AccountMessage = text; AccountMessageIsError = error; }
 
         /// <summary>접속이 끝난 직후: 토큰이 있으면 토큰으로, 없으면 명령행 계정으로 로그인하고, 그것도 없으면 로그인 화면을 기다린다.</summary>
@@ -83,6 +100,7 @@ namespace GameViewer.Core
         private bool LoginChar(ulong charId, uint heroId, long now)
         {
             _selectedChar = charId;
+            CharChosen?.Invoke(charId);
             for (int i = 0; i < Chars.Count; ++i) if (Chars[i].CharId == charId && !string.IsNullOrEmpty(Chars[i].Name)) { World.SelfName = Chars[i].Name; break; }
             Config.CharId = charId; Config.HeroId = heroId;         // 영웅은 캐릭터에 묶여 있다(서버도 요청 영웅을 무시한다)
             World.SelfId = charId;
@@ -129,7 +147,9 @@ namespace GameViewer.Core
         private void LoginRejected(GatewayResult reason)
         {
             _selectedChar = 0; AccountBusy = false;
+            CharChosen?.Invoke(0);
             State = SessionState.CharSelect; StatusText = "캐릭터 선택";
+            if (!CharsLoaded) { AccountBusy = true; Net.Send(AccountBuild.CharList()); }          // 저장된/기억한 캐릭터로 바로 들어가다 거절되면 목록이 아직 없다: 받아 와서 고르게 한다
             string why;
             switch (reason)
             {
@@ -165,13 +185,13 @@ namespace GameViewer.Core
             if (r.Result != AccountResult.Ok)
             {
                 _pendingPw = "";
-                if (r.Result == AccountResult.InvalidToken || r.Result == AccountResult.TokenExpired) { _token = ""; _selectedChar = 0; }
+                if (r.Result == AccountResult.InvalidToken || r.Result == AccountResult.TokenExpired) { _token = ""; _selectedChar = 0; LoginForgotten?.Invoke(); }
                 if (State != SessionState.Authenticating && State != SessionState.CharSelect) return;       // 화면이 없는 때 온 뜻밖의 응답
                 SetAccountMessage(AccountText.Describe(r.Result), true);
                 if (State == SessionState.CharSelect && _token.Length == 0) State = SessionState.Authenticating;
                 return;
             }
-            if (r.Token.Length > 0) _token = r.Token;                   // 토큰 로그인의 응답에는 새 토큰이 없다(만료 전까지 같은 토큰을 다시 쓴다)
+            if (r.Token.Length > 0) { _token = r.Token; TokenIssued?.Invoke(r.Token, r.ExpiresInSec); }        // 토큰 로그인의 응답에는 새 토큰이 없다(만료 전까지 같은 토큰을 다시 쓴다)
             AccountId = r.AccountId; _pendingPw = "";
             SetAccountMessage(null, false);
             if (_selectedChar != 0) { LoginChar(_selectedChar, Config.HeroId, now); return; }        // 재접속/존 바꾸기: 고른 캐릭터로 바로 들어간다

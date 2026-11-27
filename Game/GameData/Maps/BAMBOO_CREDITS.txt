@@ -1,0 +1,8 @@
+Bamboo forest sprites (bamboo_a / bamboo_b / bamboo_c in Atlas.png)
+====================================================================
+These sprites were rendered from the 3D model below (Tools\AddBambooArt.py: orthographic render, recoloured, several clumps composited).
+  "Bamboo" by 1-3D.com (https://sketchfab.com/1-3D.com)
+  https://sketchfab.com/3d-models/bamboo-420d5be345904567a51466259c9476a2
+  Licensed under CC-BY-SA-4.0 (http://creativecommons.org/licenses/by-sa/4.0/)
+  This work is based on "Bamboo" by 1-3D.com licensed under CC-BY-SA-4.0.
+The bamboo sprites in Atlas.png are an adaptation and are therefore shared under the same license, CC-BY-SA-4.0.

@@ -717,6 +717,27 @@ public abstract partial class FieldZoneBase
             HandleMoveStarted(entity);
     }
 
+    /// <summary>
+    /// 엔티티의 기본 이동 속도(상태 효과 전)를 바꾼다(발찌 같은 장비 효과용). 상태 효과 보정은 그대로 곱해진다.
+    /// 이동 중이면 주변과 본인에게 새 속도로 이동을 다시 알린다(안 그러면 클라이언트가 옛 속도로 보간해 위치가 벌어진다).
+    /// </summary>
+    /// <returns>속도가 바뀌었으면 true, 엔티티가 없거나 같은 값이면 false</returns>
+    public bool ChangeBaseSpeed(ulong id, float speed)
+    {
+        Debug.Assert(CanTouchZoneState());
+
+        ZoneEntity? entity = FindEntityBase(id);
+        if (entity == null)
+            return false;
+        float before = entity._baseSpeed;
+        entity.SetSpeed(speed);
+        if (entity._baseSpeed == before)
+            return false;
+        if (entity._moving && entity._inZone && !_updatingMovement)
+            HandleMoveStarted(entity);
+        return true;
+    }
+
     /// <summary>존에서 제거되는 엔티티의 시전/상태 효과를 훅 없이 정리한다. 시전 타이머를 해제하고 보유 목록에서 뺀다.</summary>
     private void DetachSkillState(ZoneEntity entity)
     {

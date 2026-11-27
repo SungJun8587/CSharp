@@ -49,6 +49,28 @@ internal static class WireTests
         V.ZcEquipNotify p = V.ZcEquipNotify.Parse(wire);
         Program.Check("교차: 장비 현황 서버 -> 뷰어", wire.Length == V.ZcEquipNotify.Size && Array.TrueForAll(new[] { 0, 1, 2, 3, 4 }, i => p.Worn[i] == worn[i] && p.Owned[i] == owned[i]));
         Program.Check("교차: 장비 현황 뷰어 -> 서버", ZcEquipNotify.TryRead(p.ToBytes(), out ZcEquipNotify back) && Bytes(back).AsSpan().SequenceEqual(wire));
+
+        Program.Check("교차: 장비 장착 요청 뷰어 -> 서버", ZcEquipWearReq.TryRead(V.ZcEquipWearReq.ToBytes(3, 5), out ZcEquipWearReq rq) && rq.Slot == 3 && rq.Tier == 5 && V.ZcEquipWearReq.Size == ZcEquipWearReq.Size);
+        byte[] res = Bytes(new ZcEquipWearRes { Result = 4, Slot = 2, Tier = 6 });
+        V.ZcEquipWearRes pr = V.ZcEquipWearRes.Parse(res);
+        Program.Check("교차: 장비 장착 결과 서버 -> 뷰어 -> 서버", pr.Result == 4 && pr.Slot == 2 && pr.Tier == 6 && ZcEquipWearRes.TryRead(pr.ToBytes(), out ZcEquipWearRes rb) && rb.Result == 4 && rb.Slot == 2 && rb.Tier == 6);
+        byte[] gain = Bytes(new ZcEquipGainNotify { Slot = 1, Tier = 4 });
+        V.ZcEquipGainNotify pg = V.ZcEquipGainNotify.Parse(gain);
+        Program.Check("교차: 장비 획득 통지 서버 -> 뷰어 -> 서버", pg.Slot == 1 && pg.Tier == 4 && ZcEquipGainNotify.TryRead(pg.ToBytes(), out ZcEquipGainNotify gb) && gb.Slot == 1 && gb.Tier == 4);
+
+        byte[] aowned = { 0x0E, 0x10, 0x20, 0x40, 0x7E, 0x04 };
+        byte[] awire = Bytes(ZcAccessoryNotify.From(3, 5, aowned));
+        V.ZcAccessoryNotify ap = V.ZcAccessoryNotify.Parse(awire);
+        Program.Check("교차: 장신구 현황 서버 -> 뷰어 -> 서버", awire.Length == V.ZcAccessoryNotify.Size && ap.Kind == 3 && ap.Tier == 5 && Array.TrueForAll(new[] { 0, 1, 2, 3, 4, 5 }, i => ap.Owned[i] == aowned[i])
+            && ZcAccessoryNotify.TryRead(ap.ToBytes(), out ZcAccessoryNotify aback) && Bytes(aback).AsSpan().SequenceEqual(awire));
+        Program.Check("교차: 장신구 장착 요청 뷰어 -> 서버", ZcAccessoryWearReq.TryRead(V.ZcAccessoryWearReq.ToBytes(2, 4), out ZcAccessoryWearReq arq) && arq.Kind == 2 && arq.Tier == 4 && V.ZcAccessoryWearReq.Size == ZcAccessoryWearReq.Size);
+        byte[] ares = Bytes(new ZcAccessoryWearRes { Result = (byte)AccessoryWearResult.InCombat, Kind = 1, Tier = 6 });
+        V.ZcAccessoryWearRes apr = V.ZcAccessoryWearRes.Parse(ares);
+        Program.Check("교차: 장신구 장착 결과 서버 -> 뷰어 -> 서버(결과 코드 값이 같다)", apr.Result == (byte)V.AccessoryWearResult.InCombat && (byte)V.AccessoryWearResult.InCombat == (byte)AccessoryWearResult.InCombat
+            && apr.Kind == 1 && apr.Tier == 6 && ZcAccessoryWearRes.TryRead(apr.ToBytes(), out ZcAccessoryWearRes arb) && arb.Result == 5 && arb.Kind == 1 && arb.Tier == 6);
+        byte[] again = Bytes(new ZcAccessoryGainNotify { Kind = 4, Tier = 2 });
+        V.ZcAccessoryGainNotify apg = V.ZcAccessoryGainNotify.Parse(again);
+        Program.Check("교차: 장신구 획득 통지 서버 -> 뷰어 -> 서버", apg.Kind == 4 && apg.Tier == 2 && ZcAccessoryGainNotify.TryRead(apg.ToBytes(), out ZcAccessoryGainNotify agb) && agb.Kind == 4 && agb.Tier == 2);
     }
 
     private static void Rank()

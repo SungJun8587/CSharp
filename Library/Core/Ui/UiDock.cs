@@ -104,11 +104,21 @@ namespace Core.Ui
                 // 아래쪽 포인트 색 빛(항상 은은하게, 호버/열림에서 강해짐)
                 float glow = 0.35f + 0.65f * hv + (open ? 0.5f : 0f); if (glow > 1f) glow = 1f;
                 c.Gradient(new UiRect(r.X + 2, r.Y + r.H * 0.5f, r.W - 4, r.H * 0.5f - 2), UiTheme.WithAlpha(acc, 0), UiTheme.WithAlpha(acc, (int)(70 * glow)), 7);
+                // 윗면 포인트 색 테두리 빛과 아랫면 어두운 받침(금속 판의 두께)
+                c.Gradient(new UiRect(r.X + 4, r.Y + 1.5f, r.W - 8, 1.6f), UiTheme.WithAlpha(acc, (int)(40 + 110 * (hv > 0f || open ? 1f : 0.55f))), UiTheme.WithAlpha(acc, 0), 0.8f);
+                c.Fill(new UiRect(r.X + 4, r.Bottom - 3f, r.W - 8, 1.4f), unchecked((int)0x60000000), 0.7f);
                 // 위쪽 유리 광택
                 c.Gradient(new UiRect(r.X + 2, r.Y + 2, r.W - 4, r.H * 0.40f), unchecked((int)0x38FFFFFF), unchecked((int)0x04FFFFFF), 7);
                 // 안쪽 홈(어두운 선 + 밝은 선)으로 입체감
                 c.Stroke(r.Inset(1.5f, 1.5f, 1.5f, 1.5f), unchecked((int)0x50000000), 1f, 7.5f);
                 c.Stroke(r.Inset(2.5f, 2.5f, 2.5f, 2.5f), unchecked((int)0x1CFFFFFF), 1f, 6.5f);
+                float rv = 2.2f; int rvL = unchecked((int)0x66FFFFFF), rvD = unchecked((int)0x70000000);     // 네 모서리의 작은 리벳
+                for (int q = 0; q < 4; ++q)
+                {
+                    float qx = (q & 1) == 0 ? r.X + 4f : r.Right - 4f - rv, qy = (q & 2) == 0 ? r.Y + 4f : r.Bottom - 4f - rv;
+                    c.Fill(new UiRect(qx, qy + 0.7f, rv, rv), rvD, rv / 2f);
+                    c.Fill(new UiRect(qx, qy, rv, rv), rvL, rv / 2f);
+                }
                 if (open) c.Fill(r.Inset(3, 3, 3, 3), UiTheme.WithAlpha(UiTheme.Gold, 34), 6);
                 else if (hv > 0f) c.Fill(r.Inset(3, 3, 3, 3), UiTheme.WithAlpha(acc, (int)(26 * hv)), 6);
                 // 바깥 테두리
@@ -133,16 +143,28 @@ namespace Core.Ui
                 if (badge > 0) { float ph = (nowMs % 2600) / 2600f; if (ph < 0.22f) bob = -(float)Math.Abs(Math.Sin(ph / 0.22f * Math.PI * 2)) * 2.6f; }
                 bool hasHk = it.Hotkey != null && !string.IsNullOrEmpty(it.Hotkey());
                 // 아이콘 받침: 포인트 색이 은은하게 도는 원형 메달리온(호버/열림에서 밝아진다)
-                UiRect mr = r.Inset(4.5f, 4.5f, 4.5f, hasHk ? 9f : 4.5f); float md = Math.Min(mr.W, mr.H); mr = new UiRect(mr.CenterX - md / 2, mr.CenterY - md / 2, md, md);
+                UiRect mr = r.Inset(3.5f, 3.5f, 3.5f, hasHk ? 8f : 3.5f); float md = Math.Min(mr.W, mr.H); mr = new UiRect(mr.CenterX - md / 2, mr.CenterY - md / 2, md, md);
                 float mg = 0.45f + 0.55f * hv + (open ? 0.4f : 0f); if (mg > 1f) mg = 1f;
                 c.Gradient(mr, UiTheme.WithAlpha(acc, (int)(74 * mg)), UiTheme.WithAlpha(acc, (int)(8 * mg)), md / 2);
                 c.Stroke(mr, UiTheme.WithAlpha(acc, (int)(70 + 120 * mg)), 1f, md / 2);
                 c.Stroke(mr.Inset(1.5f, 1.5f, 1.5f, 1.5f), unchecked((int)0x1EFFFFFF), 1f, md / 2);
-                UiRect ir = (hasHk ? r.Inset(6, 4, 6, 9) : r.Inset(5, 5, 5, 5)).Offset(0, bob + (down ? 1f : 0f));
+                UiRect ir = (hasHk ? r.Inset(4.5f, 3, 4.5f, 8) : r.Inset(3.5f, 3.5f, 3.5f, 3.5f)).Offset(0, bob + (down ? 1f : 0f));
                 c.PushScale(sc, ir.CenterX, ir.CenterY);
                 c.Icon(it.Icon, it.IconId, ir, 0);
                 c.PopScale();
 
+                // 가끔 훑고 지나가는 비스듬한 빛줄기(단추마다 시간이 어긋난다)
+                {
+                    float cyc = 4200f, ph = ((nowMs + i * 530L) % (long)cyc) / cyc;
+                    if (ph < 0.2f)
+                    {
+                        float t = ph / 0.2f, sx = r.X - 6f + (r.W + 12f) * t, al = (float)Math.Sin(t * Math.PI);
+                        c.PushClip(r.Inset(2.5f, 2.5f, 2.5f, 2.5f));
+                        c.Line(sx - 5f, r.Bottom, sx + 7f, r.Y, UiTheme.WithAlpha(unchecked((int)0xFFFFFFFF), (int)(34 * al)), 6f);
+                        c.Line(sx + 1f, r.Bottom, sx + 6f, r.Y + r.H * 0.5f, UiTheme.WithAlpha(unchecked((int)0xFFFFFFFF), (int)(26 * al)), 2f);
+                        c.PopClip();
+                    }
+                }
                 // 단축키: 단추 아래 가장자리에 걸친 작은 키캡
                 string hk = it.Hotkey != null ? it.Hotkey() : null;
                 if (!string.IsNullOrEmpty(hk))

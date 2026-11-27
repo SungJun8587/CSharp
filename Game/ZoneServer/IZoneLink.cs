@@ -12,6 +12,13 @@ public interface IZoneLink
     /// <summary>Gateway에 서버 간 패킷(헤더 포함)을 보낸다.</summary>
     void SendToGateway(ReadOnlySpan<byte> packet);
 
+    /// <summary>Gateway에 보내고, 연결이 없거나 보내지 못했으면 false. 잃으면 안 되는 상태(퇴장 상태)를 보낼 때 쓴다. 기본 구현은 항상 성공으로 본다.</summary>
+    bool TrySendToGateway(ReadOnlySpan<byte> packet)
+    {
+        SendToGateway(packet);
+        return true;
+    }
+
     /// <summary>클라이언트 한 명에게 패킷(헤더 포함)을 중계한다.</summary>
     void SendToClient(ulong clientSessionId, ReadOnlySpan<byte> packet);
 

@@ -132,6 +132,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         NpcData? npcData = null;
         RankData? rankData = null;
         EquipData? equipData = null;
+        EquipDropData? equipDropData = null;
+        AccessoryData? accessoryData = null;
+        AccessoryDropData? accessoryDropData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -157,7 +160,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 npcData = GameDataLoader.LoadNpcs(options.GameDataDir, petData);
             rankData = GameDataLoader.LoadRanks(options.GameDataDir, levelData);
             equipData = GameDataLoader.LoadEquips(options.GameDataDir);
-            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null || npcData == null || rankData == null || equipData == null)
+            if (monsterData != null && equipData != null)
+                equipDropData = GameDataLoader.LoadEquipDrops(options.GameDataDir, monsterData, equipData);
+            accessoryData = GameDataLoader.LoadAccessories(options.GameDataDir);
+            if (monsterData != null && accessoryData != null)
+                accessoryDropData = GameDataLoader.LoadAccessoryDrops(options.GameDataDir, monsterData, accessoryData);
+            if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null || npcData == null || rankData == null || equipData == null || equipDropData == null || accessoryData == null || accessoryDropData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
                 return false;
@@ -184,6 +192,11 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             zone.Capacity = options.Capacity;
             zone.Ranks = rankData!;
             zone.Equips = equipData!;
+            zone.EquipDrops = equipDropData!;
+            if (accessoryData != null)
+                zone.Accessories = accessoryData;
+            if (accessoryDropData != null)
+                zone.AccessoryDrops = accessoryDropData;
             zone.EntryMinLevel = zoneRule != null ? zoneRule.MinLevel : 0;
             zone.GuardEnabled = options.RequestGuardEnabled;
             zone.AdminEnabled = options.AdminCommands;
@@ -600,6 +613,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     public void SendToGateway(ReadOnlySpan<byte> packet)
     {
         _link?.Send(packet);
+    }
+
+    public bool TrySendToGateway(ReadOnlySpan<byte> packet)
+    {
+        ZoneLinkSession? link = _link;
+        return link != null && link.Send(packet);
     }
 
     private void SendPacketToGateway<T>(in T packet) where T : struct, IPacket => _link?.SendPacket(packet);

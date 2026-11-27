@@ -541,6 +541,75 @@ public static class GameDataLoader
         return data;
     }
 
+    /// <summary>EquipDrop.json(장비 드롭표)을 읽는다. 선택이며 없으면 장비를 떨어뜨리지 않는다. 몬스터 ID가 Monster 표에 없거나 장비 칸이 Equip 표에 없으면 null.</summary>
+    public static EquipDropData? LoadEquipDrops(string dir, MonsterData monsters, EquipData equips)
+        => LoadTierDrops<EquipDropTable, EquipDropRow, EquipDropData>(dir, EquipDropRow.FileName, new EquipDropData(), t => t.EquipDrop,
+            "EquipDrop: monsterId 1+, slot 0..4 or 255, tier 1..6, chancePermille 1..1000", r => $"monsterId={r.MonsterId}, slot={r.Slot}, tier={r.Tier}",
+            d => (d.Validate(monsters, equips, out string error), error), "equip", "equipDrops");
+
+    /// <summary>Accessory.json(장신구표)을 읽는다. 선택이며 없거나 행이 없으면 장신구 기능이 꺼진다. 형식이 틀리거나 검증에 실패하면 null.</summary>
+    public static AccessoryData? LoadAccessories(string dir)
+    {
+        AccessoryData data = new AccessoryData();
+        ReadResult read = ReadOptional(dir, AccessoryRow.FileName, out AccessoryTable? table, (t, e) => { });
+        if (read == ReadResult.Missing)
+        {
+            LogManager.Warning("[GameData] Accessory.json not found; the accessory feature is off. dir={0}", dir);
+            return data;
+        }
+        if (read == ReadResult.Failed)
+            return null;
+        foreach (AccessoryRow r in table!.Accessory)
+        {
+            if (!data.Add(r))
+            {
+                LogManager.Error("[GameData] Accessory: kind 0..5, tier 1..6, named, no duplicates, at least one effect, stats 0..10000, exp/merit 0..1000 and never decreasing as the tier rises. kind={0}, tier={1}", r.Kind, r.Tier);
+                return null;
+            }
+        }
+        if (data.Count == 0)
+            LogManager.Warning("[GameData] Accessory.json is empty; the accessory feature is off. dir={0}", dir);
+        LogManager.Info("[GameData] loaded. accessories={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>AccessoryDrop.json(장신구 드롭표)을 읽는다. 선택이며 없으면 장신구를 떨어뜨리지 않는다. 몬스터 ID가 Monster 표에 없거나 장신구 칸이 Accessory 표에 없으면 null.</summary>
+    public static AccessoryDropData? LoadAccessoryDrops(string dir, MonsterData monsters, AccessoryData accessories)
+        => LoadTierDrops<AccessoryDropTable, AccessoryDropRow, AccessoryDropData>(dir, AccessoryDropRow.FileName, new AccessoryDropData(), t => t.AccessoryDrop,
+            "AccessoryDrop: monsterId 1+, kind 0..5 or 255, tier 1..6, chancePermille 1..1000", r => $"monsterId={r.MonsterId}, kind={r.Kind}, tier={r.Tier}",
+            d => (d.Validate(monsters, accessories, out string error), error), "accessory", "accessoryDrops");
+
+    /// <summary>
+    /// 단계 아이템 드롭표(EquipDrop/AccessoryDrop)를 읽는다. 선택이며 파일이 없으면 빈 데이터(아무것도 떨어뜨리지 않음). 행 범위가 틀리거나 검증(몬스터/칸 참조)에 실패하면 null.
+    /// rowRule 은 행 범위 오류 문장, describe 는 틀린 행을 설명하는 문장, label/countName 은 로그 이름이다.
+    /// </summary>
+    private static TData? LoadTierDrops<TTable, TRow, TData>(string dir, string fileName, TData data, Func<TTable, List<TRow>> rowsOf, string rowRule, Func<TRow, string> describe,
+        Func<TData, (bool Ok, string Error)> validate, string label, string countName)
+        where TTable : class where TRow : ITierDropRow where TData : TierDropData<TRow>
+    {
+        ReadResult read = ReadOptional(dir, fileName, out TTable? table, (t, e) => { });
+        if (read == ReadResult.Missing)
+            return data;
+        if (read == ReadResult.Failed)
+            return null;
+        foreach (TRow r in rowsOf(table!))
+        {
+            if (!data.Add(r))
+            {
+                LogManager.Error("[GameData] {0}. {1}", rowRule, describe(r));
+                return null;
+            }
+        }
+        (bool ok, string error) = validate(data);
+        if (!ok)
+        {
+            LogManager.Error("[GameData] {0} drop validation failed. {1}", label, error);
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. {0}={1}", countName, data.Count);
+        return data;
+    }
+
     /// <summary>
     /// Npc.json(NPC 배치와 선물)을 읽는다. 선택이며 없으면 NPC 없이 구동한다. PetGift 의 판다 단계는 PetTier 표에 있어야 한다.
     /// 형식이 틀리거나 검증에 실패하면 null.

@@ -28,6 +28,15 @@ namespace GameViewer.App.Forest
         public static Func<byte[], TexImage> TexDecoder;   // 앱에서만 채워진다(PandaMeshTexture.cs)
         public TexImage Tex;                       // 없으면 null(테스트)
 
+        // ---- 팔다리(펫이 네 발로 걸을 때): .limbs 파일을 붙이면 채워진다(AttachLimbs). 없으면 HasLimbs 는 false 이고 모델은 통짜로만 움직인다.
+        /// <summary>정점별 팔다리 번호(0 = 몸/머리, 1..4 = 앞발 x<0, 앞발 x>0, 뒷발 x<0, 뒷발 x>0)와 가중치(0..255 = 0..1).</summary>
+        public byte[] LimbId, LimbW;
+        /// <summary>팔다리 4개의 회전 중심(xyz x 4). 회전축은 x 축.</summary>
+        public float[] LimbPivot;
+        /// <summary>팔다리 정점들(x, y, z, 번호-1, 가중치 반복): 땅에 닿는 높이를 팔다리를 돌린 뒤의 위치로 재는 데 쓴다.</summary>
+        public float[] SupportLimb;
+        public bool HasLimbs { get { return LimbId != null; } }
+
         /// <summary>.pmesh 와 같은 이름의 .jpg/.png 를 읽는다. 텍스처가 없으면 Tex 는 null.</summary>
         public static PandaMesh Load(string pmeshPath)
         {
@@ -55,6 +64,51 @@ namespace GameViewer.App.Forest
             return m;
         }
 
+        /// <summary>
+        /// .limbs("PLMB" u32 버전(1) u32 정점수 / f32 관절 4 x 3 / u8 번호[정점수] / u8 가중치[정점수])를 붙인다. 정점 수가 다르거나 번호가 범위를 벗어나면 InvalidDataException.
+        /// 붙이면 몸쪽 받침점(SupportBody)에서 팔다리 정점을 빼고(팔다리는 SupportLimb 로 따로 잰다) 다시 만든다.
+        /// </summary>
+        public void AttachLimbs(byte[] d)
+        {
+            int nv = VertexCount;
+            if (d.Length < 12 + 48 + 2 * nv || d[0] != (byte)'P' || d[1] != (byte)'L' || d[2] != (byte)'M' || d[3] != (byte)'B' || BitConverter.ToInt32(d, 4) != 1 || BitConverter.ToInt32(d, 8) != nv)
+                throw new InvalidDataException("팔다리 파일이 이 메시와 맞지 않습니다.");
+            float[] piv = new float[12]; Buffer.BlockCopy(d, 12, piv, 0, 48);
+            byte[] id = new byte[nv], w = new byte[nv];
+            Buffer.BlockCopy(d, 60, id, 0, nv); Buffer.BlockCopy(d, 60 + nv, w, 0, nv);
+            for (int i = 0; i < nv; ++i) if (id[i] > 4) throw new InvalidDataException("팔다리 번호가 범위를 벗어났습니다.");
+            LimbPivot = piv; LimbId = id; LimbW = w;
+            List<float> sl = new List<float>();
+            for (int v = 0; v < nv; ++v) if (id[v] != 0) { sl.Add(V[v * Stride]); sl.Add(V[v * Stride + 1]); sl.Add(V[v * Stride + 2]); sl.Add(id[v] - 1); sl.Add(w[v] / 255f); }
+            SupportLimb = sl.ToArray();
+            SupportBody = Extremes(false);
+            Support = new float[SupportBody.Length + SupportHead.Length];
+            Array.Copy(SupportBody, 0, Support, 0, SupportBody.Length); Array.Copy(SupportHead, 0, Support, SupportBody.Length, SupportHead.Length);
+        }
+
+        /// <summary>같은 폴더의 같은 이름 .limbs 가 있으면 붙이고 true. 없거나 맞지 않으면 false(모델은 통짜로 그대로 쓴다).</summary>
+        public bool TryAttachLimbs(string pmeshPath)
+        {
+            try
+            {
+                string p = Path.ChangeExtension(pmeshPath, ".limbs");
+                if (!File.Exists(p)) return false;
+                AttachLimbs(File.ReadAllBytes(p)); return true;
+            }
+            catch (InvalidDataException) { return false; }
+        }
+
+        /// <summary>정점 v 에 팔다리 회전(ang[0..3] x 축 둘레 rad, ang[4] 앞발 길이 배율, ang[5..8] 발 들기 높이)을 적용한 모델 좌표 위치(정점 셰이더와 같은 계산): 관절에서 멀어질수록 가중치만큼 돌아간다.</summary>
+        public void LimbPoint(float x, float y, float z, int limb, float w, float[] ang, out float ox, out float oy, out float oz)
+        {
+            ox = x; oy = y; oz = z;
+            if (limb < 0 || w <= 0f) return;
+            float a = ang[limb], c = (float)Math.Cos(a), s = (float)Math.Sin(a), lift = ang.Length > 8 ? ang[5 + limb] : 0f;
+            float py = LimbPivot[limb * 3 + 1], pz = LimbPivot[limb * 3 + 2], dy = y - py, dz = z - pz;
+            if (limb < 2 && ang.Length > 4) dy *= ang[4];                    // 앞발은 어깨에서 아래로 ang[4] 배 늘인다(PetLimbs.ArmStretch)
+            oy = y + (py + c * dy - s * dz + lift - y) * w; oz = z + (pz + s * dy + c * dz - z) * w;
+        }
+
         void Analyze()
         {
             double sx = 0, sy = 0, sz = 0;
@@ -76,7 +130,7 @@ namespace GameViewer.App.Forest
         {
             const int Dirs = 6000;
             List<int> cand = new List<int>();
-            for (int v = 0; v < VertexCount; ++v) if ((V[v * Stride + 8] >= 0.5f) == head) cand.Add(v);
+            for (int v = 0; v < VertexCount; ++v) if ((V[v * Stride + 8] >= 0.5f) == head && (LimbId == null || LimbId[v] == 0)) cand.Add(v);      // 팔다리 정점은 SupportLimb 로 따로 잰다
             if (cand.Count == 0) return new float[0];
             float[] cx = new float[cand.Count], cy = new float[cand.Count], cz = new float[cand.Count];
             for (int i = 0; i < cand.Count; ++i) { int o = cand[i] * Stride; cx[i] = V[o]; cy[i] = V[o + 1]; cz[i] = V[o + 2]; }

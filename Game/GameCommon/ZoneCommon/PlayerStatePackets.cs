@@ -28,7 +28,8 @@ public sealed class PlayerState
     public const int MaxPets = 5;       // 판다 펫 단계 수(PetRules.MaxTier 와 같아야 한다). 캐릭터는 단계마다 한 마리까지 가진다
     public const int MaxMails = 10;     // 우편함에 둘 수 있는 우편 수(가득 차면 새 우편을 못 받는다). 한 통의 크기는 MailRecord.WireSize
     public const int EquipSlots = 5;     // 장비 부위 수(ZcEquipNotify.Slots 와 같다)
-    public const int RankBlockSize = 8 + 12;  // 상태 패킷 맨 끝의 계급·장비 블록: [rank u8][pad 3][merit u32][입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
+    public const int AccessoryKinds = 6;      // 장신구 종류 수(ZcAccessoryNotify.Kinds 와 같다)
+    public const int RankBlockSize = 8 + 12 + 8;  // 상태 패킷 맨 끝의 계급·장비·장신구 블록: [rank u8][pad 3][merit u32][입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2][낀 종류 u8][낀 단계 u8][종류별 갖고 있는 단계 비트 u8 x 6]
     public const int MailBlockSize = 4 + MaxMails * MailRecord.WireSize;     // 상태 패킷 끝의 우편 블록 크기
     public const int MaxPackages = 8;   // 캐릭터가 구매 기록을 남기는 패키지 수(상점의 패키지 수는 이 값 이하여야 한다)
 
@@ -54,6 +55,8 @@ public sealed class PlayerState
     public uint Merit;                  // 쌓은 공적치(진급해도 줄지 않고, 다음 계급의 요구량과 견준다)
     public readonly byte[] Equip = new byte[EquipSlots];        // 부위별로 입은 단계(0 = 비어 있음). 부위 순서는 무기/갑옷/투구/신발/장갑
     public readonly byte[] EquipOwned = new byte[EquipSlots];   // 부위별로 갖고 있는 단계(비트 1 << 단계, 1~6)
+    public byte AccKind, AccTier;       // 낀 장신구의 종류(0~AccessoryKinds-1)와 단계(0 = 안 낌)
+    public readonly byte[] AccOwned = new byte[AccessoryKinds];     // 종류별로 갖고 있는 단계(비트 1 << 단계, 1~6)
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
 }
 
@@ -149,6 +152,7 @@ internal static class PlayerStateWire
 
     private const int RankOffset = MailOffset + PlayerState.MailBlockSize;                // 계급 블록: [rank u8][pad 3][merit u32]
     private const int EquipOffset = RankOffset + 8;                                       // 장비 블록: [입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
+    private const int AccessoryOffset = EquipOffset + 12;                                 // 장신구 블록: [낀 종류 u8][낀 단계 u8][종류별 갖고 있는 단계 비트 u8 x 6]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -241,6 +245,10 @@ internal static class PlayerStateWire
             p[EquipOffset + i] = s.Equip[i];
             p[EquipOffset + PlayerState.EquipSlots + i] = s.EquipOwned[i];
         }
+        p[AccessoryOffset] = s.AccKind;
+        p[AccessoryOffset + 1] = s.AccTier;
+        for (int i = 0; i < PlayerState.AccessoryKinds; ++i)
+            p[AccessoryOffset + 2 + i] = s.AccOwned[i];
         p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
         p[PetOffset + 1] = (byte)pn;
         return Size;
@@ -263,6 +271,11 @@ internal static class PlayerStateWire
         }
         for (int i = 0; i < PlayerState.EquipSlots; ++i)
             if (p[EquipOffset + i] > 6 || (p[EquipOffset + PlayerState.EquipSlots + i] & 0x81) != 0)       // 단계는 0~6, 갖고 있는 단계 비트는 1~6 만 쓴다
+                return false;
+        if (p[AccessoryOffset] >= PlayerState.AccessoryKinds || p[AccessoryOffset + 1] > 6)
+            return false;
+        for (int i = 0; i < PlayerState.AccessoryKinds; ++i)
+            if ((p[AccessoryOffset + 2 + i] & 0x81) != 0)
                 return false;
         float ax = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(32)), ay = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(36));
         if (!float.IsFinite(ax) || !float.IsFinite(ay))
@@ -289,6 +302,10 @@ internal static class PlayerStateWire
             v.Equip[i] = p[EquipOffset + i];
             v.EquipOwned[i] = p[EquipOffset + PlayerState.EquipSlots + i];
         }
+        v.AccKind = p[AccessoryOffset];
+        v.AccTier = p[AccessoryOffset + 1];
+        for (int i = 0; i < PlayerState.AccessoryKinds; ++i)
+            v.AccOwned[i] = p[AccessoryOffset + 2 + i];
         for (int i = 0; i < n; ++i)
             v.Items.Add(new KeyValuePair<uint, uint>(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(40 + i * 8)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(44 + i * 8))));
         for (int i = 0; i < p[WalletOffset]; ++i)
