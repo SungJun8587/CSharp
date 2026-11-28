@@ -268,6 +268,25 @@ namespace GameViewer.App.Render
                 if (hot) g.DrawEllipse(_res.Pen(230, 255, 255, 255, 1.6f), nx - pr - 3f, ny - pr - 3f, (pr + 3f) * 2, (pr + 3f) * 2);
                 _res.OutlinedText(g, n.Name + (hot ? "  - 클릭: 찾아가기" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, ac), nx, ny + pr + 2f, _center);
             }
+            // 퀘스트 안내 지점: 진행 중인 목표의 위치와 완료 NPC. 마우스를 올리면 고리가 켜진다(누르면 그곳으로 간다)
+            if (v.QuestSpots != null && v.QuestSpots.Count > 0)
+            {
+                GameViewer.Core.Ui.QuestSpot hoverQ = v.HasMouse ? GameViewer.Core.Ui.QuestGuide.AtMapPoint(v.QuestSpots, m, v.MouseX, v.MouseY) : null;
+                for (int i = 0; i < v.QuestSpots.Count; ++i)
+                {
+                    GameViewer.Core.Ui.QuestSpot qs = v.QuestSpots[i];
+                    float qx = m.ToScreenX(qs.X), qy = m.ToScreenY(qs.Y);
+                    if (qx < area.X - 6 || qx > area.Right + 6 || qy < area.Y - 6 || qy > area.Bottom + 6) continue;
+                    bool hot = ReferenceEquals(qs, hoverQ);
+                    Color qc = qs.State == GameViewer.Core.Ui.UiQuestState.Ready ? Color.FromArgb(255, 126, 224, 150) : Color.FromArgb(255, 255, 214, 90);
+                    if (qs.Radius > 0f) g.DrawEllipse(_res.Pen(150, qc.R, qc.G, qc.B, 1.4f), qx - qs.Radius * m.Scale, qy - qs.Radius * m.Scale, qs.Radius * m.Scale * 2f, qs.Radius * m.Scale * 2f);
+                    float ph = (now % 1600) / 1600f, pr = 7f + 12f * ph;
+                    g.DrawEllipse(_res.Pen((int)(200 * (1f - ph)), qc.R, qc.G, qc.B, 1.6f), qx - pr, qy - pr, pr * 2, pr * 2);
+                    MapMarks.Diamond(g, _res, qx, qy, hot ? 8.5f : 7f, Color.FromArgb(255, qc), Color.FromArgb(235, 28, 20, 8));
+                    if (hot) g.DrawEllipse(_res.Pen(230, 255, 255, 255, 1.6f), qx - 11f, qy - 11f, 22f, 22f);
+                    _res.OutlinedText(g, qs.QuestName + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : qc, qx, qy - 22f, _center);
+                }
+            }
             // 이동 목적지
             Entity meE = s.World.Self;
             if (meE != null && !meE.Dead && meE.Moving)

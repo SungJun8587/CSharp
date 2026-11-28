@@ -91,6 +91,14 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public uint ClaimedMask { get; set; }
     }
 
+    private sealed class QuestRow
+    {
+        public uint QuestId { get; set; }
+        public bool Done { get; set; }
+        public uint Day { get; set; }
+        public byte[]? Progress { get; set; }           // 목표 8개 x u16(작은 바이트 먼저)
+    }
+
     private sealed class MailRow
     {
         public uint MailId { get; set; }
@@ -115,7 +123,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     public Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)
         => _db.WithConnectionAsync("player.load", (conn, t) => LoadCore(conn, charId, t), ct);
 
-    // 여덟 표를 문장 여덟 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
+    // 아홉 표를 문장 아홉 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
     private const string LoadSql =
         "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
         "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, equip_worn AS EquipWorn, equip_owned AS EquipOwned, acc_worn AS AccWorn, acc_owned AS AccOwned FROM players WHERE char_id = @CharId;" +
@@ -125,12 +133,13 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         "SELECT tier AS Tier, level AS Level, exp AS Exp, equipped AS Equipped FROM player_pet WHERE char_id = @CharId ORDER BY tier;" +
         "SELECT product_id AS ProductId, buy_day AS Day, cnt AS Count FROM player_shop_buy WHERE char_id = @CharId ORDER BY product_id;" +
         "SELECT package_id AS PackageId, claimed_mask AS ClaimedMask FROM player_package WHERE char_id = @CharId ORDER BY package_id;" +
-        "SELECT mail_id AS MailId, kind AS Kind, is_read AS IsRead, title AS Title, body AS Body, rewards AS Rewards, received_at AS ReceivedAt, expire_at AS ExpireAt, claimed_at AS ClaimedAt FROM player_mail WHERE char_id = @CharId ORDER BY mail_id";
+        "SELECT mail_id AS MailId, kind AS Kind, is_read AS IsRead, title AS Title, body AS Body, rewards AS Rewards, received_at AS ReceivedAt, expire_at AS ExpireAt, claimed_at AS ClaimedAt FROM player_mail WHERE char_id = @CharId ORDER BY mail_id;" +
+        "SELECT quest_id AS QuestId, done AS Done, quest_day AS Day, progress AS Progress FROM player_quest WHERE char_id = @CharId ORDER BY done, quest_id";
 
     private static async Task<PlayerState?> LoadCore(MySqlConnection conn, ulong charId, CancellationToken ct)
     {
         using SqlMapper.GridReader multi = await conn.QueryMultipleAsync(new CommandDefinition(LoadSql, new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
-        // 결과 여덟 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
+        // 결과 아홉 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
         PlayerRow? row = await multi.ReadFirstOrDefaultAsync<PlayerRow>().ConfigureAwait(false);
         IEnumerable<ItemRow> items = await multi.ReadAsync<ItemRow>().ConfigureAwait(false);
         IEnumerable<CurrencyRow> wallet = await multi.ReadAsync<CurrencyRow>().ConfigureAwait(false);
@@ -139,6 +148,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         IEnumerable<ShopBuyRow> buys = await multi.ReadAsync<ShopBuyRow>().ConfigureAwait(false);
         IEnumerable<PackageRow> packages = await multi.ReadAsync<PackageRow>().ConfigureAwait(false);
         IEnumerable<MailRow> mails = await multi.ReadAsync<MailRow>().ConfigureAwait(false);
+        IEnumerable<QuestRow> quests = await multi.ReadAsync<QuestRow>().ConfigureAwait(false);
         if (row == null)
             return null;
 
@@ -185,6 +195,25 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             if (s.Mails.Count < PlayerState.MaxMails && MailRecord.TryParseRewards(m.Kind, r.Rewards, m.Rewards))
                 s.Mails.Add(m);
         }
+        foreach (QuestRow r in quests)
+        {
+            // 모양이 틀린 행(손으로 고친 DB 등)은 버린다: 입장이 막히면 안 된다.
+            if (r.QuestId == 0 || r.QuestId > ushort.MaxValue || r.Day > ushort.MaxValue)
+                continue;
+            if (r.Done)
+            {
+                if (s.QuestsDone.Count < PlayerState.MaxQuestDone)
+                    s.QuestsDone.Add(new QuestDoneRecord((ushort)r.QuestId, (ushort)r.Day));
+                continue;
+            }
+            if (s.Quests.Count >= PlayerState.MaxQuestActive)
+                continue;
+            QuestRecord q = new QuestRecord((ushort)r.QuestId, (ushort)r.Day);
+            if (r.Progress != null)
+                for (int k = 0; k < PlayerState.MaxQuestObjectives && r.Progress.Length >= (k + 1) * 2; ++k)
+                    q.Progress[k] = (ushort)(r.Progress[k * 2] | (r.Progress[k * 2 + 1] << 8));
+            s.Quests.Add(q);
+        }
         return s;
     }
 
@@ -206,6 +235,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     private static readonly string[] ShopBuyCols = { "char_id", "product_id", "buy_day", "cnt" };
     private static readonly string[] PackageCols = { "char_id", "package_id", "claimed_mask" };
     private static readonly string[] MailCols = { "char_id", "mail_id", "kind", "is_read", "title", "body", "rewards", "received_at", "expire_at", "claimed_at" };
+    private static readonly string[] QuestCols = { "char_id", "quest_id", "done", "quest_day", "progress" };
     private static readonly string[] PetCols = { "char_id", "tier", "level", "exp", "equipped" };
 
     // 마지막으로 커밋한 표별 지문. 바뀐 표만 쓰고, 아무것도 안 바뀐 플레이어는 건너뛴다(변경 없는 주기 저장과 로그아웃 저장이 DB 를 건드리지 않는다).
@@ -215,7 +245,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     /// <summary>바뀐 것이 없어 건너뛴 플레이어 저장 수(누적).</summary>
     public long SkippedSaves => Interlocked.Read(ref _skipped);
 
-    /// <summary>저장 배치마다 실제로 쓴 표 수의 합(누적, 최대 8개/배치).</summary>
+    /// <summary>저장 배치마다 실제로 쓴 표 수의 합(누적, 최대 9개/배치).</summary>
     public long TablesWritten => Interlocked.Read(ref _tablesWritten);
 
     /// <summary>DB 를 이 프로세스 밖에서 고쳤을 때 부른다. 다음 저장은 모든 플레이어의 모든 표를 다시 쓴다.</summary>
@@ -240,8 +270,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
 
         List<object?[]> players = new List<object?[]>();
-        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>();
-        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>();
+        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>();
+        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>();
         List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
         foreach (PlayerState s in ordered)
         {
@@ -297,6 +327,22 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
                 foreach (MailRecord r in s.Mails)
                     mails.Add(new object?[] { s.CharId, r.MailId, (byte)r.Kind, r.Read, r.Title, r.Body, r.RewardText(), r.ReceivedAt, r.ExpireAt, r.ClaimedAt });
             }
+            if ((changed & PlayerStateFingerprint.QuestsBit) != 0)
+            {
+                questKeys.Add(s.CharId);
+                foreach (QuestRecord r in s.Quests)
+                {
+                    byte[] progress = new byte[PlayerState.MaxQuestObjectives * 2];
+                    for (int k = 0; k < PlayerState.MaxQuestObjectives; ++k)
+                    {
+                        progress[k * 2] = (byte)r.Progress[k];
+                        progress[k * 2 + 1] = (byte)(r.Progress[k] >> 8);
+                    }
+                    quests.Add(new object?[] { s.CharId, (uint)r.QuestId, false, (uint)r.Day, progress });
+                }
+                foreach (QuestDoneRecord r in s.QuestsDone)
+                    quests.Add(new object?[] { s.CharId, (uint)r.QuestId, true, (uint)r.Day, new byte[PlayerState.MaxQuestObjectives * 2] });
+            }
         }
         if (toCommit.Count == 0)
             return;
@@ -314,11 +360,12 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             b.AddReplaceRows("player_shop_buy", "char_id", shopBuyKeys, ShopBuyCols, shopBuys);
             b.AddReplaceRows("player_package", "char_id", packageKeys, PackageCols, packages);
             b.AddReplaceRows("player_mail", "char_id", mailKeys, MailCols, mails);
+            b.AddReplaceRows("player_quest", "char_id", questKeys, QuestCols, quests);
             await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
 
         foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
             _saved.Commit(c.Key, c.Value);
-        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0));
+        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0));
     }
 }

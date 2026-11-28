@@ -74,7 +74,8 @@ public sealed partial class BattleZone
             return;
 
         SendCurrency(player, currencyId, 0);
-        SendPacket(player, new ZcItemGainNotify { ItemId = itemId, Count = p!.Count * req.Quantity, Total = player.Inventory.GetCount(itemId) });
+        SendItemGain(player, itemId, p!.Count * req.Quantity);
+        QuestCount(player, QuestData.Kind.BuyItem, itemId, p.Count * req.Quantity);
         SaveNow(player);
     }
 

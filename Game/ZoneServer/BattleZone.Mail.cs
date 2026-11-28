@@ -230,6 +230,24 @@ public sealed partial class BattleZone
         SendPacket(player, new ZcMailSendRes { Result = (byte)r, MailId = mailId });
     }
 
+    /// <summary>우편함에 우편 한 통을 넣는다(빈 칸은 호출한 쪽이 확인했다). 번호는 접속 동안 올라가기만 한다. 패키지 우편의 보상은 (패키지 번호, 1)로 적는다. 운영 명령과 퀘스트 보상이 같이 쓴다.</summary>
+    private static MailRecord AddMail(ZonePlayer to, MailKind kind, uint days, string title, string? body, IEnumerable<KeyValuePair<uint, uint>> rewards, uint now)
+    {
+        uint id = Math.Max(to.NextMailId, 1u);          // 지운 우편의 번호를 다시 쓰지 않는다(접속 동안)
+        foreach (MailRecord m in to.Mails)
+            id = Math.Max(id, m.MailId + 1);
+        to.NextMailId = id + 1;
+        MailRecord mail = new MailRecord
+        {
+            MailId = id, Kind = kind, ReceivedAt = now, ExpireAt = days == 0 ? 0u : now + days * 86400u,
+            Title = MailRecord.Fit(title, MailRecord.TitleBytes), Body = MailRecord.Fit(body, MailRecord.BodyBytes),
+        };
+        foreach (KeyValuePair<uint, uint> r in rewards)
+            mail.Rewards.Add(kind == MailKind.Package ? new KeyValuePair<uint, uint>(r.Key, 1u) : r);
+        to.Mails.Add(mail);
+        return mail;
+    }
+
     private MailSendResult SendMail(ZonePlayer from, in ZcMailSendReq q, out uint mailId)
     {
         mailId = 0;
@@ -265,18 +283,7 @@ public sealed partial class BattleZone
             return MailSendResult.MailboxFull;
         }
 
-        uint id = Math.Max(to.NextMailId, 1u);          // 지운 우편의 번호를 다시 쓰지 않는다(접속 동안)
-        foreach (MailRecord m in to.Mails)
-            id = Math.Max(id, m.MailId + 1);
-        to.NextMailId = id + 1;
-        MailRecord mail = new MailRecord
-        {
-            MailId = id, Kind = kind, ReceivedAt = now, ExpireAt = q.Days == 0 ? 0u : now + q.Days * 86400u,
-            Title = MailRecord.Fit(title, MailRecord.TitleBytes), Body = MailRecord.Fit(q.Body, MailRecord.BodyBytes),
-        };
-        foreach (KeyValuePair<uint, uint> r in q.Rewards)
-            mail.Rewards.Add(kind == MailKind.Package ? new KeyValuePair<uint, uint>(r.Key, 1u) : r);
-        to.Mails.Add(mail);
+        MailRecord mail = AddMail(to, kind, q.Days, title, q.Body, q.Rewards, now);
         to.SaveDirty = true;
         SaveNow(to);
         SendMailBox(to);

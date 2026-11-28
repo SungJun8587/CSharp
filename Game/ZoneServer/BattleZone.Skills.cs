@@ -120,6 +120,7 @@ public sealed partial class BattleZone
         if (r != SkillOpResult.Ok)
             return;
 
+        QuestCount(player, QuestData.Kind.BuySkill, req.SkillId);
         SendSkillBook(player);
         RefreshCombatPower(player, false);
         SendCurrency(player, hero!.Unlocks[req.SkillId].PriceCurrencyId, 0);

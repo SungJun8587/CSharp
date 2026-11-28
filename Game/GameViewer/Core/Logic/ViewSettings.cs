@@ -36,6 +36,7 @@ namespace GameViewer.Core.Logic
         public string LastServer = "";          // 마지막으로 고른 서버 이름
         public bool AutoLogin = true;           // 계정 로그인 화면의 '자동 로그인': 로그인한 토큰과 캐릭터를 기억해 다음 실행에 로그인 화면 없이 바로 들어간다
         public KeyBindings Keys = new KeyBindings();
+        public readonly HashSet<uint> QuestTipsSeen = new HashSet<uint>();      // 이미 알린 퀘스트 도움말(퀘스트 번호 x 16 + 목표 순번). 이 PC 에서 한 번만 알린다
 
         /// <summary>품질 단계별로 그리는 것: 낮음은 대기 연출과 비네트를 생략, 중간은 대기 연출만 생략, 높음은 전부.</summary>
         public bool DrawAir { get { return Quality == GfxQuality.High; } }
@@ -110,6 +111,8 @@ namespace GameViewer.Core.Logic
             sb.Append("  \"PotionPolicy\": " + ((int)PotionPolicy).ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"LastServer\": \"" + LastServer.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\",\r\n");
             sb.Append("  \"AutoLogin\": " + B(AutoLogin) + ",\r\n");
+            List<uint> tips = new List<uint>(QuestTipsSeen); tips.Sort();
+            sb.Append("  \"QuestTipsSeen\": [" + string.Join(", ", tips.ConvertAll(t => t.ToString(CultureInfo.InvariantCulture)).ToArray()) + "],\r\n");
             sb.Append("  \"Keys\": " + Keys.ToJson() + "\r\n");
             sb.Append("}\r\n");
             return sb.ToString();
@@ -142,6 +145,12 @@ namespace GameViewer.Core.Logic
                 PotionPolicy = (PotionPolicy)(int)MiniJson.Num(o, "PotionPolicy", (int)PotionPolicy);
                 LastServer = MiniJson.Str(o, "LastServer", LastServer);
                 AutoLogin = MiniJson.Bool(o, "AutoLogin", AutoLogin);
+                object tipsObj;
+                if (o.TryGetValue("QuestTipsSeen", out tipsObj))
+                {
+                    List<object> arr = MiniJson.AsArray(tipsObj);
+                    if (arr != null) foreach (object t in arr) if (t is double && (double)t >= 0 && (double)t <= uint.MaxValue) QuestTipsSeen.Add((uint)(double)t);
+                }
                 object ko;
                 if (o.TryGetValue("Keys", out ko)) Keys.FromObject(MiniJson.AsObject(ko));
                 Normalize();

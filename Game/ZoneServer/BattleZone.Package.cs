@@ -206,8 +206,7 @@ public sealed partial class BattleZone
             mask |= rw.Bit;
             if (rw.IsCurrency)
             {
-                player.Wallet.TryGetValue(rw.CurrencyId, out uint have);
-                player.Wallet[rw.CurrencyId] = (uint)Math.Min((ulong)have + rw.Count, _currencies.MaxOf(rw.CurrencyId));
+                AddCurrency(player, rw.CurrencyId, rw.Count);
                 if (!currencies.Contains(rw.CurrencyId))
                     currencies.Add(rw.CurrencyId);
             }

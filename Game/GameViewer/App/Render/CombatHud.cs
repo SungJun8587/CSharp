@@ -167,11 +167,21 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 대상 창 / 파티 창
 
+        /// <summary>대상 창이 끝나는 y(대상이 없으면 0). 그 아래에 추적창을 둔다.</summary>
+        public static float TargetBottom { get; private set; }
+        /// <summary>대상 창의 닫기 단추 영역(대상이 없으면 빈 영역). 누르면 대상을 해제한다(GameCanvas).</summary>
+        public static RectangleF TargetCloseRect { get; private set; }
+        /// <summary>파티 창이 끝나는 y(없으면 0).</summary>
+        public static float PartyBottom { get; private set; }
+
         private void DrawTargetFrame(IGfx g, ViewerSession s, ViewState v, long now)
         {
             Entity t = s.World.Find(v.SelectedId);
+            TargetBottom = 0f; TargetCloseRect = RectangleF.Empty;
             if (t == null) return;
-            float x = 10, y = v.ShowInfo ? 185 : 51, w = 250, h = 62;
+            float x = 10, y = HudRenderer.LeftStackBottom + 8f, w = 250, h = 62;          // 왼쪽 위 막대와 정보 카드 아래
+            TargetBottom = y + h;
+            TargetCloseRect = new RectangleF(x + w - 25f, y + 5f, 20f, 20f);
             Ui.Frame(g, _res, x, y, w, h, 10, t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
             string name = s.World.NameOf(t);
             Color nc = t.IsBoss ? Color.FromArgb(255, 214, 90) : (t.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
@@ -185,7 +195,7 @@ namespace GameViewer.App.Render
                 uint mp = s.Data.MonsterPower(t.TemplateId);
                 StrengthTier textTier = s.Data.MonsterTier(t.TemplateId, s.World.MyCombatPower);
                 if (textTier != StrengthTier.Unknown)
-                    _res.OutlinedText(g, MonsterStrength.Label(textTier) + "  전투력 " + mp.ToString("N0"), _res.Small, StrengthColors.Of(textTier, Color.White), x + w - 10, y + 7, _right);
+                    _res.OutlinedText(g, MonsterStrength.Label(textTier) + "  전투력 " + mp.ToString("N0"), _res.Small, StrengthColors.Of(textTier, Color.White), x + w - 32, y + 7, _right);
             }
             float ratio = t.MaxHp > 0 ? Math.Max(0f, Math.Min(1f, t.Hp / (float)t.MaxHp)) : 0f;
             float ghost = t.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, t.GhostHp / (float)t.MaxHp)) : ratio;
@@ -201,18 +211,21 @@ namespace GameViewer.App.Render
                 g.DrawString("거리 " + d.ToString("0.0"), _res.Small, _res.Brush(Color.FromArgb(190, 210, 190)), x + 12, y + 43);
             }
             _live.DrawStatusRow(g, s.Data, t, x + 84, y + 41, 18f, 7, now, false);
+            Ui.CloseButton(g, _res, TargetCloseRect, v.HasMouse && TargetCloseRect.Contains(v.MouseX, v.MouseY), t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
         }
 
         private void DrawPartyFrames(IGfx g, ViewerSession s, ViewState v, long now)
         {
             WorldModel w = s.World;
+            PartyBottom = 0f;
             List<Entity> list = new List<Entity>();
             foreach (KeyValuePair<ulong, Entity> kv in w.Entities)
                 if (kv.Value.IsPlayer && kv.Key != w.SelfId) list.Add(kv.Value);
             if (list.Count == 0) return;
             list.Sort(delegate (Entity a, Entity b) { return a.Id.CompareTo(b.Id); });
-            float x = 10, y = v.ShowInfo ? 259 : 125;
+            float x = 10, y = Math.Max(HudRenderer.LeftStackBottom, TargetBottom) + 8f;
             int n = Math.Min(5, list.Count);
+            PartyBottom = y + 10 + n * 24;
             Ui.Frame(g, _res, x, y, 250, 10 + n * 24, 10, Color.FromArgb(120, 170, 230));
             for (int i = 0; i < n; ++i)
             {

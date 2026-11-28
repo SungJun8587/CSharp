@@ -30,6 +30,9 @@ public static class PlayerStateCopy
         c.AccTier = s.AccTier;
         s.AccOwned.CopyTo(c.AccOwned, 0);
         c.EquippedPet = s.EquippedPet;
+        foreach (QuestRecord q in s.Quests)
+            c.Quests.Add(q.Clone());
+        c.QuestsDone.AddRange(s.QuestsDone);
         return c;
     }
 }

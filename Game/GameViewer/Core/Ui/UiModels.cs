@@ -33,7 +33,8 @@ namespace GameViewer.Core.Ui
     public sealed class ItemCatalog
     {
         private readonly Dictionary<uint, ItemInfo> _items = new Dictionary<uint, ItemInfo>();
-        public void Add(ItemInfo i) { _items[i.Id] = i; }
+        public int Version;                                  // Add 할 때마다 오른다(이름을 미리 만들어 둔 글이 낡았는지 알아보는 데 쓴다)
+        public void Add(ItemInfo i) { _items[i.Id] = i; ++Version; }
         public ItemInfo Get(uint id) { ItemInfo i; return _items.TryGetValue(id, out i) ? i : null; }
         public IEnumerable<ItemInfo> All { get { return _items.Values; } }
 

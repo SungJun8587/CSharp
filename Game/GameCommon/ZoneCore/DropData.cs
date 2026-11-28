@@ -32,6 +32,7 @@ public sealed class DropData
     public const uint MaxDropRolls = 16;
 
     private readonly Dictionary<uint, List<DropEntry>> _byMonster = new Dictionary<uint, List<DropEntry>>();
+    private readonly HashSet<uint> _items = new HashSet<uint>();
 
     /// <summary>항목 총 수.</summary>
     public int EntryCount { get; private set; }
@@ -45,8 +46,12 @@ public sealed class DropData
             _byMonster.Add(monsterId, list);
         }
         list.Add(entry);
+        _items.Add(entry.ItemId);
         ++EntryCount;
     }
+
+    /// <summary>어떤 몬스터든 이 아이템을 떨어뜨리는가(퀘스트 표가 재료 아이템을 가리킬 때 확인한다).</summary>
+    public bool DropsItem(uint itemId) => _items.Contains(itemId);
 
     /// <summary>몬스터 종류의 드롭 항목. 없으면 null.</summary>
     public IReadOnlyList<DropEntry>? Find(uint monsterId) => _byMonster.TryGetValue(monsterId, out List<DropEntry>? l) ? l : null;

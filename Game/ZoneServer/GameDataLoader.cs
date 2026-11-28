@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using Core.Util;
 using Game.Generated;
+using Game.ZoneCommon;
 using Game.ZoneCore;
 
 namespace Game.ZoneServer;
@@ -706,6 +707,59 @@ public static class GameDataLoader
         }
 
         LogManager.Info("[GameData] loaded. shopProducts={0}, shopPackages={1}", data.Count, data.PackageCount);
+        return data;
+    }
+
+    /// <summary>퀘스트 표 검증이 다른 표를 조회하는 함수와 상한을 로드한 표들로 채운다. 아이템은 소모품, 몬스터 드롭, 판다 먹이를 아는 것으로 본다.</summary>
+    public static QuestRefs QuestRefsOf(string dir, HeroData heroes, MonsterData monsters, DropData drops, ConsumableData consumables, PetData pets, NpcData npcs, RankData ranks, LevelData levels)
+    {
+        HashSet<uint> zones = new HashSet<uint>();
+        if (ZoneRuleFile.TryLoad(dir, out ZoneRuleFile? rules) && rules != null)
+            foreach (var z in rules.ZoneRule)
+                zones.Add(z.ZoneId);
+        uint maxPetTier = 0;
+        for (uint t = 1; t <= (uint)PetRules.MaxTier; ++t)
+            if (pets.FindTier(t) != null)
+                maxPetTier = t;
+        return new QuestRefs
+        {
+            HasMonster = id => monsters.FindMonster(id) != null,
+            HasSkill = id => heroes.FindSkill(id) != null,
+            HasNpc = id => npcs.Find(id) != null,
+            HasItem = id => consumables.Find(id) != null || drops.DropsItem(id) || pets.IsFood(id),
+            HasZone = zones.Contains,
+            MaxLevel = levels.MaxLevel,
+            MaxRank = ranks.Count == 0 ? 0u : (uint)ranks.Count - 1u,
+            MaxPetTier = maxPetTier,
+            MaxPetLevel = pets.MaxLevel,
+        };
+    }
+
+    /// <summary>
+    /// Quest.json / QuestObjective.json / QuestReward.json(퀘스트)을 읽는다. 선택이며 Quest.json 이 없으면 퀘스트 없는 데이터를 돌려준다.
+    /// 형식이 틀리거나 검증에 실패하면 null. refs 는 NPC/몬스터/스킬/아이템/존 조회와 상한(영웅 최대 레벨 등)이다.
+    /// </summary>
+    public static QuestData? LoadQuests(string dir, QuestRefs refs, CurrencyData currencies, ConsumableData consumables)
+    {
+        string questFile = Path.Combine(dir, "Quest.json");
+        if (!File.Exists(questFile))
+        {
+            LogManager.Info("[GameData] Quest.json not found. no quests. dir={0}", dir);
+            return new QuestData();
+        }
+        string objectiveFile = Path.Combine(dir, "QuestObjective.json"), rewardFile = Path.Combine(dir, "QuestReward.json");
+        if (!File.Exists(objectiveFile) || !File.Exists(rewardFile))
+        {
+            LogManager.Error("[GameData] Quest.json needs QuestObjective.json and QuestReward.json. dir={0}", dir);
+            return null;
+        }
+        if (!QuestData.TryParse(File.ReadAllText(questFile), File.ReadAllText(objectiveFile), File.ReadAllText(rewardFile), out QuestData data, out string error)
+            || !data.Validate(refs, currencies, consumables, GameConsts.MaxItemStack, out error))
+        {
+            LogManager.Error("[GameData] quest validation failed. {0}", error);
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. quests={0}", data.Count);
         return data;
     }
 

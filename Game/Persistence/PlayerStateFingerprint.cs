@@ -16,7 +16,8 @@ public static class PlayerStateFingerprint
     public const int ShopBuys = 5;    // player_shop_buy (상점 일일 구매 기록)
     public const int Packages = 6;    // player_package (패키지 구매 기록과 받은 보상)
     public const int Mails = 7;       // player_mail (우편함: 제목/내용/받은 때/기한/받은 때/보상)
-    public const int SectionCount = 8;
+    public const int Quests = 8;      // player_quest (퀘스트: 진행 중인 것의 진행과 끝낸 것)
+    public const int SectionCount = 9;
 
     public const uint PlayerBit = 1u << Player;
     public const uint WalletBit = 1u << Wallet;
@@ -26,6 +27,7 @@ public static class PlayerStateFingerprint
     public const uint ShopBuysBit = 1u << ShopBuys;
     public const uint PackagesBit = 1u << Packages;
     public const uint MailsBit = 1u << Mails;
+    public const uint QuestsBit = 1u << Quests;
 
     private static void AddText(ref Hash64 h, string s)
     {
@@ -88,6 +90,18 @@ public static class PlayerStateFingerprint
             foreach (KeyValuePair<uint, uint> kv in r.Rewards) { m.Add(kv.Key); m.Add(kv.Value); }
         }
         h[Mails] = m.Value;
+
+        Hash64 q = Hash64.Create();
+        q.Add(s.Quests.Count);
+        for (int n = 0; n < s.Quests.Count; ++n)
+        {
+            QuestRecord r = s.Quests[n];
+            q.Add((uint)r.QuestId); q.Add((uint)r.Day);
+            for (int pi = 0; pi < r.Progress.Length; ++pi) q.Add((uint)r.Progress[pi]);
+        }
+        q.Add(s.QuestsDone.Count);
+        for (int n = 0; n < s.QuestsDone.Count; ++n) { q.Add((uint)s.QuestsDone[n].QuestId); q.Add((uint)s.QuestsDone[n].Day); }
+        h[Quests] = q.Value;
 
         return h;
     }

@@ -158,6 +158,9 @@ namespace Core.Ui
         /// <summary>화면 한쪽의 창 열기 단추 줄(클릭으로 창을 연다).</summary>
         public readonly UiDock Dock = new UiDock();
 
+        /// <summary>화면 오른쪽에 늘 떠 있는 추적창(진행 중인 퀘스트 등). 앱이 줄을 채운다.</summary>
+        public readonly UiTracker Tracker = new UiTracker();
+
         public bool PointerDown(float x, float y, int button)
         {
             Ctx.PointerX = x; Ctx.PointerY = y;
@@ -168,7 +171,13 @@ namespace Core.Ui
             {
                 int d = button == 0 ? Dock.IndexAt(x, y, Width) : -1;
                 if (d >= 0) { Dock.Down = d; return true; }
-                return Dock.IndexAt(x, y, Width) >= 0;
+                if (Dock.IndexAt(x, y, Width) >= 0) return true;
+                if (modal == null && Tracker.Contains(x, y, Width))
+                {
+                    if (button == 0) Tracker.Down = Tracker.HitAt(x, y, Width);
+                    return true;                                                    // 추적창 위의 클릭은 게임으로 새지 않는다
+                }
+                return false;
             }
             BringToFront(top);
             UiWidget target = top.HitTest(x, y) ?? top;
@@ -188,7 +197,7 @@ namespace Core.Ui
             return true;
         }
         /// <summary>마우스 아래가 누를 수 있는 것(독 단추, 단추/탭/칸/목록 같은 위젯)인가. 마지막 PointerMove 기준. 화면이 손 모양 커서를 고르는 데 쓴다.</summary>
-        public bool PointerOnClickable { get { return Dock.Hover >= 0 || (Ctx.Hover != null && Ctx.Hover.Visible && Ctx.Hover.WantsHand); } }
+        public bool PointerOnClickable { get { return Dock.Hover >= 0 || Tracker.HoverClickable || (Ctx.Hover != null && Ctx.Hover.Visible && Ctx.Hover.WantsHand); } }
 
 
         public bool PointerMove(float x, float y)
@@ -206,7 +215,8 @@ namespace Core.Ui
             if (modal != null && top != modal) top = null;
             Ctx.Hover = top == null ? null : (top.HitTest(x, y) ?? top);
             Dock.Hover = top == null && modal == null && _drag == null ? Dock.IndexAt(x, y, Width) : -1;
-            return top != null || _drag != null || _capture != null || Dock.Hover >= 0 || Dock.Down >= 0;
+            Tracker.HoverLine = top == null && modal == null && _drag == null && Dock.Hover < 0 ? Tracker.HitAt(x, y, Width) : -2;
+            return top != null || _drag != null || _capture != null || Dock.Hover >= 0 || Dock.Down >= 0 || Tracker.HoverLine != -2 || Tracker.Down != -2;
         }
 
         public bool PointerUp(float x, float y, int button)
@@ -216,6 +226,12 @@ namespace Core.Ui
             {
                 UiWindow w = _dragWin; _dragWin = null; _capture = null; Ctx.Pressed = null;
                 WindowPositions[w.Id] = new UiPoint(w.Bounds.X, w.Bounds.Y);
+                return true;
+            }
+            if (Tracker.Down != -2)
+            {
+                int t = Tracker.Down; Tracker.Down = -2;
+                if (Modal() == null && WindowAt(x, y) == null && Tracker.HitAt(x, y, Width) == t) Tracker.Click(t);          // 누른 곳에서 떼야 눌린 것이다
                 return true;
             }
             if (Dock.Down >= 0)
@@ -308,11 +324,28 @@ namespace Core.Ui
 
         public int ToastCount { get { return _toasts.Count; } }
 
+        // ------------------------------------------------------------------ 도움말 카드
+        // 한 줄 알림(Toast)에는 길어서 글이 잘리는 도움말을 화면 위 가운데에 여러 줄 카드로 보인다. 새 도움말은 이전 것을 대신한다.
+        public const long HintBaseMs = 7000, HintPerCharMs = 70, HintFadeMs = 400;
+        private string _hint = ""; private long _hintStart, _hintMs;
+
+        /// <summary>도움말 카드를 띄운다(글이 길수록 오래 보인다). 빈 글이면 지운다.</summary>
+        public void Hint(string text)
+        {
+            _hint = text ?? ""; _hintStart = Ctx.NowMs;
+            _hintMs = HintBaseMs + HintPerCharMs * _hint.Length;
+        }
+
+        public bool HintShown { get { return _hint.Length > 0; } }
+        public string HintText { get { return _hint; } }
+
+
         public void Update(long nowMs)
         {
             Ctx.NowMs = nowMs;
             for (int i = 0; i < _wins.Count; ++i) _wins[i].UpdateTree(Ctx);
             for (int i = _toasts.Count - 1; i >= 0; --i) if (nowMs - _toasts[i].Start > ToastMs) _toasts.RemoveAt(i);
+            if (_hint.Length > 0 && nowMs - _hintStart > _hintMs) _hint = "";
 
             UiWidget h = Ctx.Hover;
             object key = null;
@@ -332,6 +365,7 @@ namespace Core.Ui
         {
             long now = Ctx.NowMs;
             Dock.Draw(c, Width, now);
+            Tracker.Draw(c, Width);
             for (int i = 0; i < _wins.Count; ++i)
             {
                 UiWindow w = _wins[i];
@@ -349,6 +383,7 @@ namespace Core.Ui
             }
             DrawDragGhost(c);
             DrawTooltip(c);
+            DrawHint(c);
             DrawToasts(c);
         }
 
@@ -390,6 +425,23 @@ namespace Core.Ui
                 c.Text(l.Text, new UiRect(x + pad, cy, w - pad * 2 + 2, hs[i]), new UiTextStyle(l.Size, l.Argb, UiAlign.Left, i == 0, l.Wrap));
                 cy += hs[i];
             }
+        }
+
+        private void DrawHint(IUiCanvas c)
+        {
+            if (_hint.Length == 0) return;
+            long age = Ctx.NowMs - _hintStart;
+            float a = age < 200 ? age / 200f : (age > _hintMs - HintFadeMs ? Math.Max(0f, (_hintMs - age) / (float)HintFadeMs) : 1f);
+            float textW = Math.Min(460f, Math.Max(200f, Width - 80f));
+            System.Collections.Generic.List<string> lines = UiTextMetrics.Wrap(_hint, 13, textW);
+            float lh = UiTextMetrics.LineHeight(13), h = 34 + lines.Count * lh + 12, w = textW + 32;
+            UiRect r = new UiRect((Width - w) / 2, 74 - (1 - a) * 6, w, h);
+            c.Fill(r.Offset(0, 2), UiTheme.WithAlpha(unchecked((int)0x000000), (int)(90 * a)), 10);
+            c.Gradient(r, UiTheme.WithAlpha(unchecked((int)0x2A3040), (int)(235 * a)), UiTheme.WithAlpha(unchecked((int)0x10141C), (int)(235 * a)), 10);
+            c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, (int)(200 * a)), 1.2f, 10);
+            c.Text("도움말", new UiRect(r.X + 16, r.Y + 8, 120, 20), new UiTextStyle(12, UiTheme.WithAlpha(UiTheme.Gold, (int)(255 * a)), UiAlign.Left, true));
+            for (int i = 0; i < lines.Count; ++i)
+                c.Text(lines[i], new UiRect(r.X + 16, r.Y + 32 + i * lh, textW, lh), new UiTextStyle(13, UiTheme.WithAlpha(UiTheme.Text, (int)(255 * a))));
         }
 
         private void DrawToasts(IUiCanvas c)

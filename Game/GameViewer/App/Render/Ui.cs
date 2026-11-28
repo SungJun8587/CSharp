@@ -149,19 +149,20 @@ namespace GameViewer.App.Render
         /// <summary>닫기 단추: 둥근 금속판 + X. 마우스를 올리면 붉게 밝아진다(월드맵, 도움말이 같이 쓴다).</summary>
         public static void CloseButton(IGfx g, Resources res, RectangleF r, bool hot, Color accent)
         {
-            Color top = hot ? Color.FromArgb(236, 112, 96) : Color.FromArgb(78, 84, 98), bot = hot ? Color.FromArgb(138, 34, 28) : Color.FromArgb(26, 28, 38);
-            using (GraphicsPath sp = P.RoundPath(r.X, r.Y + 1.6f, r.Width, r.Height, 8f)) g.FillPath(res.Brush(110, 0, 0, 0), sp);
-            using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, 8f))
+            float rad = Math.Max(4f, Math.Min(r.Width, r.Height) * 0.28f), lw = Math.Max(1.7f, Math.Min(r.Width, r.Height) * 0.115f);
+            if (hot)                                                                                          // 올렸을 때만 반투명 붉은 판(평소에는 X 만 보여 창 색을 깨지 않는다)
             {
-                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(r.X, r.Y, r.Width, r.Height + 1f), top, bot, LinearGradientMode.Vertical))
-                    g.FillPath(b, p);
-                g.DrawPath(res.Pen(Color.FromArgb(hot ? 255 : 200, hot ? Color.FromArgb(255, 226, 150) : accent), 1.6f), p);
+                using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, rad))
+                {
+                    g.FillPath(res.Brush(144, 224, 74, 58), p);
+                    g.DrawPath(res.Pen(112, 255, 210, 184, 1f), p);
+                }
             }
-            g.DrawArc(res.Pen(70, 255, 255, 255, 1.2f), r.X + 3f, r.Y + 3f, r.Width - 6f, r.Height - 6f, 200f, 120f);
-            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = 5.6f;
-            g.DrawLine(res.Pen(200, 0, 0, 0, 4f), cx - a, cy - a, cx + a, cy + a);
-            g.DrawLine(res.Pen(200, 0, 0, 0, 4f), cx - a, cy + a, cx + a, cy - a);
-            Pen xp = res.Pen(255, hot ? 255 : 236, hot ? 244 : 226, hot ? 226 : 190, 2.4f);
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = Math.Max(3f, Math.Min(r.Width, r.Height) * 0.2f);
+            Pen sh = res.Pen(112, 0, 0, 0, lw + 0.8f);
+            g.DrawLine(sh, cx - a, cy - a + 1f, cx + a, cy + a + 1f);
+            g.DrawLine(sh, cx - a, cy + a + 1f, cx + a, cy - a + 1f);
+            Pen xp = res.Pen(hot ? 255 : 216, hot ? 255 : 237, hot ? 255 : 230, hot ? 255 : 210, lw);
             g.DrawLine(xp, cx - a, cy - a, cx + a, cy + a);
             g.DrawLine(xp, cx - a, cy + a, cx + a, cy - a);
         }

@@ -36,8 +36,12 @@ public sealed partial class BattleZone
             return NpcReach.Unknown;
         if (!player.IsAlive)
             return NpcReach.Dead;
-        return Vec2.DistanceSq(player.Pos, new Vec2(npc.X, npc.Y)) > NpcData.InteractRange * NpcData.InteractRange ? NpcReach.TooFar : NpcReach.Ok;
+        return NearNpc(player, npc) ? NpcReach.Ok : NpcReach.TooFar;
     }
+
+    /// <summary>NPC 에게 말을 걸 만큼 가까운가(존/사망 검사는 호출한 쪽이 한다).</summary>
+    private static bool NearNpc(ZonePlayer player, NpcData.Npc npc)
+        => Vec2.DistanceSq(player.Pos, new Vec2(npc.X, npc.Y)) <= NpcData.InteractRange * NpcData.InteractRange;
 
     private NpcGiftResult GiftFromNpc(ZonePlayer player, uint npcId, out uint tier)
     {

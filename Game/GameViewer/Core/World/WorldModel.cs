@@ -64,6 +64,12 @@ namespace GameViewer.Core.World
         public uint MailNow; public int MailVersion; public bool MailKnown;
         public ZcMailRes LastMailRes; public int MailResSeq;
         public byte LastMailSendResult; public uint LastMailSendId; public int MailSendSeq;
+        // 퀘스트: 서버가 알려 준 현황(QuestVersion 은 현황 전체나 진행 한 줄을 받을 때마다 오른다)과, 서버가 스스로 알린 일/요청 결과의 대기열(QuestNotices 는 퀘스트 창구가 비운다)
+        public readonly List<QuestEntry> QuestActive = new List<QuestEntry>();
+        public readonly HashSet<ushort> QuestDone = new HashSet<ushort>();
+        public int QuestVersion; public bool QuestKnown;
+        public readonly Queue<ZcQuestRes> QuestNotices = new Queue<ZcQuestRes>();
+        public const int MaxQuestNotices = 32;
         public readonly System.Collections.Generic.Dictionary<ulong, byte> PlayerRanks = new System.Collections.Generic.Dictionary<ulong, byte>();      // 플레이어 엔티티 ID -> 계급(이름 통지로 안다)
         public readonly byte[] MyEquip = new byte[ZcEquipNotify.Slots], MyEquipOwned = new byte[ZcEquipNotify.Slots];     // 내 장비 현황(서버가 알려 준 뒤 EquipKnown): 부위별 입은 단계 / 갖고 있는 단계 비트
         public bool EquipKnown; public int EquipSeq;
@@ -184,9 +190,23 @@ namespace GameViewer.Core.World
         public void Clear()
         {
             Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
+        }
+
+        private void OnQuestNotify(ZcQuestNotify n)
+        {
+            QuestActive.Clear(); QuestActive.AddRange(n.Active);
+            QuestDone.Clear(); foreach (ushort id in n.Done) QuestDone.Add(id);
+            QuestKnown = true; ++QuestVersion;
+        }
+
+        private void OnQuestProgress(ZcQuestProgress p)
+        {
+            if (p.ObjectiveNo < 1 || p.ObjectiveNo > QuestLimits.MaxObjectives) return;
+            foreach (QuestEntry e in QuestActive)
+                if (e.QuestId == p.QuestId) { e.Value[p.ObjectiveNo - 1] = p.Value; ++QuestVersion; return; }        // 목록에 없는 퀘스트의 진행은 이어서 올 현황 전체가 바로잡는다
         }
 
         public void AddLog(long now, int level, string text) { AddLog(now, level, text, LogCat.System, true); }
@@ -386,6 +406,9 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcMailNotify.Type) { ZcMailNotify mn = ZcMailNotify.Parse(f.Data); Mails.Clear(); Mails.AddRange(mn.Mails); MailNow = mn.Now; MailKnown = true; ++MailVersion; return; }
                 if (f.Type == ZcMailRes.Type) { LastMailRes = ZcMailRes.Parse(f.Data); ++MailResSeq; return; }
                 if (f.Type == ZcMailSendRes.Type) { ZcMailSendRes ms = ZcMailSendRes.Parse(f.Data); LastMailSendResult = ms.Result; LastMailSendId = ms.MailId; ++MailSendSeq; return; }
+                if (f.Type == ZcQuestNotify.Type) { OnQuestNotify(ZcQuestNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcQuestProgress.Type) { OnQuestProgress(ZcQuestProgress.Parse(f.Data)); return; }
+                if (f.Type == ZcQuestRes.Type) { if (QuestNotices.Count >= MaxQuestNotices) QuestNotices.Dequeue(); QuestNotices.Enqueue(ZcQuestRes.Parse(f.Data)); return; }
                 if (f.Type == ZcCombatSimRes.Type) { LastCombatSim = ZcCombatSimRes.Parse(f.Data); ++CombatSimSeq; return; }
                 if (f.Type == ZcAdminRes.Type) { ZcAdminRes ar = ZcAdminRes.Parse(f.Data); LastAdminOp = ar.Op; LastAdminResult = ar.Result; LastAdminValue = ar.Value; LastAdminMs = now; ++AdminSeq; return; }
                 if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); ++PowerPreviewDirty; return; }

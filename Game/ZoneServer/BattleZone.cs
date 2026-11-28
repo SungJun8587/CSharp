@@ -378,6 +378,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         RestoreMails(player, restore);
         RestoreEquip(player, restore);                      // 장비 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
         RestoreAccessory(player, restore);                  // 장신구 능력치 보너스도 마찬가지다
+        RestoreQuests(player, restore);                     // 퀘스트 진행(상태 목표는 입장 직후 QuestOnEnter 가 현재 상태로 맞춘다)
         RestoreRank(player, restore);                       // 계급 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
         RestorePets(player, restore);                       // 장착한 판다의 영웅 보정이 능력치에 들어가므로 능력치보다 먼저 복원한다
         player.SetCombatStats(HeroStatsOf(player, hero));
@@ -424,6 +425,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             SendCurrency(player, cid, 0);
         SendShopState(player);
         SendMailBox(player);
+        QuestOnEnter(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
         SendTerrainIfChanged(player);
     }
@@ -518,6 +520,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SnapshotShopBuys(player, st);
         SnapshotPackages(player, st);
         SnapshotMails(player, st);
+        SnapshotQuests(player, st);
         player.Equip.CopyTo(st.Equip, 0);
         player.EquipOwned.CopyTo(st.EquipOwned, 0);
         st.AccKind = player.AccKind;
@@ -697,6 +700,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)PackagePacketType.StateReq:
                     HandleShopStateReq(player, packet);
                     break;
+                case (ZonePacketType)QuestPacketType.Req:
+                    HandleQuest(player, packet);
+                    break;
                 case (ZonePacketType)AdminPacketType.Req:
                     HandleAdmin(player, packet);
                     break;
@@ -763,6 +769,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
         (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.Purchase,       // 우편도 Purchase 묶음
         (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.Purchase,     // 패키지/상점 상태도 Purchase 묶음
+        (ZonePacketType)QuestPacketType.Req => RequestKind.Quest,          // 퀘스트 요청은 자기 묶음(대화/창 열기가 잦아 구매와 나누었다)
         _ => RequestKind.Other,
     };
 
@@ -936,7 +943,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
-        if (!player.Inventory.TryAdd(item.ItemId, item.Count, out uint total))
+        if (!player.Inventory.TryAdd(item.ItemId, item.Count, out _))
         {
             SendPickupReject(player, req.EntityId, PickupRejectReason.InventoryFull);
             return;
@@ -946,8 +953,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         Metrics.CountPicked();
         player.SaveDirty = true;
 
-        ZcItemGainNotify gain = new ZcItemGainNotify { ItemId = item.ItemId, Count = item.Count, Total = total };
-        SendPacket(player, gain);
+        SendItemGain(player, item.ItemId, item.Count);
+        QuestCount(player, QuestData.Kind.Pickup, item.ItemId, item.Count);
     }
 
     private void SendPickupReject(ZonePlayer to, ulong entityId, PickupRejectReason reason)
@@ -1017,15 +1024,22 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             if (r.ChancePermille < 1000 && _rewardRng.Next(1000) >= (int)r.ChancePermille)
                 continue;
 
-            uint amount = (uint)_rewardRng.NextInt64(r.MinAmount, (long)r.MaxAmount + 1);
-            player.Wallet.TryGetValue(r.CurrencyId, out uint have);
-            uint after = (uint)Math.Min((ulong)have + amount, _currencies.MaxOf(r.CurrencyId));
-            if (after == have)
-                continue;
-            player.Wallet[r.CurrencyId] = after;
-            player.SaveDirty = true;
-            SendCurrency(player, r.CurrencyId, after - have);
+            uint gained = AddCurrency(player, r.CurrencyId, (uint)_rewardRng.NextInt64(r.MinAmount, (long)r.MaxAmount + 1));
+            if (gained != 0)
+                SendCurrency(player, r.CurrencyId, gained);
         }
+    }
+
+    /// <summary>재화를 더한다(보유 상한을 넘는 만큼은 버린다). 실제로 늘어난 양을 돌려주고, 알림은 호출한 쪽이 보낸다. 몬스터 보상/패키지/퀘스트 보상이 같이 쓴다.</summary>
+    private uint AddCurrency(ZonePlayer player, uint currencyId, uint amount)
+    {
+        player.Wallet.TryGetValue(currencyId, out uint have);
+        uint after = (uint)Math.Min((ulong)have + amount, _currencies.MaxOf(currencyId));
+        if (after == have)
+            return 0;
+        player.Wallet[currencyId] = after;
+        player.SaveDirty = true;
+        return after - have;
     }
 
     /// <summary>본인에게 레벨/경험치 현황을 보낸다. 레벨 표가 없으면 보내지 않는다.</summary>
@@ -1231,6 +1245,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             GrantMerit(killerPlayer, slain, monsterExp);
             GrantEquipDrops(killerPlayer, slain);
             GrantAccessoryDrops(killerPlayer, slain);
+            QuestCount(killerPlayer, QuestData.Kind.Kill, slain.Template.Id);
         }
         _monsters.OnDied(victim);
     }
@@ -1290,6 +1305,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         ZcSkillNotify n = new ZcSkillNotify { CasterId = caster.Id, SkillId = skill.Id, TargetId = targetId, X = center.X, Y = center.Y, HitCount = hitCount };
         BroadcastPacket(caster, n);
+        if (caster is ZonePlayer casterPlayer)
+            QuestCount(casterPlayer, QuestData.Kind.UseSkill, skill.Id);
     }
 
     protected override void OnSkillCastStarted(ZoneEntity caster, SkillTemplate skill, ulong targetId, Vec2 center)
@@ -1386,6 +1403,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         catch (Exception e) { LogUpdateFailure("duel", e); }
         try { PetUpdate(); }
         catch (Exception e) { LogUpdateFailure("pets", e); }
+        try { QuestUpdate(); }
+        catch (Exception e) { LogUpdateFailure("quests", e); }
         try { AutoSave(); }
         catch (Exception e) { LogUpdateFailure("autosave", e); }
     }

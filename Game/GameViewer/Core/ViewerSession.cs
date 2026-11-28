@@ -123,6 +123,9 @@ namespace GameViewer.Core
 
         /// <summary>갖고 있는 장비를 입겠다고 요청한다(부위 0~4, 단계 1~6). 보유/사망은 서버가 검증하고 결과는 ZcEquipWearRes, 성공하면 ZcEquipNotify 가 온다.</summary>
         public bool WearAccessory(byte kind, byte tier) { return State == SessionState.InZone && kind < ZcAccessoryNotify.Kinds && tier >= 1 && tier <= 6 && Send(ZcAccessoryWearReq.ToBytes(kind, tier)); }
+        /// <summary>퀘스트 요청: 받기/완료(arg = NPC ID), 포기, 건너뛰기, NPC 와 대화(arg = NPC ID), 창 열기(arg = QuestData.Windows 순번), 현황 다시 받기. 결과는 ZcQuestRes, 바뀐 현황은 ZcQuestNotify/ZcQuestProgress 로 온다(World.Quest*).</summary>
+        public bool SendQuest(QuestOp op, uint questId = 0, uint arg = 0) { return State == SessionState.InZone && Send(ZcQuestReq.ToBytes(op, questId, arg)); }
+
         public bool WearEquip(byte slot, byte tier) { return State == SessionState.InZone && slot < ZcEquipNotify.Slots && tier >= 1 && tier <= 6 && Send(ZcEquipWearReq.ToBytes(slot, tier)); }
 
         /// <summary>판다 장착을 요청한다(tier 0 = 해제).</summary>

@@ -36,7 +36,7 @@ namespace Core.Ui
         public UiTextStyle With(int argb) { return new UiTextStyle(Size, argb, Align, Bold, Wrap); }
     }
 
-    public enum UiIconKind { None, Item, Skill, Currency, Mail, MailOpen, Gift, Coin, Bag, Shop, Gear, Book, Hero, Pet, Cheat, Power, Npc, Equip, Rank }
+    public enum UiIconKind { None, Item, Skill, Currency, Mail, MailOpen, Gift, Coin, Bag, Shop, Gear, Book, Hero, Pet, Cheat, Power, Npc, Equip, Rank, Quest }
 
     /// <summary>색 테마(ARGB). 등급 색, 창 강조색, 글자 색을 한 곳에 둔다.</summary>
     public static class UiTheme

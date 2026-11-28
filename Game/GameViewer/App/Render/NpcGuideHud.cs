@@ -19,7 +19,7 @@ namespace GameViewer.App.Render
         public NpcGuideHud(Resources res) { _res = res; }
 
         /// <summary>배너의 화면 영역(눌림 판정과 그리기가 같이 쓴다). 보스 돌진 배너와 같은 자리다.</summary>
-        public static RectangleF Rect(ViewState v) { return new RectangleF((v.Width - 380f) / 2f, 54f, 380f, 60f); }
+        public static RectangleF Rect(ViewState v) { return new RectangleF((v.Width - 420f) / 2f, 54f, 420f, 68f); }
 
         public void Draw(IGfx g, ViewerSession s, ViewState v, long now)
         {
@@ -43,13 +43,13 @@ namespace GameViewer.App.Render
             g.DrawRectangle(_res.Pen(Al((int)(190 + 60 * pulse)), accent.R, accent.G, accent.B, hover ? 2.2f : 1.4f), x + 1.5f, y + 1.5f, w - 3f, h - 3f);
             g.FillRectangle(_res.Brush(Al(255), accent.R, accent.G, accent.B), x + 10, y, w - 20, 2.5f);
 
-            float cx = x + 32f, cy = y + h / 2f + (float)Math.Sin(now / 260.0) * 2f;       // 왼쪽의 금빛 느낌표(NPC 머리 위 표시와 같은 모양)
+            float cx = x + 34f, cy = y + h / 2f + (float)Math.Sin(now / 260.0) * 2f;       // 왼쪽의 금빛 느낌표(NPC 머리 위 표시와 같은 모양)
             g.FillEllipse(_res.Brush(Al((int)(60 + 50 * pulse)), 255, 200, 70), cx - 17f, cy - 17f, 34f, 34f);
             _res.OutlinedText(g, "!", _res.Big, Color.FromArgb(Al(255), 255, 220, 100), cx, cy - 11f, _res.Center);
 
-            float tx0 = x + 62f;
+            float tx0 = x + 66f;
             _res.OutlinedText(g, "N P C", _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
-            _res.OutlinedText(g, gd.Npc.IsPromote ? "진급 심사를 받을 수 있습니다" : gd.Npc.Name + "가 찾고 있습니다", _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 24f, _left);
+            _res.OutlinedText(g, gd.Npc.IsPromote ? "진급 심사를 받을 수 있습니다" : gd.Npc.Name + "가 찾고 있습니다", _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 27f, _left);
             _res.OutlinedText(g, "눌러서 만나러 가기 (자동 이동)", _res.Small, Color.FromArgb(Al(hover ? 255 : 200), 235, 215, 190), x + w / 2f, y + h + 13f, _res.Center);
         }
     }

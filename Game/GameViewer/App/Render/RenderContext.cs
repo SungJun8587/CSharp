@@ -51,6 +51,7 @@ namespace GameViewer.App.Render
         public int HeroSelectIndex;             // 영웅 선택 창에서 가리키는 줄
         public double Fps;
         public readonly long[] PotionDeniedMs = { -100000, -100000 };   // 물약 칸(체력, 마나)을 못 쓰는 상태에서 누른 시각 - 칸이 좌우로 떤다
+        public System.Collections.Generic.IList<GameViewer.Core.Ui.QuestSpot> QuestSpots;      // 월드맵에 표시할 퀘스트 안내 지점(GameCanvas 가 퀘스트 현황이 바뀔 때 채운다)
         public GameViewer.Core.Logic.NpcGuide NpcGuide;   // 판다를 받으러 가라는 안내(NpcGuideHud 가 그린다)
         public GameViewer.Core.Logic.BossRush Rush;   // 보스 돌진 상태(RushHud 가 표시한다). 세션을 새로 만들 때마다 GameCanvas 가 채운다
 

@@ -135,6 +135,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         EquipDropData? equipDropData = null;
         AccessoryData? accessoryData = null;
         AccessoryDropData? accessoryDropData = null;
+        QuestData? questData = null;
         if (options.GameDataDir.Length != 0)
         {
             heroData = GameDataLoader.LoadHeroes(options.GameDataDir);
@@ -171,6 +172,27 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 return false;
             }
 
+            questData = GameDataLoader.LoadQuests(options.GameDataDir,
+                GameDataLoader.QuestRefsOf(options.GameDataDir, heroData!, monsterData!, dropData!, consumableData!, petData!, npcData!, rankData!, levelData!),
+                currencyData!, consumableData!);
+            if (questData == null)
+            {
+                LogManager.Error("[ZoneServerMain] quest data load failed. dir={0}", options.GameDataDir);
+                return false;
+            }
+
+            foreach (uint qid in questData.Ids)
+            {
+                foreach (QuestData.Reward rw in questData.Find(qid)!.Rewards)
+                {
+                    if ((rw.IsEquip && !equipData!.Enabled) || (rw.IsAccessory && !accessoryData!.Enabled))
+                    {
+                        LogManager.Warning("[ZoneServerMain] quest {0} gives an equip/accessory reward but that table is missing or empty: the reward is not given.", qid);
+                        break;
+                    }
+                }
+            }
+
             if (!rankData!.Enabled && npcData!.HasKind(NpcKind.Promote))
                 LogManager.Warning("[ZoneServerMain] Npc.json has a Promote npc but Rank.json is missing or empty: promotions are refused.");
 
@@ -191,6 +213,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             zone = new BattleZone(zoneConfig, this, spawnPos, heroData, monsterData, monsterConfig, bossData, dropData, levelData, currencyData, consumableData, combatPowerData, petData, shopData, npcData);
             zone.Capacity = options.Capacity;
             zone.Ranks = rankData!;
+            if (questData != null)
+                zone.Quests = questData;
             zone.Equips = equipData!;
             zone.EquipDrops = equipDropData!;
             if (accessoryData != null)

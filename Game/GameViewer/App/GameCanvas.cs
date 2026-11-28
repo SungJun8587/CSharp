@@ -32,6 +32,9 @@ namespace GameViewer.App
         private AutoPilot _pilot;
         private BossRush _rush;
         private NpcGuide _npcGuide;
+        private QuestTipQueue _questTips;          // 퀘스트 도움말(Tip)을 한 번씩 알린다(알린 것은 settings.json 에 남는다)
+        private bool _questSpotsDirty = true;    // 월드맵의 퀘스트 안내 지점을 다시 계산해야 한다
+        private ViewerSession _questSpotsSession;
         private bool _npcResumeAuto;            // NPC 안내로 오기 전에 자동 전투 중이었으면, 대화창을 닫을 때 다시 켠다
         private AutoPotion _autoPotion;
         private ItemPicker _picker;
@@ -92,9 +95,28 @@ namespace GameViewer.App
             ApplySettings(false);
             _uiData.UseServerData(delegate { return _session; }, delegate { return Now; });          // 가방/재화는 서버가 주는 값으로 채운다
             _uiData.Register(_ui, _view.Settings, delegate { ApplySettings(true); });
+            _questTips = new QuestTipQueue(_view.Settings.QuestTipsSeen);
+            _uiData.QuestLog.Keys = _view.Settings.Keys;                                     // 도움말의 {Key:동작} 은 지금 키 설정으로 바꾼다
+            SessionQuestGuide questGuide = _uiData.QuestGuide as SessionQuestGuide;
+            if (questGuide != null) questGuide.OnGo = GoToQuestSpot;                          // 퀘스트 창의 [가기]
+            ServerQuestBackend questBackend = _uiData.QuestBackend as ServerQuestBackend;
+            if (questBackend != null)
+                questBackend.Notice = delegate (string text, bool good)
+                {
+                    _ui.Toast(text, good ? UiTheme.Text : UiTheme.Bad);
+                    if (_session != null) _session.World.AddLog(Now, good ? 0 : 1, text);
+                };
+            _ui.Tracker.LineClick = delegate (uint questId)          // 추적창의 줄: 완료할 수 있는 퀘스트는 완료 NPC 에게(도착하면 보상 대화), 진행 중인 퀘스트는 다음 목표 위치로 자동으로 가고, 갈 곳이 없으면 퀘스트 창에서 연다
+            {
+                if (GoTurnIn(questId) || GoObjective(questId)) return;
+                QuestWindow qw = (_ui.Find(QuestWindow.WindowId) ?? _ui.Open(QuestWindow.WindowId)) as QuestWindow;
+                if (qw != null) qw.Select(questId);
+            };
+            _uiData.QuestLog.Changed += delegate { QuestTrackerBuilder.Fill(_ui.Tracker, _uiData.QuestLog); _questSpotsDirty = true; };
             SetupDock();
             _equipPrompt = new EquipGainPrompt(delegate { return _session; }, _ui);
             _ui.WindowToggled += delegate { if (_sfx.Enabled) _sfx.Play(SfxKind.UiTick, 0.8f); };
+            _ui.WindowToggled += delegate (UiWindow w, bool open) { if (open) _uiData.QuestBackend.OpenedWindow(w.Id); };          // 창 열기 퀘스트 목표(서버가 세고, 진행 중인 목표가 없으면 보내지 않는다)
             _chat.Visible = false; _chat.MaxLength = 120; _chat.BorderStyle = BorderStyle.FixedSingle;
             _chat.BackColor = Color.FromArgb(24, 30, 28); _chat.ForeColor = Color.White;
             _chat.Font = new Font(_renderer.Res.FontFamily, 9.5f);
@@ -113,6 +135,7 @@ namespace GameViewer.App
             d.Add("가방", UiIconKind.Bag, delegate { _ui.Toggle(InventoryWindow.WindowId); }, null, delegate { return _ui.IsOpen(InventoryWindow.WindowId); }).Accent = unchecked((int)0xFFE8A458);
             d.Add("스킬", UiIconKind.Book, delegate { _ui.Toggle(SkillBookWindow.WindowId); }, null, delegate { return _ui.IsOpen(SkillBookWindow.WindowId); }).Accent = unchecked((int)0xFFB985FF);
             d.Add("판다", UiIconKind.Pet, delegate { _ui.Toggle(PetWindow.WindowId); }, null, delegate { return _ui.IsOpen(PetWindow.WindowId); }).Accent = unchecked((int)0xFF7FC8A0);
+            d.Add("퀘스트", UiIconKind.Quest, delegate { _ui.Toggle(QuestWindow.WindowId); }, null, delegate { return _ui.IsOpen(QuestWindow.WindowId); }, delegate { return _uiData.QuestLog.ReadyCount; }).Accent = unchecked((int)0xFFA0E0B0);
             d.Add("우편함", UiIconKind.Mail, delegate { _ui.Toggle(MailWindow.WindowId); }, null, delegate { return _ui.IsOpen(MailWindow.WindowId); }, delegate { return _uiData.Mailbox.Unread; }).Accent = unchecked((int)0xFFF4DC96);
             d.Add("상점", UiIconKind.Shop, delegate { _ui.Toggle(ShopWindow.WindowId); }, null, delegate { return _ui.IsOpen(ShopWindow.WindowId); }).Accent = unchecked((int)0xFFEE6A5E);
             if (_cfg.AdminTool) d.Add("관리", UiIconKind.Cheat, delegate { _ui.Toggle(AdminWindow.WindowId); }, null, delegate { return _ui.IsOpen(AdminWindow.WindowId); }).Accent = unchecked((int)0xFFE06A6A);
@@ -511,6 +534,12 @@ namespace GameViewer.App
             foreach (KeyValuePair<uint, uint> kv in w.Wallet)
                 if (_uiData.Wallet.Get(kv.Key) != kv.Value) _uiData.Wallet.Set(kv.Key, kv.Value);
             _uiData.SyncMail();
+            _uiData.SyncQuest();
+            UpdateQuestGuide(now);
+            float goalTop = Math.Max(HudRenderer.LeftStackBottom, Math.Max(CombatHud.TargetBottom, CombatHud.PartyBottom)) + 10f;          // 왼쪽 위 막대, 정보 카드, 대상 창 바로 아래
+            float dTop = goalTop - _ui.Tracker.Top;
+            _ui.Tracker.Top = Math.Abs(dTop) < 0.5f ? goalTop : _ui.Tracker.Top + dTop * 0.3f;          // 대상이 생기고 사라질 때 부드럽게 옮긴다
+            _ui.Tracker.MaxBottom = Math.Max(_ui.Tracker.Top + 120f, _view.Height - 210f);          // 아래쪽 자동 전투 단추·채팅 줄은 피한다
             if (_view.BagFlashSeq != _bagFlashSeen) { _bagFlashSeen = _view.BagFlashSeq; _ui.Dock.Flash(0, now, _view.BagFlashArgb); }          // 아이템이 가방 단추에 닿았다
             if (_ui.Dock.Items.Count > 0)
             {
@@ -650,6 +679,11 @@ namespace GameViewer.App
             _clickResume = _rush.Active && _rush.ResumeAuto;                           // 이동 단계('대기')에서 땅을 다시 찍으면 새 지점으로 이어 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
+            if (e.Button == MouseButtons.Left && !_view.MapOpen)          // 정보 카드/대상 창의 닫기 단추
+            {
+                if (HudRenderer.InfoCloseRect.Contains(e.X, e.Y)) { _view.ShowInfo = false; return; }
+                if (CombatHud.TargetCloseRect.Contains(e.X, e.Y)) { _view.SelectedId = 0; return; }
+            }
             UiNumberField.BlurAll();                                                    // UI 가 받지 않은 클릭(게임 화면): 숫자 칸 입력을 끝낸다
             if (_view.MapOpen)
             {
@@ -717,7 +751,7 @@ namespace GameViewer.App
             if (MapButton.Hit(r.X, r.Y, sx, sy)) { _view.MapOpen = true; _mapDrag = false; return true; }          // 미니맵 모서리의 월드맵 단추
             float wx = _data.WorldMinX + (sx - r.X) / r.Width * (_data.WorldMaxX - _data.WorldMinX);
             float wy = _data.WorldMinY + (sy - r.Y) / r.Height * (_data.WorldMaxY - _data.WorldMinY);
-            GoToPoint(wx, wy, "미니맵", now);
+            GoToMapPoint(wx, wy, "미니맵", now);
             return true;
         }
 
@@ -732,7 +766,7 @@ namespace GameViewer.App
             _view.HoverId = hover != null ? hover.Id : 0;
             NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
             _view.HoverNpcId = hn != null ? hn.Id : 0;
-            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵) 위에서는 손 모양
+            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵) 위에서는 손 모양
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -880,8 +914,30 @@ namespace GameViewer.App
             OpenNpc(np);
         }
 
-        /// <summary>대화창을 연다. 이미 열려 있으면 처음부터 다시 연다.</summary>
+        /// <summary>NPC 와 대화한다. 대화를 했다고 서버에 알리고(대화 목표), 이 NPC 가 내줄 퀘스트(완료할 수 있는 것/받을 수 있는 것)가 있으면 퀘스트 대화창을, 없으면 본래 대화창을 연다.</summary>
+        private uint _focusQuestNpc, _focusQuestId; private long _focusQuestMs;
+
         private void OpenNpc(NpcRow np)
+        {
+            _uiData.QuestBackend.Talk(np.Id);
+            if (QuestNpcWindow.HasOffers(_uiData.QuestLog, np.Id))
+            {
+                _uiData.NpcTalk.Npc = np;
+                _uiData.NpcTalk.FocusQuest = _focusQuestNpc == np.Id && Now - _focusQuestMs < 60000 ? _focusQuestId : 0;          // 추적창에서 온 완료는 그 퀘스트부터 보인다
+                _focusQuestNpc = 0;
+                bool hasTalk = np.IsPromote || np.IsShop || np.IsPetGift || np.Intro.Length > 0;           // 본래 이야기가 있는 NPC 만 [다른 이야기] 를 보인다
+                _uiData.QuestOpenTalk = hasTalk ? (Action)delegate { OpenNpcDialog(np); } : null;
+                _ui.Close(NpcDialogWindow.WindowId);
+                _ui.Close(QuestNpcWindow.WindowId);
+                _ui.Open(QuestNpcWindow.WindowId);
+                return;
+            }
+            _ui.Close(QuestNpcWindow.WindowId);
+            OpenNpcDialog(np);
+        }
+
+        /// <summary>본래 대화창을 연다. 이미 열려 있으면 처음부터 다시 연다.</summary>
+        private void OpenNpcDialog(NpcRow np)
         {
             UiNpcTalk t = _uiData.NpcTalk;
             ViewerSession s = _session;
@@ -1125,12 +1181,39 @@ namespace GameViewer.App
             int row = WindowsHud.BossListRowAt(WindowsHud.MapArea(_view), bosses.Count, sx, sy);
             BossMark bm = row >= 0 ? bosses[row] : BossMapLogic.AtMapPoint(bosses, m, sx, sy);
             if (bm != null) { _view.MapOpen = false; StartBossSpotRush(bm, Now); return; }
+            QuestSpot qspot = QuestGuide.AtMapPoint(_view.QuestSpots, m, sx, sy);          // 퀘스트 안내 표시를 누르면 그곳으로 간다
+            if (qspot != null) { _view.MapOpen = false; GoToQuestSpot(qspot); return; }
             NpcRow np = NpcLogic.AtMapPoint(_data.Npcs, m, sx, sy);        // NPC 표시를 누르면 그 NPC 에게 찾아간다
             if (np != null) { _view.MapOpen = false; StartNpcRush(np, Now); return; }
             float wx = m.ToWorldX(sx), wy = m.ToWorldY(sy);
             if (wx < _data.WorldMinX || wx > _data.WorldMaxX || wy < _data.WorldMinY || wy > _data.WorldMaxY) return;
-            GoToPoint(wx, wy, "지도의 지점", Now);
+            GoToMapPoint(wx, wy, "지도의 지점", Now);
             _view.MapOpen = false;
+        }
+
+        private const string NpcRegionName = "대나무 군락";          // 이 지역만 '찍으면 안의 NPC 에게 간다'(다른 지역은 그대로 그 좌표로 간다)
+
+        /// <summary>대나무 군락 안에 서 있는 NPC. name 이 있으면 그 이름이 대나무 군락일 때만, 비면 (x, y) 가 대나무 군락 안일 때만 본다. 없으면 null(지역 이름은 regionName).</summary>
+        private NpcRow RegionNpc(string name, float x, float y, out string regionName)
+        {
+            regionName = "";
+            if (_data.Map == null || _session == null) return null;
+            foreach (Game.MapCore.MapRegion rg in _data.Map.Regions)
+            {
+                if (rg.Name != NpcRegionName || (name != null ? rg.Name != name : !rg.Contains(x, y))) continue;
+                foreach (NpcRow n in _data.Npcs)
+                    if (n.ZoneId == _session.ZoneId && rg.Contains(n.X, n.Y)) { regionName = rg.Name; return n; }
+            }
+            return null;
+        }
+
+        /// <summary>지도에서 찍은 지점으로 간다. 대나무 군락 안을 찍었고 그 안에 NPC 가 있으면 무조건 그 NPC 에게 간다(도착하면 대화). 다른 곳은 그 좌표로 간다.</summary>
+        private void GoToMapPoint(float wx, float wy, string name, long now)
+        {
+            string region;
+            NpcRow np = RegionNpc(null, wx, wy, out region);
+            if (np != null) { _view.MapOpen = false; StartNpcRush(np, now, region); return; }
+            GoToPoint(wx, wy, name, now);
         }
 
         /// <summary>월드맵/미니맵에서 찍은 지점까지 길을 찾아 간다. 자동 전투 중이었으면 단추가 '대기'로 바뀌고 도착하면 자동 전투를 이어 간다(꺼지지 않는다).</summary>
@@ -1462,7 +1545,7 @@ namespace GameViewer.App
         private void UpdateNpcGuide(long now)
         {
             _npcGuide.Update(now, _data, _session.World, _session.State == SessionState.InZone && _session.CanAct && !_demoMode);
-            if (_npcResumeAuto && !_ui.IsOpen(NpcDialogWindow.WindowId)) { _npcResumeAuto = false; _pilot.SetAuto(true); }
+            if (_npcResumeAuto && !_ui.IsOpen(NpcDialogWindow.WindowId) && !_ui.IsOpen(QuestNpcWindow.WindowId)) { _npcResumeAuto = false; _pilot.SetAuto(true); }
         }
 
         /// <summary>영웅 창의 그 탭이 지금 열려 있는가(독 단추의 눌림 표시).</summary>
@@ -1478,6 +1561,98 @@ namespace GameViewer.App
             if (HeroTabOpen(tab)) { _ui.Close(HeroWindow.WindowId); return; }
             HeroWindow w = (_ui.Find(HeroWindow.WindowId) ?? _ui.Open(HeroWindow.WindowId)) as HeroWindow;
             if (w != null) w.ShowTab(tab);
+        }
+
+        /// <summary>퀘스트 안내: 월드맵에 표시할 지점을 맞추고, 아직 알리지 않은 도움말(Tip)이 있으면 하나 알린다.</summary>
+        private void UpdateQuestGuide(long now)
+        {
+            if (!ReferenceEquals(_questSpotsSession, _session)) { _questSpotsSession = _session; _questSpotsDirty = true; }
+            if (_questSpotsDirty)
+            {
+                _questSpotsDirty = false;
+                _view.QuestSpots = _session.State == SessionState.InZone ? QuestGuide.All(_uiData.QuestLog, _session.ZoneId, _session.Data) : null;
+            }
+            if (_demoMode || _session.State != SessionState.InZone || !_session.CanAct) return;
+            string tip = _questTips.Next(_uiData.QuestLog, now, _view.Settings.Keys);
+            if (tip != null)
+            {
+                _ui.Hint(tip);
+                _session.World.AddLog(now, 0, "도움말: " + tip);
+            }
+            if (_questTips.Dirty) { _questTips.Dirty = false; _view.Settings.Save(_settingsPath); }
+        }
+
+        /// <summary>퀘스트 안내 지점으로 간다: NPC 면 그 NPC 앞까지(도착하면 대화창이 열린다), 아니면 그 좌표로.</summary>
+        private void GoToQuestSpot(QuestSpot spot)
+        {
+            if (spot == null) return;
+            if (spot.NpcId != 0)
+            {
+                NpcRow np = _data.FindNpc(spot.NpcId);
+                if (np != null) { StartNpcRush(np, Now, spot.State == UiQuestState.Ready ? "퀘스트 완료" : spot.State == UiQuestState.Open ? "퀘스트 수락" : "퀘스트 목표"); return; }
+            }
+            GoToPoint(spot.X, spot.Y, spot.QuestName, Now);
+        }
+
+        /// <summary>완료할 수 있는 퀘스트의 완료 NPC 에게 간다: 가까우면 바로, 멀면 자동으로 걸어가 도착하면 그 퀘스트의 완료(보상) 대화를 연다. 이 존에 그 NPC 가 없으면 false.</summary>
+        private bool GoTurnIn(uint questId)
+        {
+            UiQuest q = _uiData.QuestLog.Find(questId);
+            if (q == null || q.State != UiQuestState.Ready || q.TurnInNpcId == 0 || _session == null || _session.State != SessionState.InZone) return false;
+            NpcRow np = _data.FindNpc(q.TurnInNpcId);
+            if (np == null || np.ZoneId != _session.ZoneId) return false;
+            _focusQuestNpc = np.Id; _focusQuestId = q.Id; _focusQuestMs = Now;
+            StartNpcRush(np, Now, "퀘스트 완료");
+            return true;
+        }
+
+        /// <summary>진행 중인 퀘스트의 다음 목표로 간다: 안 채운 첫 목표의 NPC 앞(도착하면 대화)이나 지점까지 자동으로 간다. 갈 곳이 없는 목표(어디서든 처치 등)면 false.</summary>
+        private bool GoObjective(uint questId)
+        {
+            UiQuest q = _uiData.QuestLog.Find(questId);
+            if (q == null || q.State != UiQuestState.Active || _session == null || _session.State != SessionState.InZone || !_session.CanAct) return false;
+            foreach (UiQuestObjective o in q.Objectives)                      // 안 채운 첫 목표를 바로 한다: 창 열기/구입은 그 창을, 대화/진급/판다 받기는 그 NPC 에게
+            {
+                if (o.Done) continue;
+                switch (o.Kind)
+                {
+                    case "EnterRegion":
+                        {
+                            string region; NpcRow rn = RegionNpc(o.Target, 0, 0, out region);          // 지역 안에 NPC 가 있으면 그 NPC 에게(지역 안으로 들어가며 만난다)
+                            if (rn != null) { StartNpcRush(rn, Now, region); return true; }
+                            break;
+                        }
+                    case "OpenWindow": return OpenForQuest(o.Target);
+                    case "BuyItem": case "BuySkill": return OpenForQuest(ShopWindow.WindowId);
+                    case "UseItem": return OpenForQuest(InventoryWindow.WindowId);
+                    case "WearEquip": case "WearAccessory": return OpenForQuest(HeroWindow.WindowId);
+                    case "Promote": return GoKindNpc(delegate (NpcRow n) { return n.IsPromote; });
+                    case "GetPet": return GoKindNpc(delegate (NpcRow n) { return n.IsPetGift; });
+                }
+                NpcRow np = o.TalkNpcId != 0 ? _data.FindNpc(o.TalkNpcId) : null;
+                if (np != null && np.ZoneId == _session.ZoneId) { StartNpcRush(np, Now, "퀘스트 목표"); return true; }
+                break;
+            }
+            QuestSpot spot = QuestGuide.SpotOf(q, _session.ZoneId, _data);
+            if (spot == null) return false;
+            GoToQuestSpot(spot);
+            return true;
+        }
+
+        /// <summary>창을 연다(창 열기 목표는 창이 열릴 때 서버에 알리므로, 이미 열려 있으면 닫았다 다시 연다). 알 수 없는 창이면 false.</summary>
+        private bool OpenForQuest(string windowId)
+        {
+            if (string.IsNullOrEmpty(windowId)) return false;
+            if (_ui.IsOpen(windowId)) _ui.Close(windowId);
+            return _ui.Open(windowId) != null;
+        }
+
+        /// <summary>이 존에서 조건에 맞는 NPC(진급 심사관, 판다를 주는 NPC)에게 간다. 없으면 false.</summary>
+        private bool GoKindNpc(Predicate<NpcRow> pick)
+        {
+            foreach (NpcRow n in _data.Npcs)
+                if (n.ZoneId == _session.ZoneId && pick(n)) { StartNpcRush(n, Now, "퀘스트 목표"); return true; }
+            return false;
         }
 
         /// <summary>안내 배너를 눌렀다: 가까우면 바로 대화창을, 멀면 보스 돌진처럼 장애물을 돌아 NPC 앞까지 자동으로 간다.</summary>
@@ -1500,12 +1675,12 @@ namespace GameViewer.App
         }
 
         /// <summary>NPC 앞까지 자동으로 간다(안내 배너와 월드맵의 NPC 표시가 같이 쓴다). 도착하면 대화창이 열린다.</summary>
-        private void StartNpcRush(NpcRow np, long now)
+        private void StartNpcRush(NpcRow np, long now, string caption = "")
         {
             if (np == null || !_session.CanAct) return;
             _npcWalkId = 0; _picker.Cancel();
             bool resume = _pilot.Mode == PilotMode.Auto;
-            _rush.BeginNpc(now, resume, np);
+            _rush.BeginNpc(now, resume, np, caption);
             _pilot.SetAuto(false);
             _session.World.AddLog(now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다");
         }

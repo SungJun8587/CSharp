@@ -279,8 +279,14 @@ namespace GameViewer.App.Render
             return x + w;
         }
 
+        /// <summary>왼쪽 위 정보 줄(경험치 막대, 판다 막대, 정보 카드)이 끝나는 y. 그 아래에 추적창 같은 것을 둔다.</summary>
+        public static float LeftStackBottom { get; private set; } = PetBarY + ExpBarH;
+        /// <summary>정보 카드의 닫기 단추 영역(카드가 없으면 빈 영역). 누름 판정은 GameCanvas 가 한다.</summary>
+        public static RectangleF InfoCloseRect { get; private set; }
+
         private void DrawInfoPanel(IGfx g, ViewerSession s, AutoPilot pilot, ViewState v, long now)
         {
+            LeftStackBottom = PetBarY + ExpBarH; InfoCloseRect = RectangleF.Empty;
             if (!v.ShowInfo) return;
             WorldModel w = s.World;
             int players = 0, monsters = 0, dead = 0;
@@ -313,12 +319,14 @@ namespace GameViewer.App.Render
 
             float h = 10 + lines.Count * 17 + 4, wd = InfoW;
             Card(g, _res, x, y, wd, h);
+            LeftStackBottom = y + h;
+            InfoCloseRect = new RectangleF(x + wd - 26f, y + 5f, 20f, 20f);
             float ty = y + 5;
             for (int i = 0; i < lines.Count; ++i)
             {
                 Color c = i == 0 ? Color.FromArgb(255, 226, 130) : Color.FromArgb(228, 236, 232);
                 if (lines[i].StartsWith("자동 전투: ON", StringComparison.Ordinal)) c = Color.FromArgb(150, 240, 160);
-                RectangleF lr = new RectangleF(x + 16, ty, wd - 24, 17);
+                RectangleF lr = new RectangleF(x + 16, ty, wd - 24 - (i == 0 ? 26 : 0), 17);          // 첫 줄은 닫기 단추를 피한다
                 g.DrawString(lines[i], _res.Normal, _res.Brush(Color.FromArgb(150, 0, 0, 0)), new RectangleF(lr.X + 1, lr.Y + 1, lr.Width, lr.Height), _trim);
                 g.DrawString(lines[i], _res.Normal, _res.Brush(c), lr, _trim);
                 if (i == 0)
@@ -330,6 +338,7 @@ namespace GameViewer.App.Render
                 }
                 ty += 17;
             }
+            Ui.CloseButton(g, _res, InfoCloseRect, v.HasMouse && InfoCloseRect.Contains(v.MouseX, v.MouseY), Color.FromArgb(222, 188, 112));
         }
 
         private float _helpHintBottom = 40f;

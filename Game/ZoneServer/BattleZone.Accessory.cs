@@ -53,8 +53,11 @@ public sealed partial class BattleZone
         public uint Any => AccessoryDropRow.AnyKind;
         public bool CanWear(uint group, uint tier) => _accessories.CanWear(group, tier);
         public bool Owns(uint group, uint tier) => BattleZone.OwnsAccessory(_player, group, tier);
-        public void Grant(uint group, uint tier) => _player.AccOwned[group] |= (byte)(1 << (int)tier);
+        public void Grant(uint group, uint tier) => BattleZone.GiveAccessory(_player, group, tier);
     }
+
+    /// <summary>그 종류/단계의 장신구를 갖게 한다(끼우지는 않는다). 드롭과 퀘스트 보상이 같이 쓴다.</summary>
+    private static void GiveAccessory(ZonePlayer player, uint kind, uint tier) => player.AccOwned[kind] |= (byte)(1 << (int)tier);
 
     private static bool OwnsAccessory(ZonePlayer player, uint kind, uint tier) => (player.AccOwned[kind] & (1 << (int)tier)) != 0;
 

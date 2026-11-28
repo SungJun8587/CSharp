@@ -30,6 +30,29 @@ namespace GameViewer.Core.Data
     }
     /// <summary>소모품 효과(Consumable 표). 가방/상점의 이름과 설명을 만드는 데 쓴다.</summary>
     public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; }
+    /// <summary>퀘스트 목표 한 줄(QuestObjective 표). 진행은 서버가 판정하고 뷰어는 글(Text)과 목표 수량(Count)만 쓴다. ZoneId 가 0이 아니면 이동 안내 지점이다.</summary>
+    public sealed class QuestObjectiveRow { public uint No, TargetId, Count = 1, ZoneId; public string Kind = "", Target = "", Text = "", Tip = ""; public float X, Y, Radius; }
+    /// <summary>퀘스트 보상 한 줄(QuestReward 표): 재화, 소모품, 영웅 경험치, 장비(부위 0~4 + 단계), 장신구(종류 0~5 + 단계) 중 하나.</summary>
+    public sealed class QuestRewardRow
+    {
+        public uint No, CurrencyId, ItemId, EquipSlot, EquipTier, AccKind, AccTier, Count; public bool HeroExp;
+    }
+    /// <summary>퀘스트(Quest + QuestObjective + QuestReward 표). 서버와 같은 JSON 이다. GiverNpcId 가 0이면 열리자마자 자동 시작, TurnInNpcId 가 0이면 목표를 채우는 즉시 자동 완료다.</summary>
+    public sealed class QuestRow
+    {
+        public const string Tutorial = "Tutorial", Main = "Main", Side = "Side", Daily = "Daily";
+        public uint Id, MinLevel, PrereqId, GiverNpcId, TurnInNpcId;
+        public string Category = "", Name = "", Summary = "";
+        public string[] Story = new string[0], Done = new string[0];
+        public bool IsDaily, Skippable;
+        public readonly List<QuestObjectiveRow> Objectives = new List<QuestObjectiveRow>();
+        public readonly List<QuestRewardRow> Rewards = new List<QuestRewardRow>();
+        public bool AutoStart { get { return GiverNpcId == 0; } }
+        public bool AutoComplete { get { return TurnInNpcId == 0; } }
+        /// <summary>서브/일일만 포기할 수 있다(첫 걸음과 본편은 이야기가 끊긴다).</summary>
+        public bool CanAbandon { get { return Category == Side || Category == Daily; } }
+        public static string CategoryName(string c) { switch (c) { case Tutorial: return "첫 걸음"; case Main: return "본편"; case Side: return "서브"; case Daily: return "일일"; default: return c; } }
+    }
     public sealed class MonsterRow { public uint Id; public string Name; public int MaxHp, Attack, Defense; public double AttackRange, Speed, AggroRange; public uint AttackIntervalMs; }
     public sealed class SkillRow
     {
@@ -109,6 +132,20 @@ namespace GameViewer.Core.Data
         public uint PetMaxLevel;                                            // PetLevel 표의 가장 높은 레벨(없으면 0)
         public readonly List<ShopProductRow> ShopProducts = new List<ShopProductRow>();            // Shop 표(표의 순서. 없으면 비어 있다)
         public readonly List<ShopPackageRow> ShopPackages = new List<ShopPackageRow>();            // Package/PackageReward 표(표의 순서. 없으면 비어 있다)
+        public readonly List<QuestRow> Quests = new List<QuestRow>();                              // Quest/QuestObjective/QuestReward 표(표의 순서. 없으면 비어 있다 = 퀘스트 기능 없음)
+        // ID 색인: 목록 뒤에 새로 들어온 것만 이어서 넣는다(먼저 들어온 같은 ID 가 이긴다). 목록은 읽어 들일 때만 늘어난다.
+        private readonly Dictionary<uint, QuestRow> _questById = new Dictionary<uint, QuestRow>(); private int _questIndexed;
+        private readonly Dictionary<uint, NpcRow> _npcById = new Dictionary<uint, NpcRow>(); private int _npcIndexed;
+        public QuestRow FindQuest(uint id)
+        {
+            for (; _questIndexed < Quests.Count; ++_questIndexed) _questById.TryAdd(Quests[_questIndexed].Id, Quests[_questIndexed]);
+            QuestRow q; return _questById.TryGetValue(id, out q) ? q : null;
+        }
+        public NpcRow FindNpc(uint id)
+        {
+            for (; _npcIndexed < Npcs.Count; ++_npcIndexed) _npcById.TryAdd(Npcs[_npcIndexed].Id, Npcs[_npcIndexed]);
+            NpcRow n; return _npcById.TryGetValue(id, out n) ? n : null;
+        }
         public readonly Dictionary<uint, ConsumableInfoRow> Consumables = new Dictionary<uint, ConsumableInfoRow>();      // Consumable 표(없으면 비어 있다)
         public readonly SortedDictionary<uint, PetTierRow> PetTiers = new SortedDictionary<uint, PetTierRow>();      // PetTier 표(없으면 비어 있다)
         public readonly Dictionary<uint, StatusRow> Statuses = new Dictionary<uint, StatusRow>();
@@ -261,6 +298,37 @@ namespace GameViewer.Core.Data
                 if (pk == null) continue;
                 pk.Rewards.Add(new ShopPackageRewardRow { No = no, Level = U(o, "Level"), CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")) });
             }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Quest", true))
+            {
+                QuestRow q = new QuestRow { Id = U(o, "Id") };
+                if (q.Id == 0 || d.FindQuest(q.Id) != null) continue;
+                q.Category = MiniJson.Str(o, "Category", ""); q.Name = MiniJson.Str(o, "Name", "#" + q.Id); q.Summary = MiniJson.Str(o, "Summary", "");
+                q.Story = SplitPages(MiniJson.Str(o, "Story", "")); q.Done = SplitPages(MiniJson.Str(o, "Done", ""));
+                q.MinLevel = U(o, "MinLevel"); q.PrereqId = U(o, "PrereqId"); q.GiverNpcId = U(o, "GiverNpcId"); q.TurnInNpcId = U(o, "TurnInNpcId");
+                q.IsDaily = MiniJson.Str(o, "Repeat", "") == "Daily"; q.Skippable = MiniJson.Bool(o, "Skippable", false);
+                d.Quests.Add(q);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "QuestObjective", true))
+            {
+                QuestRow q = d.FindQuest(U(o, "QuestId"));
+                if (q == null) continue;
+                q.Objectives.Add(new QuestObjectiveRow
+                {
+                    No = U(o, "No"), Kind = MiniJson.Str(o, "Kind", ""), TargetId = U(o, "TargetId"), Target = MiniJson.Str(o, "Target", ""), Count = Math.Max(1u, o.ContainsKey("Count") ? U(o, "Count") : 1u),
+                    Text = MiniJson.Str(o, "Text", ""), Tip = MiniJson.Str(o, "Tip", ""), ZoneId = U(o, "ZoneId"), X = (float)MiniJson.Num(o, "X", 0), Y = (float)MiniJson.Num(o, "Y", 0), Radius = (float)MiniJson.Num(o, "Radius", 0),
+                });
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "QuestReward", true))
+            {
+                QuestRow q = d.FindQuest(U(o, "QuestId"));
+                if (q == null) continue;
+                q.Rewards.Add(new QuestRewardRow
+                {
+                    No = U(o, "No"), CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), HeroExp = MiniJson.Bool(o, "HeroExp", false),
+                    EquipSlot = U(o, "EquipSlot"), EquipTier = U(o, "EquipTier"), AccKind = U(o, "AccKind"), AccTier = U(o, "AccTier"), Count = U(o, "Count"),
+                });
+            }
+            foreach (QuestRow q in d.Quests) { q.Objectives.Sort((x, y) => x.No.CompareTo(y.No)); q.Rewards.Sort((x, y) => x.No.CompareTo(y.No)); }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Currency", true))
             {
                 CurrencyRow r = new CurrencyRow { Id = U(o, "Id") };
@@ -384,6 +452,14 @@ namespace GameViewer.Core.Data
             foreach (BossRow b in byId.Values) b.Phases.Sort(delegate (BossPhaseRow x, BossPhaseRow y) { return x.Phase.CompareTo(y.Phase); });
             if (allMonsters != 0 || allBosses != 0) AddAllSpawns(d, allMonsters, allBosses);
             return d;
+        }
+
+        /// <summary>'|' 로 나뉜 글(퀘스트의 받을 때/끝낼 때 말)을 쪽으로 가른다. 빈 쪽은 버린다.</summary>
+        private static string[] SplitPages(string text)
+        {
+            List<string> l = new List<string>();
+            foreach (string t in text.Split('|')) { string x = t.Trim(); if (x.Length > 0) l.Add(x); }
+            return l.ToArray();
         }
 
         private static uint U(Dictionary<string, object> o, string key)

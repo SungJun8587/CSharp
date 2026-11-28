@@ -141,7 +141,7 @@ namespace Core.Ui
         {
             Id = id; Title = title;
             Bounds = new UiRect(0, 0, w, h);
-            _close = Add(new UiButton("✕", null) { Style = UiButtonStyle.Flat, Name = "close" });
+            _close = Add(new UiButton("", null) { Style = UiButtonStyle.Close, Name = "close" });
             _close.Click = delegate { Close(); };
             PlaceClose();
         }

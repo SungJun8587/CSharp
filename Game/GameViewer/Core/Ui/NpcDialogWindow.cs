@@ -17,6 +17,7 @@ namespace GameViewer.Core.Ui
     public sealed class UiNpcTalk
     {
         public NpcRow Npc;
+        public uint FocusQuest;                // 퀘스트 대화창이 열릴 때 먼저 보일 퀘스트(추적창에서 완료하러 온 경우). 창이 한 번 쓰고 비운다
         public Func<NpcTalkState> State = delegate { return NpcTalkState.Done; };
         public Func<string, string> Fill;      // 기본은 {level} 만 NPC 의 필요 레벨로 채운다. GameCanvas 가 계급 자리표시자까지 채우는 것으로 바꾼다 // 대사의 {level} {rank} 같은 자리표시자를 채운다
         public Action OpenShop;                                    // Shop NPC 의 [상점 열기]: 상점 창을 연다(데모를 포함해 항상 열 수 있다)

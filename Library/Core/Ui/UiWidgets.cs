@@ -33,7 +33,7 @@ namespace Core.Ui
         }
     }
 
-    public enum UiButtonStyle { Normal, Primary, Danger, Flat }
+    public enum UiButtonStyle { Normal, Primary, Danger, Flat, Close }
 
     public sealed class UiButton : UiWidget
     {
@@ -55,6 +55,7 @@ namespace Core.Ui
         {
             UiRect r = AbsBounds;
             bool hover = IsHover(ctx) && Enabled, down = IsPressed(ctx) && hover;
+            if (Style == UiButtonStyle.Close) { DrawClose(c, r, hover, down); return; }
             int top, bot, border, txt = UiTheme.Text;
             switch (Style)
             {
@@ -76,6 +77,20 @@ namespace Core.Ui
             if (Style != UiButtonStyle.Flat && Enabled) c.Stroke(r.Inflate(-1.5f), unchecked((int)0x22FFFFFF), 1, 4);
             if (hover && !down && Style != UiButtonStyle.Flat) c.Stroke(r.Inflate(-1), unchecked((int)0x60FFFFFF), 1, 4);
             c.Text(Text, down ? r.Offset(0, 1) : r, new UiTextStyle(Style == UiButtonStyle.Flat ? 14 : 13, txt, UiAlign.Center, Style != UiButtonStyle.Normal && Style != UiButtonStyle.Flat));
+        }
+
+        /// <summary>창 오른쪽 위 닫기 단추: 둥근 금속판에 또렷한 X. 올리면 붉게 밝아지고 누르면 눌린다.</summary>
+        private static void DrawClose(IUiCanvas c, UiRect r, bool hover, bool down)
+        {
+            float lw = Math.Max(1.7f, r.H * 0.115f), rad = Math.Max(4f, r.H * 0.28f);
+            UiRect p = down ? r.Offset(0, 1) : r;
+            if (hover) { c.Fill(p, down ? unchecked((int)0xB0A01C18) : unchecked((int)0x90E04A3A), rad); c.Stroke(p, unchecked((int)0x70FFD2B8), 1f, rad); }          // 올렸을 때만 반투명 붉은 판
+            float cx = p.X + p.W / 2, cy = p.Y + p.H / 2, a = Math.Max(3f, Math.Min(p.W, p.H) * 0.2f);
+            int xc = hover ? unchecked((int)0xFFFFFFFF) : unchecked((int)0xD8EDE6D2);
+            c.Line(cx - a, cy - a + 1, cx + a, cy + a + 1, unchecked((int)0x70000000), lw + 0.8f);          // 얇은 그림자: 어떤 바탕에서도 읽힌다
+            c.Line(cx - a, cy + a + 1, cx + a, cy - a + 1, unchecked((int)0x70000000), lw + 0.8f);
+            c.Line(cx - a, cy - a, cx + a, cy + a, xc, lw);
+            c.Line(cx - a, cy + a, cx + a, cy - a, xc, lw);
         }
 
         internal static int Lighten(int argb) { return Mix(argb, 255, 0.18f); }

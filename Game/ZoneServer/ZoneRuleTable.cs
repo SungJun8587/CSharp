@@ -44,7 +44,7 @@ public static class ZoneRuleTable
             LogManager.Info("[GameData] {0} not found. treated as empty. dir={1}", ZoneRuleFile.FileName, dir);
             return true;
         }
-        foreach (ZoneRuleRow r in file.ZoneRule)
+        foreach (var r in file.ZoneRule)
             if (r.ZoneId == zoneId)
             {
                 if (rule != null)

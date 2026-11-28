@@ -32,6 +32,10 @@ public sealed class PlayerState
     public const int RankBlockSize = 8 + 12 + 8;  // 상태 패킷 맨 끝의 계급·장비·장신구 블록: [rank u8][pad 3][merit u32][입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2][낀 종류 u8][낀 단계 u8][종류별 갖고 있는 단계 비트 u8 x 6]
     public const int MailBlockSize = 4 + MaxMails * MailRecord.WireSize;     // 상태 패킷 끝의 우편 블록 크기
     public const int MaxPackages = 8;   // 캐릭터가 구매 기록을 남기는 패키지 수(상점의 패키지 수는 이 값 이하여야 한다)
+    public const int MaxQuestActive = 16;       // 동시에 진행하는 퀘스트 수(QuestData.MaxActive 와 같다)
+    public const int MaxQuestDone = 128;        // 완료 기록 수(QuestData.MaxQuests 와 같다)
+    public const int MaxQuestObjectives = 8;    // 퀘스트 하나의 목표 수(QuestData.MaxObjectives 와 같다)
+    public const int QuestBlockSize = 4 + MaxQuestActive * QuestRecord.WireSize + MaxQuestDone * QuestDoneRecord.WireSize;     // 상태 패킷 맨 끝의 퀘스트 블록: [activeCount u8][doneCount u8][pad 2][active 16 x 20][done 128 x 4]
 
     public ulong CharId;
     public uint HeroId;
@@ -58,6 +62,48 @@ public sealed class PlayerState
     public byte AccKind, AccTier;       // 낀 장신구의 종류(0~AccessoryKinds-1)와 단계(0 = 안 낌)
     public readonly byte[] AccOwned = new byte[AccessoryKinds];     // 종류별로 갖고 있는 단계(비트 1 << 단계, 1~6)
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
+    public readonly List<QuestRecord> Quests = new List<QuestRecord>();             // 진행 중인 퀘스트(받은 순)
+    public readonly List<QuestDoneRecord> QuestsDone = new List<QuestDoneRecord>(); // 끝낸 퀘스트(끝낸 순). 일일은 끝낸 날이 오늘일 때만 끝낸 것이다
+}
+
+/// <summary>저장/전달용 진행 중인 퀘스트 한 건: 퀘스트 ID, 받은 날(KST 일 번호), 목표별 진행(목표 번호 1 → Progress[0]).</summary>
+public sealed class QuestRecord
+{
+    public const int WireSize = 4 + PlayerState.MaxQuestObjectives * 2;     // [questId u16][day u16][progress u16 x 8]
+
+    public ushort QuestId;
+    public ushort Day;
+    public readonly ushort[] Progress = new ushort[PlayerState.MaxQuestObjectives];
+
+    public QuestRecord() { }
+
+    public QuestRecord(ushort questId, ushort day)
+    {
+        QuestId = questId;
+        Day = day;
+    }
+
+    public QuestRecord Clone()
+    {
+        QuestRecord c = new QuestRecord(QuestId, Day);
+        Progress.CopyTo(c.Progress, 0);
+        return c;
+    }
+}
+
+/// <summary>저장/전달용 끝낸 퀘스트 한 건: 퀘스트 ID, 끝낸 날(KST 일 번호).</summary>
+public struct QuestDoneRecord
+{
+    public const int WireSize = 4;          // [questId u16][day u16]
+
+    public ushort QuestId;
+    public ushort Day;
+
+    public QuestDoneRecord(ushort questId, ushort day)
+    {
+        QuestId = questId;
+        Day = day;
+    }
 }
 
 /// <summary>저장/전달용 판다 한 마리: 단계(1~PlayerState.MaxPets), 레벨(1~), 현재 레벨에서 쌓은 경험치.</summary>
@@ -140,7 +186,7 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize;      // 3908 (= 3900 + 계급 블록 8) / 3900 (= 616 + 우편 블록 3284) / 616 (= 548 + 패키지 블록 68) / 548 (= 448 + 구매 기록 블록 100) / 448 (= 404 + 펫 블록 44) / 404 (= 272 + 스킬 블록 132) / 272 (items 뒤: exp u32, walletCount u8 + pad 3, wallet 4 x (id u32, amount u32))
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize + PlayerState.QuestBlockSize;      // 4744 바이트: 머리 + 기본 값 + 가방/재화/스킬/판다/상점 구매/패키지/우편 블록 + 계급·장비·장신구 블록(28) + 퀘스트 블록(836). 서버가 보내는 패킷 상한(8192) 안이다.
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
@@ -153,6 +199,7 @@ internal static class PlayerStateWire
     private const int RankOffset = MailOffset + PlayerState.MailBlockSize;                // 계급 블록: [rank u8][pad 3][merit u32]
     private const int EquipOffset = RankOffset + 8;                                       // 장비 블록: [입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
     private const int AccessoryOffset = EquipOffset + 12;                                 // 장신구 블록: [낀 종류 u8][낀 단계 u8][종류별 갖고 있는 단계 비트 u8 x 6]
+    private const int QuestOffset = AccessoryOffset + 8;                                  // 퀘스트 블록: [진행 수 u8][완료 수 u8][pad 2][진행 16 x QuestRecord][완료 128 x QuestDoneRecord]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
     {
@@ -251,6 +298,31 @@ internal static class PlayerStateWire
             p[AccessoryOffset + 2 + i] = s.AccOwned[i];
         p[PetOffset] = s.EquippedPet <= PlayerState.MaxPets ? s.EquippedPet : (byte)0;
         p[PetOffset + 1] = (byte)pn;
+        int qn = 0;
+        for (int i = 0; i < s.Quests.Count && qn < PlayerState.MaxQuestActive; ++i)
+        {
+            QuestRecord r = s.Quests[i];
+            if (r.QuestId == 0)
+                continue;
+            int o = QuestOffset + 4 + qn * QuestRecord.WireSize;
+            BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(o), r.QuestId);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(o + 2), r.Day);
+            for (int k = 0; k < PlayerState.MaxQuestObjectives; ++k)
+                BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(o + 4 + k * 2), r.Progress[k]);
+            ++qn;
+        }
+        int dn = 0;
+        int doneOffset = QuestOffset + 4 + PlayerState.MaxQuestActive * QuestRecord.WireSize;
+        for (int i = 0; i < s.QuestsDone.Count && dn < PlayerState.MaxQuestDone; ++i)
+        {
+            if (s.QuestsDone[i].QuestId == 0)
+                continue;
+            BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(doneOffset + dn * QuestDoneRecord.WireSize), s.QuestsDone[i].QuestId);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.Slice(doneOffset + dn * QuestDoneRecord.WireSize + 2), s.QuestsDone[i].Day);
+            ++dn;
+        }
+        p[QuestOffset] = (byte)qn;
+        p[QuestOffset + 1] = (byte)dn;
         return Size;
     }
 
@@ -277,6 +349,8 @@ internal static class PlayerStateWire
         for (int i = 0; i < PlayerState.AccessoryKinds; ++i)
             if ((p[AccessoryOffset + 2 + i] & 0x81) != 0)
                 return false;
+        if (p[QuestOffset] > PlayerState.MaxQuestActive || p[QuestOffset + 1] > PlayerState.MaxQuestDone)
+            return false;
         float ax = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(32)), ay = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(36));
         if (!float.IsFinite(ax) || !float.IsFinite(ay))
             return false;
@@ -331,6 +405,17 @@ internal static class PlayerStateWire
                 return false;
             v.Mails.Add(m!);
         }
+        for (int i = 0; i < p[QuestOffset]; ++i)
+        {
+            int o = QuestOffset + 4 + i * QuestRecord.WireSize;
+            QuestRecord r = new QuestRecord(BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(o + 2)));
+            for (int k = 0; k < PlayerState.MaxQuestObjectives; ++k)
+                r.Progress[k] = BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(o + 4 + k * 2));
+            v.Quests.Add(r);
+        }
+        int doneOffset = QuestOffset + 4 + PlayerState.MaxQuestActive * QuestRecord.WireSize;
+        for (int i = 0; i < p[QuestOffset + 1]; ++i)
+            v.QuestsDone.Add(new QuestDoneRecord(BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(doneOffset + i * QuestDoneRecord.WireSize)), BinaryPrimitives.ReadUInt16LittleEndian(p.Slice(doneOffset + i * QuestDoneRecord.WireSize + 2))));
         s = v;
         return true;
     }

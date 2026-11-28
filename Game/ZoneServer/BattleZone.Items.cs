@@ -3,6 +3,7 @@
 // 검사를 통과하지 못하면 수량도 재사용 대기도 건드리지 않는다. 재사용 대기는 CooldownGroup 이 같은 소모품끼리 공유한다.
 using System;
 using System.Collections.Generic;
+using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
 
@@ -39,6 +40,10 @@ public sealed partial class BattleZone
     }
 
     /// <summary>소모품 사용 요청. 결과는 요청한 본인에게만 알리고, 회복/상태 효과는 기존 통지(ZcHealNotify/ZcStatusNotify/ZcStatNotify)로 나간다.</summary>
+    /// <summary>아이템을 얻었다고 본인에게 알린다(알림에는 지금 보유 수가 담긴다). 줍기/상점/퀘스트 보상이 같이 쓴다.</summary>
+    private void SendItemGain(ZonePlayer player, uint itemId, uint count)
+        => SendPacket(player, new ZcItemGainNotify { ItemId = itemId, Count = count, Total = player.Inventory.GetCount(itemId) });
+
     private void HandleItemUse(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
         if (!ZcItemUseReq.TryRead(packet, out ZcItemUseReq req))
@@ -112,6 +117,7 @@ public sealed partial class BattleZone
             }
         }
 
+        QuestCount(player, QuestData.Kind.UseItem, itemId);
         SendItemUseResult(player, ItemUseResult.Ok, itemId, item.CooldownGroup, item.CooldownMs);
     }
 }

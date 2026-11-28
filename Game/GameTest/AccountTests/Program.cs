@@ -37,6 +37,7 @@ public static class Program
         if (only == null || "autosave".Contains(only, StringComparison.OrdinalIgnoreCase)) { AutoSaveTests.RunLinkDown(); AutoSaveTests.RunStaleState(); }
         if (only == null || "powerpreview".Contains(only, StringComparison.OrdinalIgnoreCase)) PowerPreviewTests.Run();
         if (only == null || "mail".Contains(only, StringComparison.OrdinalIgnoreCase)) MailTests.Run();
+        if (only == null || "questzone".Contains(only, StringComparison.OrdinalIgnoreCase)) QuestZoneTests.Run();
         if (only == null || "entry".Contains(only, StringComparison.OrdinalIgnoreCase)) EntryTests.Run();
         if (only == null || "wire".Contains(only, StringComparison.OrdinalIgnoreCase)) WireTests.Run();
         if (only == null || "viewer".Contains(only, StringComparison.OrdinalIgnoreCase)) ViewerTests.Run().GetAwaiter().GetResult();

@@ -22,7 +22,7 @@ namespace GameViewer.App.Render
         {
             switch (kind)
             {
-                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: case UiIconKind.Power: case UiIconKind.Npc: case UiIconKind.Equip: return true;
+                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: case UiIconKind.Power: case UiIconKind.Npc: case UiIconKind.Equip: case UiIconKind.Quest: return true;
                 case UiIconKind.Hero: case UiIconKind.Pet: return id == 0;
             }
             return false;
@@ -44,6 +44,7 @@ namespace GameViewer.App.Render
                 case UiIconKind.Gear: Gear(); break;
                 case UiIconKind.Cheat: Cheat(); break;
                 case UiIconKind.Power: Power(); break;
+                case UiIconKind.Quest: Quest(); break;
                 case UiIconKind.Npc: NpcPortrait(r, grade, (int)id); break;
                 case UiIconKind.Equip: EquipItem((int)id, grade); break;
             }
@@ -304,6 +305,41 @@ namespace GameViewer.App.Render
             Oval(R(sx - sr * 0.66f, sy - sr * 0.78f, sr * 0.6f, sr * 0.42f), C(255, 255, 255, 170));
             Gloss(0.12f, 0.33f, 0.26f, 0.1f, 60);
             Sparkle(0.9f, 0.14f, 0.06f, C(255, 245, 190, 220));
+        }
+
+        // ------------------------------------------------------------------ 퀘스트: 글줄이 적힌 두루마리와 금빛 느낌표 배지
+
+        private void Roller(RectangleF r)
+        {
+            using (GraphicsPath p = Rr(r, r.Height * 0.5f)) { Fill(p, C(206, 150, 84), C(110, 66, 30), 90f); Line(p, C(60, 34, 14), Ow * 0.9f); }
+            Oval(new RectangleF(r.X - r.Height * 0.12f, r.Y + r.Height * 0.08f, r.Height * 0.84f, r.Height * 0.84f), C(244, 206, 110));
+            Oval(new RectangleF(r.Right - r.Height * 0.72f, r.Y + r.Height * 0.08f, r.Height * 0.84f, r.Height * 0.84f), C(244, 206, 110));
+            Seg(new PointF(r.X + r.Height * 0.9f, r.Y + r.Height * 0.28f), new PointF(r.Right - r.Height * 0.9f, r.Y + r.Height * 0.28f), C(255, 232, 178, 150), 1f);
+        }
+
+        private void Quest()
+        {
+            Floor(0.1f, 0.88f, 0.8f, 0.09f);
+            using (GraphicsPath sheet = Rr(R(0.2f, 0.17f, 0.6f, 0.66f), 0.02f * _s.Width)) { Fill(sheet, C(255, 247, 220), C(222, 190, 134), 90f); Line(sheet, C(92, 60, 28), Ow); }
+            for (int i = 0; i < 4; ++i)                                                                 // 글줄(마지막 줄은 짧게)
+            {
+                float y = 0.34f + 0.11f * i, x2 = i == 3 ? 0.5f : 0.7f;
+                Seg(P(0.29f, y), P(x2, y), C(130, 92, 56, 200), Math.Max(1.2f, _s.Width * 0.045f));
+            }
+            Roller(R(0.12f, 0.08f, 0.76f, 0.15f));
+            Roller(R(0.12f, 0.77f, 0.76f, 0.15f));
+            float bx = 0.74f, by = 0.3f, br = 0.2f;                                                     // 오른쪽 위 금빛 배지 + 느낌표
+            Oval(R(bx - br, by - br + 0.03f, br * 2f, br * 2f), C(0, 0, 0, 90));
+            using (GraphicsPath badge = new GraphicsPath())
+            {
+                badge.AddEllipse(R(bx - br, by - br, br * 2f, br * 2f));
+                Fill(badge, C(255, 232, 130), C(214, 128, 24), 90f); Line(badge, C(110, 56, 10), Ow);
+            }
+            Ring(R(bx - br * 0.74f, by - br * 0.74f, br * 1.48f, br * 1.48f), C(255, 250, 210, 170), 1f);
+            using (GraphicsPath bar = Rr(R(bx - 0.032f, by - br * 0.62f, 0.064f, br * 0.8f), 0.02f * _s.Width)) { Fill(bar, C(120, 56, 8), C(84, 34, 4), 90f); }
+            Oval(R(bx - 0.04f, by + br * 0.34f, 0.08f, 0.08f), C(96, 42, 6));
+            Oval(R(bx - br * 0.7f, by - br * 0.82f, br * 0.8f, br * 0.5f), C(255, 255, 255, 120));
+            Sparkle(0.16f, 0.5f, 0.05f, C(255, 245, 190, 210));
         }
 
         // ------------------------------------------------------------------ 상점: 줄무늬 차양과 진열대

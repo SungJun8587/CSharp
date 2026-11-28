@@ -263,7 +263,7 @@ namespace GameViewer.App.Render
             else { long o = now - _endMs; k = o < OutMs - 280 ? 1f : Math.Max(0f, (OutMs - o) / 280f); }
             if (k <= 0f) return;
             float ease = 1f - (1f - k) * (1f - k);
-            float w = 380f, h = 60f, x = (v.Width - w) / 2f, y = 54f - (1f - ease) * 30f;
+            float w = 420f, h = 68f, x = (v.Width - w) / 2f, y = 54f - (1f - ease) * 30f;
 
             Color accent, accent2; string title, sub;
             if (!outro) { if (r.IsPlace) { accent = Color.FromArgb(96, 200, 214); accent2 = Color.FromArgb(176, 236, 240); } else { accent = Color.FromArgb(255, 150, 60); accent2 = Color.FromArgb(255, 226, 150); } title = _name; sub = null; }
@@ -307,22 +307,22 @@ namespace GameViewer.App.Render
                 float ph = outro ? 0f : (now / 110f - i) % 3f;
                 if (ph < 0f) ph += 3f;
                 int al = outro ? 230 : (int)(70 + 185 * (1f - ph / 3f));
-                float bx = x + 16f + i * 13f, by = y + h / 2f - 2f;
+                float bx = x + 18f + i * 14f, by = y + h / 2f - 3f;
                 PointF[] ch = { new PointF(bx, by - 11f), new PointF(bx + 11f, by), new PointF(bx, by + 11f), new PointF(bx + 4.5f, by) };
                 g.FillPolygon(_res.Brush(Al(al), accent.R, accent.G, accent.B), ch);
             }
 
-            float tx0 = x + 68f;
-            _res.OutlinedText(g, outro ? (sub ?? "") : (r.Npc != null ? "G U I D E" : r.IsPlace ? "M O V E" : "B O S S   R U S H"), _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
-            _res.OutlinedText(g, title, _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 24f, _left);
+            float tx0 = x + 72f;
+            _res.OutlinedText(g, outro ? (sub ?? "") : (r.Npc != null ? (r.Caption.Length > 0 ? r.Caption : "G U I D E") : r.IsPlace ? "M O V E" : "B O S S   R U S H"), _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
+            _res.OutlinedText(g, title, _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 27f, _left);
             if (outro) return;
 
-            g.DrawString(_lastDist.ToString("0") + "m", _res.Big, _res.Brush(Al(255), 255, 232, 190), new RectangleF(x + w - 124f, y + 6f, 112f, 22f), _right);
-            if (etaSec > 0f) g.DrawString("약 " + Math.Max(1, (int)Math.Round(etaSec)) + "초", _res.Small, _res.Brush(Al(215), 235, 205, 175), new RectangleF(x + w - 124f, y + 29f, 112f, 16f), _right);
-            float px = x + 5f, pw = w - 10f, py = y + h - 7f, fw = pw * _lastProg;                                          // 진행 막대 + 앞쪽 반짝임
-            g.FillRectangle(_res.Brush(Al(150), 0, 0, 0), px, py, pw, 5f);
+            g.DrawString(_lastDist.ToString("0") + "m", _res.Big, _res.Brush(Al(255), 255, 232, 190), new RectangleF(x + w - 134f, y + 7f, 122f, 24f), _right);
+            if (etaSec > 0f) g.DrawString("약 " + Math.Max(1, (int)Math.Round(etaSec)) + "초", _res.Small, _res.Brush(Al(215), 235, 205, 175), new RectangleF(x + w - 134f, y + 32f, 122f, 16f), _right);
+            float px = x + 5f, pw = w - 10f, py = y + h - 9f, fw = pw * _lastProg;                                          // 진행 막대 + 앞쪽 반짝임
+            g.FillRectangle(_res.Brush(Al(150), 0, 0, 0), px, py, pw, 6f);
             using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(px, py, Math.Max(2f, fw), 6f), Color.FromArgb(Al(255), 255, 110, 40), Color.FromArgb(Al(255), 255, 214, 120), LinearGradientMode.Horizontal))
-                g.FillRectangle(pb, px, py, fw, 5f);
+                g.FillRectangle(pb, px, py, fw, 6f);
             g.FillEllipse(_res.Brush(Al((int)(110 + 100 * pulse)), 255, 240, 200), px + fw - 5f, py - 2.5f, 10f, 10f);
             long since = _t0 >= 0 ? now - _t0 : 0;
             int ha = (int)Math.Max(60f, 200f - since / 40f);                                                              // 처음엔 또렷하다가 옅어지는 멈춤 안내

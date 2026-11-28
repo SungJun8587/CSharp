@@ -50,8 +50,11 @@ public sealed partial class BattleZone
         public uint Any => EquipDropRow.AnySlot;
         public bool CanWear(uint group, uint tier) => _equips.CanWear(group, tier);
         public bool Owns(uint group, uint tier) => BattleZone.Owns(_player, group, tier);
-        public void Grant(uint group, uint tier) => _player.EquipOwned[group] |= (byte)(1 << (int)tier);
+        public void Grant(uint group, uint tier) => BattleZone.GiveEquip(_player, group, tier);
     }
+
+    /// <summary>그 부위/단계의 장비를 갖게 한다(입히지는 않는다). 드롭, 운영 명령, 퀘스트 보상이 같이 쓴다.</summary>
+    private static void GiveEquip(ZonePlayer player, uint slot, uint tier) => player.EquipOwned[slot] |= (byte)(1 << (int)tier);
 
     private static bool Owns(ZonePlayer player, uint slot, uint tier) => (player.EquipOwned[slot] & (1 << (int)tier)) != 0;
 
@@ -78,7 +81,7 @@ public sealed partial class BattleZone
             }
             if (Owns(player, s, (uint)tier))
                 continue;
-            player.EquipOwned[s] |= (byte)(1 << (int)tier);
+            GiveEquip(player, s, (uint)tier);
             player.SaveDirty = true;
             ++given;
         }

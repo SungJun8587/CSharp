@@ -56,6 +56,26 @@ public sealed class ZonePlayer : ZoneEntity
     /// <summary>장신구 획득 보너스(경험치/공적치)의 정수로 떨어지지 않은 나머지(천분의 몇). 접속 동안만 들고 있으며 저장하지 않는다(1 미만이라 잃어도 무방).</summary>
     internal uint ExpBonusCarry, MeritBonusCarry;
 
+    /// <summary>퀘스트 진행(받은 것/끝낸 것). 존 스레드에서만 바꾼다. 서버가 판정하며 클라이언트는 알림으로만 본다.</summary>
+    public readonly QuestBook Quest = new QuestBook();
+
+    /// <summary>퀘스트 상태를 다시 훑어야 하는가(사건 훅이 세어 표시한다)와 다음 정기 훑기 시각(존 논리 시간).</summary>
+    internal bool QuestDirty;
+    internal ulong QuestNextMs;
+
+    /// <summary>일일 정리를 마친 KST 날짜(0 = 아직). 날짜가 바뀐 때만 정리하러 돈다.</summary>
+    internal uint QuestDay;
+
+    /// <summary>보상 자리가 없어 자동 완료가 막힌 퀘스트들(막혔다는 알림을 퀘스트마다 한 번만 보낸다. 자리가 나면 다음 훑기에서 저절로 끝난다). 없으면 null.</summary>
+    internal List<uint>? QuestBlocked;
+
+    /// <summary>이번 훑기에서 퀘스트를 끝냈으니 훑기가 끝날 때 한 번 바로 저장한다(연쇄로 여러 개 끝나도 저장은 한 번).</summary>
+    internal bool QuestSaveNow;
+
+    /// <summary>퀘스트 표가 없는 서버가 입장 때 받은 퀘스트 기록을 그대로 들고 있다가 저장할 때 돌려준다(진행이 지워지지 않게).</summary>
+    internal List<Game.ZoneCommon.QuestRecord>? QuestKeepActive;
+    internal List<Game.ZoneCommon.QuestDoneRecord>? QuestKeepDone;
+
     /// <summary>쌓은 공적치(누적). 진급해도 줄지 않고 다음 계급의 요구량과 견준다. 존 스레드에서만 바꾼다.</summary>
     public uint Merit { get; internal set; }
 

@@ -1,10 +1,10 @@
-XlsxConverter stamp v4 exe=639313657467303672/639313657467303672
+XlsxConverter stamp v4 exe=639314454580227740/639314454580227740
 xlsx=K:\GitHub\CSharp\Game\GameData
 out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Definitions.xlsx=639312682447288549/10184;Equip.xlsx=639313537455771222/12048;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639313592278601317/22310;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;World.xlsx=639313639905974308/312616;
+src=Definitions.xlsx=639312682447288549/10184;Equip.xlsx=639313537455771222/12048;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639313592278601317/22310;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;Quest.xlsx=639314450501423319/24424;World.xlsx=639313670806538553/309358;
 K:\GitHub\CSharp\Game\GameData\Equip.json
 K:\GitHub\CSharp\Game\GameData\EquipDrop.json
 K:\GitHub\CSharp\Game\GameData\Accessory.json
@@ -31,6 +31,9 @@ K:\GitHub\CSharp\Game\GameData\PackageReward.json
 K:\GitHub\CSharp\Game\GameData\PetTier.json
 K:\GitHub\CSharp\Game\GameData\PetLevel.json
 K:\GitHub\CSharp\Game\GameData\PetFood.json
+K:\GitHub\CSharp\Game\GameData\Quest.json
+K:\GitHub\CSharp\Game\GameData\QuestObjective.json
+K:\GitHub\CSharp\Game\GameData\QuestReward.json
 K:\GitHub\CSharp\Game\GameData\Spawn.json
 K:\GitHub\CSharp\Game\GameData\ZoneRule.json
 K:\GitHub\CSharp\Game\GameData\Block.json
@@ -63,6 +66,9 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\PackageReward.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetTier.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetLevel.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\PetFood.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Quest.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\QuestObjective.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\QuestReward.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Spawn.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\ZoneRule.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Block.gen.cs

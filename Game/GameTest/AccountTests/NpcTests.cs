@@ -70,7 +70,7 @@ internal static class NpcTests
         PetData? pets = currencies == null ? null : GameDataLoader.LoadPets(data, currencies);
         NpcData? loaded = pets == null ? null : GameDataLoader.LoadNpcs(data, pets);
         Program.Check("NPC 데이터: Npc.json 로드(죽림 노인이 존 1 에서 1단계 판다를 준다)", loaded != null && loaded.Find(1) != null && loaded.Find(1)!.ZoneId == 1 && loaded.Find(1)!.PetTier == 1 && loaded.IsGiftTier(1));
-        Program.Check("NPC 데이터: 이야기만 하는 NPC(Talk), 상인(Shop), 훈련교관(Promote)은 선물 단계가 없다", loaded != null && loaded.Find(2) != null && loaded.Find(2)!.ZoneId == 2 && loaded.Find(2)!.PetTier == 0 && loaded.Find(3) != null && loaded.Find(3)!.ZoneId == 1 && loaded.Find(3)!.PetTier == 0 && loaded.Find(4) != null && loaded.Find(4)!.Kind == NpcKind.Promote && loaded.Find(4)!.ZoneId == 1 && loaded.Find(4)!.PetTier == 0 && loaded.Count == 4);
+        Program.Check("NPC 데이터: 이야기만 하는 NPC(Talk), 상인(Shop), 훈련교관(Promote)은 선물 단계가 없다", loaded != null && loaded.Find(2) != null && loaded.Find(2)!.ZoneId == 2 && loaded.Find(2)!.PetTier == 0 && loaded.Find(3) != null && loaded.Find(3)!.ZoneId == 1 && loaded.Find(3)!.PetTier == 0 && loaded.Find(4) != null && loaded.Find(4)!.Kind == NpcKind.Promote && loaded.Find(4)!.ZoneId == 1 && loaded.Find(4)!.PetTier == 0 && loaded.Find(5) != null && loaded.Find(5)!.Kind == NpcKind.Talk && loaded.Find(5)!.ZoneId == 1 && loaded.Find(5)!.PetTier == 0 && loaded.Count == 5);
         Program.Check("NPC 데이터: 없는 파일은 빈 데이터로 구동", GameDataLoader.LoadNpcs(Path.Combine(Path.GetTempPath(), "no-npc-" + Guid.NewGuid().ToString("N")), pets!) is NpcData empty && empty.Count == 0);
     }
 
