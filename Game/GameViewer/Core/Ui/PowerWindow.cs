@@ -63,11 +63,7 @@ namespace GameViewer.Core.Ui
     public sealed class PowerView : UiWidget
     {
         public const int MaxShownPaths = 5;
-        private const float W = 328;
-        private static readonly UiRect Header = new UiRect(0, 0, W, 50);
-        private static readonly UiRect SourceBox = new UiRect(0, 56, W, 106);
-        private static readonly UiRect TermBox = new UiRect(0, 168, W, 106);
-        private static readonly UiRect PathBox = new UiRect(0, 280, W, 156);
+        private const float BaseH = 436;                 // 칸이 빠듯하게 들어가는 높이. 뷰가 이보다 크면 남는 높이를 상자들에 나눠 준다
         private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
         private static readonly UiTextStyle Section = new UiTextStyle(12, UiTheme.Accent, UiAlign.Left, true);
         private static readonly UiTextStyle Name15 = new UiTextStyle(15, UiTheme.TextTitle, UiAlign.Left, true);
@@ -105,24 +101,27 @@ namespace GameViewer.Core.Ui
             UiRect o = AbsBounds;
             if (!b.Known)
             {
-                c.Text(b.Message.Length > 0 ? b.Message : "서버에서 전투력 정보를 받는 중입니다.", new UiRect(o.X, o.Y + 60, W, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Center, false, true));
+                c.Text(b.Message.Length > 0 ? b.Message : "서버에서 전투력 정보를 받는 중입니다.", new UiRect(o.X, o.Y + 60, o.W, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Center, false, true));
                 return;
             }
 
-            UiRect h = At(o, Header);
+            float W = o.W, extra = Math.Max(0f, o.H - BaseH), e1 = (float)Math.Floor(extra * 0.2f), pitch = extra > 0 ? 18f + (float)Math.Floor(e1 / 4f) : 18f;
+            UiRect h = At(o, new UiRect(0, 0, W, 50));
             Box(c, h);
             c.Text(b.HeroName, new UiRect(h.X + 12, h.Y + 7, 150, 20), Name15);
             c.Text("Lv " + b.Level.ToString(CultureInfo.InvariantCulture), new UiRect(h.X + 12, h.Y + 28, 150, 18), Lv12);
             c.Text("전투력", new UiRect(h.X + 150, h.Y + 4, W - 162, 14), CpLabel);
             c.Text(b.Total == 0 ? "-" : b.Total.ToString("N0", CultureInfo.InvariantCulture), new UiRect(h.X + 150, h.Y + 12, W - 162, 36), CpValue);
 
-            DrawBreakdown(c, At(o, SourceBox), "출처별 전투력", b.Sources);
-            DrawBreakdown(c, At(o, TermBox), "항목별 기여", b.Terms);
-            DrawPaths(c, At(o, PathBox), b);
+            float sy = 56, th = 106 + e1, ty = sy + th + 6;
+            DrawBreakdown(c, At(o, new UiRect(0, sy, W, th)), "출처별 전투력", b.Sources, pitch);
+            DrawBreakdown(c, At(o, new UiRect(0, ty, W, th)), "항목별 기여", b.Terms, pitch);
+            float py = ty + th + 6;
+            DrawPaths(c, At(o, new UiRect(0, py, W, o.H - py)), b);
         }
 
         /// <summary>제목 + 쌓은 막대 + 범례(2열 3행: 점, 이름, 값, 몫).</summary>
-        private static void DrawBreakdown(IUiCanvas c, UiRect r, string title, List<UiPowerPart> parts)
+        private static void DrawBreakdown(IUiCanvas c, UiRect r, string title, List<UiPowerPart> parts, float pitch)
         {
             Box(c, r);
             c.Text(title, new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
@@ -147,11 +146,11 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < parts.Count && i < 6; ++i)
             {
                 UiPowerPart p = parts[i];
-                float cx = r.X + 10 + (i % 2) * 158, cy = r.Y + 50 + (i / 2) * 18;
+                float colw = (r.W - 20) / 2f, cx = r.X + 10 + (i % 2) * colw, cy = r.Y + 52 + (i / 2) * pitch;
                 c.Fill(new UiRect(cx, cy + 4, 8, 8), p.Value > 0 ? p.Color : unchecked((int)0xFF3A424C), 4);
                 c.Text(p.Name, new UiRect(cx + 13, cy, 44, 16), Dim11);
-                c.Text(p.Value > 0 ? Num(p.Value) : "-", new UiRect(cx + 50, cy, 64, 16), new UiTextStyle(12, p.Value > 0 ? UiTheme.Text : UiTheme.Disabled, UiAlign.Right, true));
-                c.Text(PercentText(p.Value, sum), new UiRect(cx + 114, cy, 36, 16), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Right));
+                c.Text(p.Value > 0 ? Num(p.Value) : "-", new UiRect(cx + colw - 112, cy, 64, 16), new UiTextStyle(12, p.Value > 0 ? UiTheme.Text : UiTheme.Disabled, UiAlign.Right, true));
+                c.Text(PercentText(p.Value, sum), new UiRect(cx + colw - 48, cy, 36, 16), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Right));
             }
         }
 
@@ -175,11 +174,12 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < n; ++i)
             {
                 UiPowerPath p = b.Paths[i];
-                UiRect row = new UiRect(r.X + 10, r.Y + 28 + i * 25, r.W - 20, 23);
+                float rp = Math.Max(25f, Math.Min(34f, (r.H - 38f) / Math.Max(1, MaxShownPaths))), rh = rp - 2f;
+                UiRect row = new UiRect(r.X + 10, r.Y + 28 + i * rp, r.W - 20, rh);
                 c.Fill(row, i % 2 == 0 ? UiTheme.Row : UiTheme.RowAlt, 4);
-                c.Fill(new UiRect(row.X + 6, row.Y + 8, 8, 8), p.Color, 4);
-                c.Text(p.Label, new UiRect(row.X + 20, row.Y, row.W - 112, 13), new UiTextStyle(12, UiTheme.Text));
-                if (p.Sub.Length > 0) c.Text(p.Sub, new UiRect(row.X + 20, row.Y + 12, row.W - 112, 11), new UiTextStyle(10, p.Ready ? UiTheme.Good : UiTheme.TextDim));
+                c.Fill(new UiRect(row.X + 6, row.Y + (row.H - 8) / 2, 8, 8), p.Color, 4);
+                c.Text(p.Label, new UiRect(row.X + 20, row.Y + (row.H - 23) / 2, row.W - 112, 13), new UiTextStyle(12, UiTheme.Text));
+                if (p.Sub.Length > 0) c.Text(p.Sub, new UiRect(row.X + 20, row.Y + (row.H - 23) / 2 + 12, row.W - 112, 11), new UiTextStyle(10, p.Ready ? UiTheme.Good : UiTheme.TextDim));
                 c.Text(PetView2.DeltaText(p.Delta), new UiRect(row.Right - 86, row.Y, 80, row.H), new UiTextStyle(13, p.Delta > 0 ? UiTheme.Good : p.Delta < 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right, true));
             }
         }

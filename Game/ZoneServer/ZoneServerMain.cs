@@ -129,6 +129,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         CombatPowerData? combatPowerData = null;
         PetData? petData = null;
         ShopData? shopData = null;
+        AttendanceData? attendanceData = null;
         NpcData? npcData = null;
         RankData? rankData = null;
         EquipData? equipData = null;
@@ -157,6 +158,15 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 petData = GameDataLoader.LoadPets(options.GameDataDir, currencyData);
             if (currencyData != null && consumableData != null)
                 shopData = GameDataLoader.LoadShop(options.GameDataDir, currencyData, consumableData, levelData);
+            if (currencyData != null && consumableData != null)
+            {
+                attendanceData = GameDataLoader.LoadAttendance(options.GameDataDir, currencyData, consumableData);
+                if (attendanceData == null)
+                {
+                    LogManager.Error("[ZoneServerMain] attendance data load failed. dir={0}", options.GameDataDir);
+                    return false;
+                }
+            }
             if (petData != null)
                 npcData = GameDataLoader.LoadNpcs(options.GameDataDir, petData);
             rankData = GameDataLoader.LoadRanks(options.GameDataDir, levelData);
@@ -172,9 +182,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 return false;
             }
 
-            questData = GameDataLoader.LoadQuests(options.GameDataDir,
-                GameDataLoader.QuestRefsOf(options.GameDataDir, heroData!, monsterData!, dropData!, consumableData!, petData!, npcData!, rankData!, levelData!),
-                currencyData!, consumableData!);
+            QuestRefs questRefs = GameDataLoader.QuestRefsOf(options.GameDataDir, heroData!, monsterData!, dropData!, consumableData!, petData!, npcData!, rankData!, levelData!);
+            EquipData equipRef = equipData!;
+            AccessoryData accessoryRef = accessoryData!;
+            questRefs.HasEquip = (slot, tier) => equipRef.Enabled && equipRef.CanWear(slot, tier);
+            questRefs.HasAccessory = (kind, tier) => accessoryRef.Enabled && accessoryRef.CanWear(kind, tier);
+            questData = GameDataLoader.LoadQuests(options.GameDataDir, questRefs, currencyData!, consumableData!);
             if (questData == null)
             {
                 LogManager.Error("[ZoneServerMain] quest data load failed. dir={0}", options.GameDataDir);
@@ -215,6 +228,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             zone.Ranks = rankData!;
             if (questData != null)
                 zone.Quests = questData;
+            if (attendanceData != null)
+                zone.Attendance = attendanceData;
             zone.Equips = equipData!;
             zone.EquipDrops = equipDropData!;
             if (accessoryData != null)

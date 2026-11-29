@@ -11,7 +11,7 @@ public static class PlayerStateCopy
         PlayerState c = new PlayerState
         {
             CharId = s.CharId, HeroId = s.HeroId, HasVitals = s.HasVitals, Hp = s.Hp, Mp = s.Mp,
-            ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp, Rank = s.Rank, Merit = s.Merit,
+            ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp, Rank = s.Rank, Merit = s.Merit, BagStep = s.BagStep,
         };
         foreach (KeyValuePair<uint, uint> kv in s.Wallet)
             c.Wallet.Add(kv);
@@ -33,6 +33,7 @@ public static class PlayerStateCopy
         foreach (QuestRecord q in s.Quests)
             c.Quests.Add(q.Clone());
         c.QuestsDone.AddRange(s.QuestsDone);
+        c.Attendance.AddRange(s.Attendance);
         return c;
     }
 }

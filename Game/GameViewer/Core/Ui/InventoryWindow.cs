@@ -5,6 +5,7 @@
 using System;
 using System.Globalization;
 using Core.Ui;
+using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
@@ -19,7 +20,7 @@ namespace GameViewer.Core.Ui
         private readonly UiBagView _view;
         private readonly UiIconView _icon;
         private readonly UiLabel _name, _kind, _price, _empty;
-        private readonly UiButton _use, _discard;
+        private readonly UiButton _use, _discard, _expand;
         private readonly Func<UiEquipInfo> _equip;
         private readonly Action<int, int> _wearEquip;
         private readonly IUiAccessorySource _acc;
@@ -38,25 +39,29 @@ namespace GameViewer.Core.Ui
             _view = new UiBagView(bag, equip, acc != null ? (Func<UiAccessoryInfo>)acc.Get : null);
             _sub = Add(new UiTabBar(SubNames, new UiRect(UiWindowSize.Pad, 70, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 24), OnSub));       // 장비 탭에서만 보이는 부위 보기
             _sub.Visible = false;
-            _grid = Add(new UiSlotGrid(20, 100, 6, _view) { Cell = 50, Gap = 4 });
+            const float Cell = 46, Gap = 3, GridW = 7 * Cell + 6 * Gap, PanelW = UiWindowSize.TallW - 2 * UiWindowSize.Pad;
+            _grid = Add(new UiSlotGrid((UiWindowSize.TallW - GridW) / 2, 100, 7, _view) { Cell = Cell, Gap = Gap });       // 7 x 6 = 42칸(끝까지 확장한 크기)이 정보 칸 위에 들어간다, 가운데에 둔다
             _grid.Fit();
             _grid.SelectChanged = delegate { Refresh(); };
             _grid.Activate = UseSlot;
             _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source != _grid) return; int a = _view.Real(p.Index), b = _view.Real(to); if (a >= 0 && b >= 0 && a != b) _backend.Move(a, b); };
             _grid.DroppedOutside = OnDroppedOutside;
 
-            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 372, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 76)));
-            _icon = info.Add(new UiIconView(new UiRect(10, 10, 56, 56)));
-            _name = info.Add(new UiLabel("", new UiRect(76, 6, 244, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
-            _kind = info.Add(new UiLabel("", new UiRect(76, 26, 244, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _price = info.Add(new UiLabel("", new UiRect(76, 42, 244, 16), new UiTextStyle(11, UiTheme.Gold)));
-            _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(14, 10, 300, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
-            _use = info.Add(new UiButton("사용", new UiRect(162, 46, 76, 24), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
-            _discard = info.Add(new UiButton("버리기", new UiRect(244, 46, 76, 24), delegate { ConfirmDiscard(_grid.Selected); }));
+            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 402, PanelW, 84)));
+            _icon = info.Add(new UiIconView(new UiRect(12, 14, 56, 56)));
+            _name = info.Add(new UiLabel("", new UiRect(80, 8, PanelW - 92, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
+            _kind = info.Add(new UiLabel("", new UiRect(80, 30, PanelW - 92, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _price = info.Add(new UiLabel("", new UiRect(80, 48, PanelW - 92, 16), new UiTextStyle(11, UiTheme.Gold)));
+            _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(16, 12, PanelW - 32, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            _use = info.Add(new UiButton("사용", new UiRect(PanelW - 10 - 80 - 6 - 80, 54, 80, 24), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
+            _discard = info.Add(new UiButton("버리기", new UiRect(PanelW - 10 - 80, 54, 80, 24), delegate { ConfirmDiscard(_grid.Selected); }));
 
-            Add(new UiButton("정렬", new UiRect(UiWindowSize.Pad, 456, 64, 26), delegate { _backend.Sort(); }));
-            Add(new UiLabel("", new UiRect(86, 456, 80, 26), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left)) { TextFn = delegate { return _bag.Used.ToString(CultureInfo.InvariantCulture) + " / " + _bag.Unlocked.ToString(CultureInfo.InvariantCulture); } });
-            Add(new UiCurrencyBar(new UiRect(164, 456, 180, 26), delegate { return _wallet.List; }));
+            float row = UiWindowSize.BottomRow(UiWindowSize.TallH, 28);          // 맨 아래 줄: 정렬 | 칸 수 | 재화(재화 줄이 남는 폭을 모두 쓴다. 서로 겹치지 않는다)
+            Add(new UiButton("정렬", new UiRect(UiWindowSize.Pad, row, 56, 28), delegate { _backend.Sort(); }));
+            _expand = Add(new UiButton("", new UiRect(UiWindowSize.Pad + 62, row, 88, 28), delegate { ConfirmExpand(); }));       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
+            RefreshExpand();
+            float cx = UiWindowSize.Pad + 62 + 88 + 8;
+            Add(new UiCurrencyBar(new UiRect(cx, row, UiWindowSize.TallW - UiWindowSize.Pad - cx, 28), delegate { return _wallet.List; }));
             _bag.Changed += Refresh;
             Refresh();
         }
@@ -86,10 +91,45 @@ namespace GameViewer.Core.Ui
         /// <summary>장비 탭의 부위 보기 줄.</summary>
         public UiTabBar SubTabs { get { return _sub; } }
 
-        public override void OnUpdate(UiContext ctx) { base.OnUpdate(ctx); Refresh(); }          // 서버가 알려 준 착용/보유/실패 사유가 바로 정보 칸에 보이게
+        public override void OnUpdate(UiContext ctx)
+        {
+            base.OnUpdate(ctx);
+            IBagExpander ex = _backend as IBagExpander;
+            if (ex != null) ex.Pump();                  // 서버가 알려 준 확장 결과를 받아 알린다
+            Refresh();
+        }          // 서버가 알려 준 착용/보유/실패 사유가 바로 정보 칸에 보이게
+
+        /// <summary>가방 칸 수 버튼의 글자와 상태: 끝까지 늘렸으면 "쓴/열린"만 보이고 눌리지 않는다.</summary>
+        private void RefreshExpand()
+        {
+            string n = _bag.Used.ToString(CultureInfo.InvariantCulture) + "/" + _bag.Unlocked.ToString(CultureInfo.InvariantCulture);
+            bool can = _bag.NextCost > 0 && _backend is IBagExpander;
+            _expand.Text = can ? n + " 확장" : n;
+            _expand.Enabled = can;
+            _expand.Style = can && _wallet.Get(BagRules.CurrencyId) >= _bag.NextCost ? UiButtonStyle.Primary : UiButtonStyle.Normal;
+        }
+
+        /// <summary>확장 확인창: 비용과 늘어나는 칸 수를 보이고, 재화가 모자라면 확인창 없이 알린다. 판정은 서버가 한다.</summary>
+        private void ConfirmExpand()
+        {
+            UiManager m = Manager;
+            IBagExpander ex = _backend as IBagExpander;
+            uint cost = _bag.NextCost;
+            if (m == null || ex == null || cost == 0) return;
+            string cur = UiWallet.Name(BagRules.CurrencyId);
+            ulong have = _wallet.Get(BagRules.CurrencyId);
+            if (have < cost) { m.Toast(cur + "이(가) 부족합니다 (보유 " + have.ToString("N0", CultureInfo.InvariantCulture) + " / 필요 " + cost.ToString("N0", CultureInfo.InvariantCulture) + ")", UiTheme.Bad); return; }
+            int step = _bag.Step;
+            UiDialog.Confirm(m, "가방 확장", cur + " " + cost.ToString("N0", CultureInfo.InvariantCulture) + "개를 내고 가방을 " + BagRules.ExpandSlots + "칸 늘립니다.\n(" + BagRules.SlotsAt(step) + "칸 → " + BagRules.SlotsAt(step + 1) + "칸)", "확장",
+                delegate
+                {
+                    if (_bag.Step == step) ex.Expand(Report);           // 그 사이 단계가 바뀌었으면(다른 창에서 늘렸으면) 하지 않는다
+                });
+        }
 
         private void Refresh()
         {
+            RefreshExpand();
             int s = _view.Real(_grid.Selected);
             int es, et;
             if (_view.Equip(_grid.Selected, out es, out et)) { ShowEquip(es, et); return; }

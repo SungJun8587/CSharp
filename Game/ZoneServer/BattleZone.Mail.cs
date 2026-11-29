@@ -172,7 +172,7 @@ public sealed partial class BattleZone
         {
             if (!player.Inventory.CanAddAll(m.Rewards))
                 return MailResult.BagFull;
-            player.Inventory.TryAddAll(m.Rewards);
+            player.Inventory.AddAll(m.Rewards);
             SendInventory(player);
         }
         else

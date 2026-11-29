@@ -17,6 +17,8 @@ public sealed class QuestRefs
     public uint MaxRank;                                // 계급 번호 상한
     public uint MaxPetTier;                             // 판다 단계 상한
     public uint MaxPetLevel;                            // 판다 최대 레벨(0이면 검사하지 않는다)
+    public Func<uint, uint, bool> HasEquip = (slot, tier) => true;        // 장비 보상(부위, 단계)을 서버가 줄 수 있는가
+    public Func<uint, uint, bool> HasAccessory = (kind, tier) => true;    // 장신구 보상(종류, 단계)을 서버가 줄 수 있는가
     public float WorldSize = 1000f;                     // 존 한 변의 길이(좌표 검사)
 }
 
@@ -392,13 +394,16 @@ public sealed class QuestData
                 {
                     case Kind.TalkNpc:
                         if (!refs.HasNpc(o.TargetId)) { error = $"{oat}: unknown npc {o.TargetId}"; return false; }
+                        if (o.Count != 1) { error = $"{oat}: TalkNpc count must be 1"; return false; }
                         break;
                     case Kind.Reach:
                         if (o.ZoneId == 0 || !(o.Radius > 0f)) { error = $"{oat}: Reach needs a zone, a point and a radius"; return false; }
+                        if (o.Count != 1) { error = $"{oat}: Reach count must be 1"; return false; }
                         break;
                     case Kind.EnterRegion:
                         if (o.Target.Length == 0) { error = $"{oat}: EnterRegion needs a region name"; return false; }
                         if (o.ZoneId == 0) { error = $"{oat}: EnterRegion needs the zone (and a guide point)"; return false; }
+                        if (o.Count != 1) { error = $"{oat}: EnterRegion count must be 1"; return false; }
                         break;
                     case Kind.Kill:
                         if (o.TargetId != 0 && !refs.HasMonster(o.TargetId)) { error = $"{oat}: unknown monster {o.TargetId}"; return false; }
@@ -414,6 +419,7 @@ public sealed class QuestData
                         break;
                     case Kind.OpenWindow:
                         if (Array.IndexOf(Windows, o.Target) < 0) { error = $"{oat}: unknown window '{o.Target}'"; return false; }
+                        if (o.Count != 1) { error = $"{oat}: OpenWindow count must be 1"; return false; }
                         break;
                     case Kind.ReachLevel:
                         if (o.Count < 2 || (refs.MaxLevel != 0 && o.Count > refs.MaxLevel)) { error = $"{oat}: level must be 2..{refs.MaxLevel}"; return false; }
@@ -459,11 +465,13 @@ public sealed class QuestData
                 {
                     if (r.Count != 1) { error = $"{rat}: an equip reward is one piece (count 1)"; return false; }
                     if (r.EquipSlot >= EquipSlots || r.EquipTier > EquipTiers) { error = $"{rat}: equip slot 0..{EquipSlots - 1}, tier 1..{EquipTiers}"; return false; }
+                    if (!refs.HasEquip(r.EquipSlot, r.EquipTier)) { error = $"{rat}: the equip table cannot give slot {r.EquipSlot} tier {r.EquipTier}"; return false; }
                 }
                 if (r.IsAccessory)
                 {
                     if (r.Count != 1) { error = $"{rat}: an accessory reward is one piece (count 1)"; return false; }
                     if (r.AccKind >= AccessoryKinds || r.AccTier > AccessoryTiers) { error = $"{rat}: accessory kind 0..{AccessoryKinds - 1}, tier 1..{AccessoryTiers}"; return false; }
+                    if (!refs.HasAccessory(r.AccKind, r.AccTier)) { error = $"{rat}: the accessory table cannot give kind {r.AccKind} tier {r.AccTier}"; return false; }
                 }
                 if (r.IsCurrency)
                 {
@@ -477,6 +485,8 @@ public sealed class QuestData
                     if (r.Count > maxItemStack) { error = $"{rat}: count must be <= {maxItemStack}"; return false; }
                 }
             }
+            foreach (KeyValuePair<uint, uint> kv in q.ItemRewards)       // 같은 아이템 줄의 합도 가방 한 종류의 상한을 넘으면 안 된다(넘으면 가방에도, 우편 수령에도 못 들어간다)
+                if (kv.Value > maxItemStack) { error = $"{at}: item {kv.Key} rewards add up to {kv.Value}, above {maxItemStack}"; return false; }
         }
         error = string.Empty;
         return true;

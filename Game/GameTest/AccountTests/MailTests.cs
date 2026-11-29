@@ -90,14 +90,14 @@ internal static class MailTests
         byte[] buf = new byte[ZoneStateSave.PacketSize];
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
-        Program.Check("우편 저장: 상태 패킷 왕복", ok && ZoneStateSave.PacketSize == 616 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize) && ZoneStateSave.PacketSize < ProtocolConst.MaxServerPacketBytes && got.State.Mails.Count == 3
+        Program.Check("우편 저장: 상태 패킷 왕복", ok && ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) && ZoneStateSave.PacketSize < ProtocolConst.MaxServerPacketBytes && got.State.Mails.Count == 3
             && got.State.Mails[1].Kind == MailKind.Package && got.State.Mails[2].Claimed && got.State.Mails[0].Rewards[0].Key == 1001);
-        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize) - PlayerState.MailBlockSize] = (byte)(PlayerState.MaxMails + 1);
+        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) - PlayerState.MailBlockSize] = (byte)(PlayerState.MaxMails + 1);
         Program.Check("우편 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
 
         PlayerState copy = PlayerStateCopy.Clone(st);
         ulong[] f0 = PlayerStateFingerprint.Compute(st), f1 = PlayerStateFingerprint.Compute(copy);
-        Program.Check("우편 저장: 복사는 깊은 복사이고 지문이 같다", copy.Mails.Count == 3 && !ReferenceEquals(copy.Mails[0], st.Mails[0]) && f0[PlayerStateFingerprint.Mails] == f1[PlayerStateFingerprint.Mails] && PlayerStateFingerprint.SectionCount == 9);
+        Program.Check("우편 저장: 복사는 깊은 복사이고 지문이 같다", copy.Mails.Count == 3 && !ReferenceEquals(copy.Mails[0], st.Mails[0]) && f0[PlayerStateFingerprint.Mails] == f1[PlayerStateFingerprint.Mails] && PlayerStateFingerprint.SectionCount == 10);
         copy.Mails[0].ClaimedAt = 5;
         Program.Check("우편 저장: 받은 때가 바뀌면 지문이 바뀐다(우편 구역만)", PlayerStateFingerprint.Compute(copy)[PlayerStateFingerprint.Mails] != f0[PlayerStateFingerprint.Mails] && PlayerStateFingerprint.Compute(copy)[PlayerStateFingerprint.Wallet] == f0[PlayerStateFingerprint.Wallet]);
         copy.Mails[0].ClaimedAt = st.Mails[0].ClaimedAt; copy.Mails[0].Title += "!";

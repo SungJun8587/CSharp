@@ -61,6 +61,8 @@ public sealed class ZonePlayer : ZoneEntity
 
     /// <summary>퀘스트 상태를 다시 훑어야 하는가(사건 훅이 세어 표시한다)와 다음 정기 훑기 시각(존 논리 시간).</summary>
     internal bool QuestDirty;
+    internal ulong QuestStateKey;       // 마지막으로 훑었을 때 상태 목표가 보는 모습(레벨/계급/판다/장비/장신구)의 요약. 같으면 다음 훑기를 건너뛴다
+    internal bool QuestWantsPos;        // 마지막으로 훑었을 때 위치 목표가 남아 있었는가
     internal ulong QuestNextMs;
 
     /// <summary>일일 정리를 마친 KST 날짜(0 = 아직). 날짜가 바뀐 때만 정리하러 돈다.</summary>
@@ -73,6 +75,7 @@ public sealed class ZonePlayer : ZoneEntity
     internal bool QuestSaveNow;
 
     /// <summary>퀘스트 표가 없는 서버가 입장 때 받은 퀘스트 기록을 그대로 들고 있다가 저장할 때 돌려준다(진행이 지워지지 않게).</summary>
+    internal List<Game.ZoneCommon.PackageRecord>? PackagesKeep;     // 패키지 표가 없는 서버가 들고 있는 산 패키지 기록
     internal List<Game.ZoneCommon.QuestRecord>? QuestKeepActive;
     internal List<Game.ZoneCommon.QuestDoneRecord>? QuestKeepDone;
 
@@ -96,6 +99,9 @@ public sealed class ZonePlayer : ZoneEntity
 
     /// <summary>구매한 패키지와 받은 보상(패키지마다 한 줄). 존 스레드에서만 바꾼다.</summary>
     public System.Collections.Generic.List<Game.ZoneCommon.PackageRecord> Packages { get; } = new System.Collections.Generic.List<Game.ZoneCommon.PackageRecord>();
+    public System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord> Attendance { get; } = new System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord>();
+    /// <summary>출석 표가 없는 서버에서 입장 때 받은 기록(저장 때 그대로 돌려준다). 표가 있으면 null.</summary>
+    public System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord>? AttendanceKeep { get; set; }
 
     /// <summary>받은 우편(받은 순). 존 스레드에서만 바꾼다.</summary>
     public uint NextMailId { get; set; } = 1;      // 다음 우편 번호(지운 번호를 다시 쓰지 않도록 접속 동안 올라가기만 한다)
@@ -113,6 +119,15 @@ public sealed class ZonePlayer : ZoneEntity
 
     /// <summary>메모리 인벤토리. 접속 중에만 유지된다.</summary>
     public Inventory Inventory { get; } = new Inventory();
+
+    /// <summary>가방 확장 단계(0 = 처음 칸 수). 바꿀 때는 SetBagStep 으로 가방 칸 수도 함께 맞춘다. 존 스레드에서만 바꾼다.</summary>
+    public byte BagStep { get; private set; }
+
+    public void SetBagStep(int step)
+    {
+        BagStep = (byte)Game.ZoneCommon.BagRules.Clamp(step);
+        Inventory.Capacity = Game.ZoneCommon.BagRules.SlotsAt(BagStep);
+    }
 
     /// <summary>요청 빈도/위반 상태.</summary>
     internal RequestGuard Guard { get; } = new RequestGuard();

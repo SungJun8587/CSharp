@@ -27,6 +27,24 @@ namespace GameViewer.App.Render
             g.FillPolygon(res.Brush(fill), p);
         }
 
+        /// <summary>
+        /// 차원의 문: 가장자리를 따라 세운 타원 고리(세로로 선 문). 바깥 빛 번짐 + 어두운 테두리 + 밝은 고리 + 안쪽 소용돌이 호 두 개(천천히 돈다) + 가운데 빛.
+        /// horizontal 이면 문이 가로로 누운(N/S 가장자리) 모양이다. r 은 긴 반지름.
+        /// </summary>
+        public static void Portal(IGfx g, Resources res, float cx, float cy, float r, bool horizontal, Color accent, Color lit, long nowMs)
+        {
+            float rl = r, rs = r * 0.62f, w = horizontal ? rl : rs, h = horizontal ? rs : rl;
+            g.FillEllipse(res.Brush(Color.FromArgb(46, accent)), cx - w - 4f, cy - h - 4f, 2 * w + 8f, 2 * h + 8f);
+            g.FillEllipse(res.Brush(Color.FromArgb(120, 6, 8, 20)), cx - w, cy - h, 2 * w, 2 * h);
+            g.FillEllipse(res.Brush(Color.FromArgb(150, accent)), cx - w * 0.62f, cy - h * 0.62f, w * 1.24f, h * 1.24f);
+            g.FillEllipse(res.Brush(Color.FromArgb(190, 255, 255, 255)), cx - w * 0.26f, cy - h * 0.26f, w * 0.52f, h * 0.52f);
+            float a0 = (float)((nowMs % 3000) / 3000.0) * 360f;
+            g.DrawArc(res.Pen(Color.FromArgb(230, lit), 1.6f), cx - w * 0.6f, cy - h * 0.6f, w * 1.2f, h * 1.2f, a0, 120f);
+            g.DrawArc(res.Pen(Color.FromArgb(230, lit), 1.6f), cx - w * 0.6f, cy - h * 0.6f, w * 1.2f, h * 1.2f, a0 + 180f, 120f);
+            g.DrawEllipse(res.Pen(Color.FromArgb(230, 0, 0, 0), 4.2f), cx - w, cy - h, 2 * w, 2 * h);
+            g.DrawEllipse(res.Pen(lit, 2.4f), cx - w, cy - h, 2 * w, 2 * h);
+        }
+
         public static void Star(IGfx g, Resources res, float cx, float cy, float r, Color fill, Color outline)
         {
             PointF[] p = Star10;

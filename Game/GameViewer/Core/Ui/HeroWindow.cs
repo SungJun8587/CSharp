@@ -335,7 +335,6 @@ namespace GameViewer.Core.Ui
     public sealed class HeroInfoView : UiWidget
     {
         public const int MaxShownSkills = 8;
-        private const float W = 328;      // UiWindowSize.TallW - 2 * Pad
         private readonly IUiHeroSource _src;
         private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
         private static readonly UiTextStyle Dim12 = new UiTextStyle(12, UiTheme.TextDim);
@@ -353,16 +352,26 @@ namespace GameViewer.Core.Ui
         private static readonly UiTextStyle SkillName = new UiTextStyle(12, UiTheme.Text);
         private static readonly UiTextStyle SlotChip = new UiTextStyle(11, UiTheme.Gold, UiAlign.Right, true);
 
-        // 구역 배치(뷰 안쪽 좌표)
-        private static readonly UiRect Header = new UiRect(0, 0, W, 86);
-        private static readonly UiRect CpBox = new UiRect(172, 6, 150, 50);
-        private static readonly UiRect ExpBar = new UiRect(10, 62, W - 20, 16);
-        private static readonly UiRect RankBox = new UiRect(0, 94, W, 60);          // 계급 휘장 + 계급 이름 + 공적치 + 다음 계급까지 막대
-        private static readonly UiRect HpBar = new UiRect(0, 160, 160, 22);
-        private static readonly UiRect MpBar = new UiRect(168, 160, 160, 22);
-        private static readonly UiRect Stats = new UiRect(0, 190, W, 114);
-        private static readonly UiRect Skills = new UiRect(0, 312, W, 148);
-        private static readonly UiRect Record = new UiRect(0, 468, W, 34);
+        // 구역 배치(뷰 안쪽 좌표): 폭은 뷰 폭을 따르고, 뷰가 BaseH 보다 높으면 남는 높이를 구역 사이 간격에 나눠 준다
+        private const float BaseH = 502;
+        private const int ZHeader = 0, ZCpBox = 1, ZExpBar = 2, ZRankBox = 3, ZHpBar = 4, ZMpBar = 5, ZStats = 6, ZSkills = 7, ZRecord = 8;
+
+        private static UiRect Z(UiRect o, int z)
+        {
+            float W = o.W, g = (float)Math.Floor(Math.Max(0f, o.H - BaseH) / 6f), half = (W - 8f) / 2f;
+            switch (z)
+            {
+                case ZHeader: return new UiRect(o.X, o.Y, W, 86);
+                case ZCpBox: return new UiRect(o.X + W - 156, o.Y + 6, 150, 50);
+                case ZExpBar: return new UiRect(o.X + 10, o.Y + 62, W - 20, 16);
+                case ZRankBox: return new UiRect(o.X, o.Y + 94 + g, W, 60);          // 계급 휘장 + 계급 이름 + 공적치 + 다음 계급까지 막대
+                case ZHpBar: return new UiRect(o.X, o.Y + 160 + 2 * g, half, 22);
+                case ZMpBar: return new UiRect(o.X + half + 8f, o.Y + 160 + 2 * g, half, 22);
+                case ZStats: return new UiRect(o.X, o.Y + 190 + 3 * g, W, 114);
+                case ZSkills: return new UiRect(o.X, o.Y + 312 + 4 * g, W, 148);
+                default: return new UiRect(o.X, o.Y + 468 + 5 * g, W, 34);
+            }
+        }
 
         public HeroInfoView(IUiHeroSource source, UiRect bounds) { _src = source; Bounds = bounds; }
 
@@ -402,7 +411,7 @@ namespace GameViewer.Core.Ui
 
         private void DrawHeader(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect r = At(o, Header);
+            UiRect r = Z(o, ZHeader);
             Box(c, r);
             UiRect icon = new UiRect(r.X + 10, r.Y + 6, 56, 52);
             c.Fill(icon, UiTheme.SlotBg, 6);
@@ -413,12 +422,12 @@ namespace GameViewer.Core.Ui
             c.Text("Lv " + h.Level.ToString(CultureInfo.InvariantCulture) + (h.MaxLevel ? " (최대)" : ""), new UiRect(r.X + 76, r.Y + 36, 72, 20), Lv14);
             if (hasNick) c.Text(h.Name, new UiRect(r.X + 150, r.Y + 38, 84, 18), Dim12);                        // 영웅 종류(전사 ...)
 
-            UiRect cp = At(o, CpBox);
+            UiRect cp = Z(o, ZCpBox);
             c.Text("전투력", new UiRect(cp.X, cp.Y, cp.W, 16), CpLabel);
             c.Text(CombatPowerText(h.CombatPower), new UiRect(cp.X, cp.Y + 14, cp.W, 36), CpValue);
 
             // 경험치 막대
-            UiRect eb = At(o, ExpBar);
+            UiRect eb = Z(o, ZExpBar);
             float ratio = h.MaxLevel ? 1f : h.ExpToNext > 0 ? Math.Min(1f, h.Exp / (float)h.ExpToNext) : 0f;
             string text = h.MaxLevel ? "MAX" : h.ExpToNext > 0 ? Num(h.Exp) + " / " + Num(h.ExpToNext) + "   (" + (ratio * 100f).ToString("0.0", CultureInfo.InvariantCulture) + "%)" : "-";
             Bar(c, eb, ratio, unchecked((int)0xFFF0C860), unchecked((int)0xFFA8802C), text);
@@ -427,7 +436,7 @@ namespace GameViewer.Core.Ui
         /// <summary>계급 칸: 휘장(아이콘) / 계급 이름 / 공적치 / 다음 계급까지의 막대. 계급 표가 없거나 아직 못 받았으면 안내만 보인다.</summary>
         private void DrawRank(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect r = At(o, RankBox);
+            UiRect r = Z(o, ZRankBox);
             Box(c, r);
             if (h.RankName.Length == 0)
             {
@@ -454,7 +463,7 @@ namespace GameViewer.Core.Ui
 
         private void DrawVitals(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect hb = At(o, HpBar), mb = At(o, MpBar);
+            UiRect hb = Z(o, ZHpBar), mb = Z(o, ZMpBar);
             Bar(c, hb, h.MaxHp > 0 ? Math.Min(1f, Math.Max(0f, h.Hp / (float)h.MaxHp)) : 0f, unchecked((int)0xFFE8645A), unchecked((int)0xFF9E2F2A), "체력  " + Num(h.Hp) + " / " + Num(h.MaxHp));
             if (h.MaxMp > 0)
                 Bar(c, mb, Math.Min(1f, Math.Max(0f, h.Mp / (float)h.MaxMp)), unchecked((int)0xFF5AA0F0), unchecked((int)0xFF2A5AA8), "MP  " + Num(h.Mp) + " / " + Num(h.MaxMp));
@@ -479,7 +488,7 @@ namespace GameViewer.Core.Ui
 
         private void DrawStats(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect r = At(o, Stats);
+            UiRect r = Z(o, ZStats);
             Box(c, r);
             c.Text("능력치" + (h.StatsFromServer ? "" : "  (서버 값 대기 중)"), new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
             string[] left =
@@ -499,8 +508,9 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < 4; ++i)
             {
                 float y = r.Y + 28 + i * 21;
-                Row(c, new UiRect(r.X + 10, y, 144, 19), left[i * 2], left[i * 2 + 1]);
-                Row(c, new UiRect(r.X + 174, y, 144, 19), right[i * 2], right[i * 2 + 1]);
+                float colw = (r.W - 30f) / 2f;
+                Row(c, new UiRect(r.X + 10, y, colw, 19), left[i * 2], left[i * 2 + 1]);
+                Row(c, new UiRect(r.X + 20 + colw, y, colw, 19), right[i * 2], right[i * 2 + 1]);
             }
         }
 
@@ -514,13 +524,14 @@ namespace GameViewer.Core.Ui
         /// <summary>스킬 칸 번호(0~7)의 화면 영역. 2열 4행.</summary>
         private static UiRect SkillCell(UiRect o, int i)
         {
-            UiRect r = At(o, Skills);
-            return new UiRect(r.X + 10 + (i % 2) * 158, r.Y + 28 + (i / 2) * 29, 150, 27);
+            UiRect r = Z(o, ZSkills);
+            float cw = (r.W - 30f) / 2f;
+            return new UiRect(r.X + 10 + (i % 2) * (cw + 10f), r.Y + 28 + (i / 2) * 29, cw, 27);
         }
 
         private void DrawSkills(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect r = At(o, Skills);
+            UiRect r = Z(o, ZSkills);
             Box(c, r);
             c.Text("보유 스킬  (" + h.Skills.Count.ToString(CultureInfo.InvariantCulture) + ")", new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
             int n = Math.Min(MaxShownSkills, h.Skills.Count);
@@ -542,7 +553,7 @@ namespace GameViewer.Core.Ui
 
         private void DrawRecord(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
-            UiRect r = At(o, Record);
+            UiRect r = Z(o, ZRecord);
             Box(c, r);
             float cw = (r.W - 20) / 4f;
             string[] k = { "처치", "사망", "준 피해", "받은 피해" };
@@ -560,7 +571,7 @@ namespace GameViewer.Core.Ui
         public override object TooltipKey(float ax, float ay)
         {
             UiRect o = AbsBounds;
-            if (At(o, CpBox).Contains(ax, ay)) return "cp";
+            if (Z(o, ZCpBox).Contains(ax, ay)) return "cp";
             UiHeroInfo h = _src.Get();
             int n = Math.Min(MaxShownSkills, h.Skills.Count);
             for (int i = 0; i < n; ++i)

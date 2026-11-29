@@ -66,6 +66,8 @@ namespace GameViewer.Tests
             T.Check(k.Look == 1 && pr.Look == 2 && tk.Look == 3 && pr.TitleShown == "진급 심사관", "shop / promote / talk looks");
             k.LookOverride = 3; k.Title = "약장수";
             T.Check(k.Look == 3 && k.TitleShown == "약장수", "an explicit look and title win");
+            k.LookOverride = 4; T.Check(k.Look == 4, "the bamboo keeper look");
+            k.LookOverride = 5; T.Check(k.Look == 5, "the bamboo craftsman look");
             k.LookOverride = 9;
             T.Check(k.Look == 1, "an out of range look falls back to the kind");
             T.Check(n.AccentArgb != pr.AccentArgb && n.AccentArgb != k.AccentArgb, "each kind has its own accent");        }

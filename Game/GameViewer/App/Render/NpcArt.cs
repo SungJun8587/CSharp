@@ -11,7 +11,7 @@ namespace GameViewer.App.Render
 {
     internal sealed partial class DockIcons
     {
-        public const int NpcLooks = 4;
+        public const int NpcLooks = 7;
 
         private static readonly Color NpcOl = Color.FromArgb(255, 40, 28, 22);
         private float NpcOw { get { return Math.Max(0.8f, _s.Width * 0.021f); } }
@@ -34,6 +34,15 @@ namespace GameViewer.App.Render
         /// <summary>대화창 초상: grade 1 이면 머리와 어깨를 확대해 칸에 꽉 차게, 0 이면 전신.</summary>
         private void NpcPortrait(RectangleF r, int grade, int look)
         {
+            Bitmap face = NpcSprites.Get(look, true);
+            if (grade == 1 && face != null)                                                   // 이미지 초상: 칸의 위쪽 가운데에 정사각형으로
+            {
+                float fs = Math.Min(r.Width, r.Height);
+                InterpolationMode im0 = _g.InterpolationMode; _g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                _g.DrawImage(face, new RectangleF(r.X + (r.Width - fs) / 2f, r.Y, fs, fs));
+                _g.InterpolationMode = im0;
+                return;
+            }
             if (grade != 1) { Npc(look, 0f); return; }
             float side = Math.Min(r.Width, r.Height), big = side * 1.85f;
             RectangleF keep = _s;
@@ -53,6 +62,15 @@ namespace GameViewer.App.Render
 
         private void Npc(int look, float bob)
         {
+            Bitmap sp = NpcSprites.Get(look, false);
+            if (sp != null)                                                                   // 이미지 그림: 발밑 기준으로 1.2 배(코드 그림과 키를 맞춘다)
+            {
+                float big = _s.Height * 1.2f, feet = _s.Y + _s.Height * (0.92f + bob);
+                InterpolationMode im0 = _g.InterpolationMode; _g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                _g.DrawImage(sp, new RectangleF(_s.X + _s.Width / 2f - big / 2f, feet - big * 0.92f, big, big));
+                _g.InterpolationMode = im0;
+                return;
+            }
             float hy = 0.31f + bob;
             Color skA = C(246, 214, 176), skB = C(222, 176, 134);
             Floor(0.17f, 0.89f, 0.66f, 0.11f);

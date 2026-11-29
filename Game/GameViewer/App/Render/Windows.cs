@@ -35,7 +35,7 @@ namespace GameViewer.App.Render
         public static RectangleF MapCloseRect(ViewState v)
         {
             RectangleF w = MapWindow(v);
-            return new RectangleF(w.Right - 44f, w.Y + 8f, 30f, 30f);
+            return new RectangleF(w.Right - 40f, w.Y + 10f, 26f, 26f);
         }
 
         public static RectangleF MapArea(ViewState v)
@@ -146,10 +146,10 @@ namespace GameViewer.App.Render
                     g.DrawImage(icon, new RectangleF(cx - isz / 2f, cy - isz / 2f - 3f, isz, isz));
                     g.InterpolationMode = oldIm;
                 }
-                if (boss || m.Zoom >= 1.8f)
+                if (!boss && m.Zoom >= 1.8f)          // 보스 이름은 아래 보스 표시가 그린다(같은 자리에 두 번 겹쳐 쓰지 않는다)
                 {
-                    string nm = (boss ? "★ " : "") + d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "") + (tier != StrengthTier.Unknown ? "  [" + MonsterStrength.Label(tier) + "]" : "");
-                    _res.OutlinedText(g, nm, _res.Small, boss ? Color.FromArgb(255, 226, 140) : StrengthColors.Of(tier, Color.FromArgb(255, 204, 198)), cx, icon != null ? cy + isz / 2f - 1f : cy - 7f, _center);
+                    string nm = d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "") + (tier != StrengthTier.Unknown ? "  [" + MonsterStrength.Label(tier) + "]" : "");
+                    _res.OutlinedText(g, nm, _res.Small, StrengthColors.Of(tier, Color.FromArgb(255, 204, 198)), cx, icon != null ? cy + isz / 2f - 1f : cy - 7f, _center);
                 }
             }
             // 장애물: 그림자 + 위가 밝은 그라데이션 + 윤곽
@@ -530,7 +530,7 @@ namespace GameViewer.App.Render
             g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y + 1f, cw, ch), _center);
         }
 
-        /// <summary>월드 경계의 관문: 가장자리 빛 띠 + 바깥을 가리키는 화살표 + 건너편 존 이름 칩.</summary>
+        /// <summary>월드 경계의 관문: 가장자리 빛 띠 + 차원의 문 아이콘 + 건너편 존 이름 칩.</summary>
         private void MapGate(IGfx g, GameData d, ZoneGate gt, MapProjection m, RectangleF area)
         {
             float cx, cy; ZoneGates.CenterOf(gt, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY, out cx, out cy);
@@ -543,18 +543,9 @@ namespace GameViewer.App.Render
             g.DrawLine(_res.Pen(Color.FromArgb(80, ac), 9f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
             g.DrawLine(_res.Pen(Color.FromArgb(160, 0, 0, 0), 4f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
             g.DrawLine(_res.Pen(lit, 2.4f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
-            float bx = gx - ox * 12f, by = gy - oy * 12f;
-            PointF[] tri = new PointF[]
-            {
-                new PointF(bx + ox * 8f, by + oy * 8f),
-                new PointF(bx - ox * 4f + ay * 7f, by - oy * 4f + ax * 7f),
-                new PointF(bx - ox * 4f - ay * 7f, by - oy * 4f - ax * 7f),
-            };
-            using (Pen o = new Pen(Color.FromArgb(220, 0, 0, 0), 2.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, tri);
-            g.FillPolygon(_res.Brush(lit), tri);
-            string name = ZoneTheme.NameOf(gt.TargetZone);
-            if (string.IsNullOrEmpty(name)) return;
-            float tw = g.MeasureString(name, _res.Small).Width + 14f, tx = gx - ox * 30f - tw / 2f, ty = gy - oy * 30f - 9f;
+            MapMarks.Portal(g, _res, gx - ox * 12f, gy - oy * 12f, 15f, ay > 0.5f ? false : true, ac, lit, Environment.TickCount);       // 차원의 문 아이콘(가장자리 안쪽)
+            string name = "차원의 문 → 존 " + gt.TargetZone + " " + ZoneTheme.NameOf(gt.TargetZone) + "  (클릭: 이동)";
+            float tw = g.MeasureString(name, _res.Small).Width + 14f, tx = gx - ox * (26f + tw / 2f) - tw / 2f, ty = gy - oy * 30f - 9f;       // W/E: 칩을 문 옆(안쪽)에 비껴 두어 문을 가리지 않는다
             tx = Math.Max(area.X + 4f, Math.Min(area.Right - tw - 4f, tx)); ty = Math.Max(area.Y + 4f, Math.Min(area.Bottom - 22f, ty));
             using (GraphicsPath p = P.RoundPath(tx, ty, tw, 18f, 9f))
             {

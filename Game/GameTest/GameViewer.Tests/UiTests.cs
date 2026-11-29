@@ -350,6 +350,46 @@ namespace GameViewer.Tests
 
         // ---------------------------------------------------------------- 가방 창
 
+        /// <summary>가방 확장: 단계별 칸 수와 비용, 확인창, 재화 부족, 끝까지 늘린 뒤의 버튼, 서버가 알려 준 단계 반영.</summary>
+        public static void BagExpand()
+        {
+            UiManager m = NewManager();
+            UiBag bag = DemoBag(42, 24); UiWallet wal = DemoWallet(); wal.Set(3, 120);
+            LocalInventoryBackend be = new LocalInventoryBackend(bag, wal);
+            m.Register(InventoryWindow.WindowId, () => new InventoryWindow(bag, wal, be));
+            InventoryWindow w = (InventoryWindow)m.Open(InventoryWindow.WindowId);
+            UiSlotGrid g = w.Grid;
+            T.Eq(6, g.Rows, "42 slots in 7 columns = 6 rows");
+            T.Check(g.SlotRect(41).Y + g.SlotRect(41).H <= 402 + w.AbsBounds.Y, "the full grid ends above the info panel");
+            Dump(m, "inventory_full");
+            UiButton ex = (UiButton)FindText(w, bag.Used + "/24 확장");
+            T.Check(ex != null && ex.Enabled, "the expand button shows used/unlocked and is enabled");
+            T.Eq(50u, bag.NextCost, "first expansion costs 50");
+
+            ClickW(m, ex);
+            T.Check(m.IsOpen("dialog"), "expand asks for confirmation");
+            m.KeyDown(27); T.Eq(24, bag.Unlocked, "cancel keeps the bag size"); T.Eq(120ul, wal.Get(3), "cancel keeps the currency");
+            ClickW(m, ex); m.KeyDown(13); Tick(m, 16);
+            T.Eq(30, bag.Unlocked, "confirm opens 6 more slots"); T.Eq(70ul, wal.Get(3), "the first expansion costs 50"); T.Eq(1, bag.Step, "the step is 1");
+            T.Check(!bag.GetSlot(29).Locked && bag.GetSlot(30).Locked, "slots up to 30 are open, the rest stay locked");
+
+            ex = (UiButton)FindText(w, bag.Used + "/30 확장");
+            T.Check(ex != null, "the button follows the new size");
+            ClickW(m, ex);                                              // 두 번째는 100: 70 으로는 모자란다 -> 확인창 없이 알린다
+            T.Check(!m.IsOpen("dialog") && bag.Unlocked == 30 && wal.Get(3) == 70, "not enough currency: no dialog, nothing changes");
+            wal.Set(3, 500);
+            ClickW(m, ex); m.KeyDown(13); Tick(m, 16);
+            ex = (UiButton)FindText(w, bag.Used + "/36 확장");
+            ClickW(m, ex); m.KeyDown(13); Tick(m, 16);
+            T.Check(bag.Unlocked == 42 && bag.Step == 3 && wal.Get(3) == 500 - 100 - 150, "the third expansion costs 150; the bag is 42 slots");
+            T.Eq(0u, bag.NextCost, "no cost after the last step");
+            T.Check(FindText(w, bag.Used + "/42 확장") == null && !((UiButton)FindText(w, bag.Used + "/42")).Enabled, "after the last step the button only shows the count");
+
+            // 서버가 알려 준 단계가 열린 칸 수를 정한다
+            bag.SetStep(1); T.Eq(30, bag.Unlocked, "SetStep reflects the server's step");
+            bag.SetStep(99); T.Eq(42, bag.Unlocked, "SetStep clamps to the maximum");
+        }
+
         public static void InventoryScreen()
         {
             UiManager m = NewManager();
@@ -357,8 +397,8 @@ namespace GameViewer.Tests
             m.Register(InventoryWindow.WindowId, () => new InventoryWindow(bag, wal, new LocalInventoryBackend(bag)));
             InventoryWindow w = (InventoryWindow)m.Open(InventoryWindow.WindowId);
             UiSlotGrid g = w.Grid;
-            T.Eq(5, g.Rows, "30 slots in 6 columns = 5 rows");
-            T.Check(Math.Abs(g.Bounds.W - (6 * 50 + 5 * 4)) < 0.01f, "grid width from cell size");
+            T.Eq(5, g.Rows, "30 slots in 7 columns = 5 rows");
+            T.Check(Math.Abs(g.Bounds.W - (7 * 46 + 6 * 3)) < 0.01f, "grid width from cell size");
 
             // 선택 / 툴팁
             UiRect s0 = g.SlotRect(0);
@@ -426,7 +466,7 @@ namespace GameViewer.Tests
             // 키보드 / 정렬 / 선택 정보
             g.SelectSlot(0);
             m.KeyDown(39); T.Eq(1, g.Selected, "arrow right moves the selection");
-            m.KeyDown(40); T.Eq(7, g.Selected, "arrow down moves by a row");
+            m.KeyDown(40); T.Eq(1 + g.Columns, g.Selected, "arrow down moves by a row");
             ClickW(m, FindText(w, "정렬")); T.Check(bag.Id[0] != 0, "sort compacts items to the front");
             m.Close(InventoryWindow.WindowId); T.Check(bag.Filter == null, "closing resets the filter");
             // 창을 닫은 뒤에도 모델은 계속 쓸 수 있다(이벤트 구독 해제)
@@ -727,6 +767,35 @@ namespace GameViewer.Tests
             mail = 0; c.Clear(); m.Draw(c); T.Check(!c.HasText("2"), "badge disappears at zero");
             m.PointerMove(r0.CenterX, r0.CenterY); c.Clear(); m.Draw(c); T.Check(c.HasText("가"), "hover shows the label");
             m.Dock.Visible = false; T.Check(!m.PointerMove(r0.CenterX, r0.CenterY), "hidden dock takes no input");
+            DockCollapseTests();
+        }
+
+        private static void DockCollapseTests()
+        {
+            UiManager m = NewManager();
+            int n = 0;
+            int[] rows = { 0, 0, 0, 1, 1, 2 };
+            for (int i = 0; i < rows.Length; ++i) m.Dock.Add("b" + i, UiIconKind.Bag, delegate { ++n; }).Row = rows[i];
+            m.Dock.Collapsible = true; m.Dock.Columns = 3;
+            UiRect a0 = m.Dock.RectOf(0, m.Width), a2 = m.Dock.RectOf(2, m.Width), a3 = m.Dock.RectOf(3, m.Width), a4 = m.Dock.RectOf(4, m.Width), a5 = m.Dock.RectOf(5, m.Width);
+            T.Check(Math.Abs(a3.X - a0.X) < 0.01f && a3.Y > a0.Y && Math.Abs(a5.Y - (a0.Y + 2 * (UiDock.Size + UiDock.Gap))) < 0.01f, "rows stack downward from the same first column");
+            T.Check(a4.X > a3.X && Math.Abs(a2.Right - m.Dock.HandleRect(m.Width).X + UiDock.HandleGap) < 0.01f, "items fill a row from the left and the full row ends at the handle");
+            T.Check(Math.Abs(m.Dock.HandleRect(m.Width).H - m.Dock.GridHeight()) < 0.01f && m.Dock.GridHeight() > 3 * UiDock.Size, "the handle is as tall as the grid");
+            T.Check(Math.Abs(m.Dock.LeftEdge(m.Width) - (a0.X - UiDock.TrayPad)) < 0.01f, "left edge includes the tray padding");
+            Click(m, a5.CenterX, a5.CenterY); T.Eq(1, n, "a button on the third row works while expanded");
+            UiRect h = m.Dock.HandleRect(m.Width);
+            Click(m, h.CenterX, h.CenterY); T.Check(m.Dock.Collapsed, "clicking the handle collapses the row");
+            RecordingCanvas c = new RecordingCanvas();
+            for (int i = 0; i < 20; ++i) { Tick(m, 20); c.Clear(); m.Draw(c); }
+            T.Check(m.Dock.Slide >= 1f, "the row has slid fully away");
+            T.Check(m.Dock.RectOf(0, m.Width).X >= m.Width, "buttons are off screen when collapsed");
+            T.Check(Math.Abs(m.Dock.LeftEdge(m.Width) - (a0.X - UiDock.TrayPad)) < 0.01f, "left edge does not move while sliding");
+            Click(m, a0.CenterX, a0.CenterY); T.Eq(1, n, "collapsed buttons take no clicks");
+            T.Check(m.Dock.RectOf(5, m.Width).X >= m.Width, "every row slides off together");
+            m.Dock.Toggle();
+            for (int i = 0; i < 20; ++i) { Tick(m, 20); c.Clear(); m.Draw(c); }
+            T.Check(!m.Dock.Collapsed && m.Dock.Slide <= 0f && Math.Abs(m.Dock.RectOf(0, m.Width).X - a0.X) < 0.01f, "toggling again slides it back");
+            Click(m, a0.CenterX, a0.CenterY); T.Eq(2, n, "buttons work again");
         }
 
         public static void RendererOption()

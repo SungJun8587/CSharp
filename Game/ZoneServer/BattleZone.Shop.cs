@@ -95,15 +95,15 @@ public sealed partial class BattleZone
             return ShopBuyResult.LimitReached;
 
         ulong cost = (ulong)p.Price * quantity;
-        player.Wallet.TryGetValue(p.CurrencyId, out uint have);
-        if (have < cost)
-            return ShopBuyResult.NotEnough;
+        SpendCheck sc = CheckSpend(player, p.CurrencyId, cost);
+        if (sc != SpendCheck.Ok)
+            return sc == SpendCheck.NotEnough ? ShopBuyResult.NotEnough : ShopBuyResult.Unknown;
 
         ulong count = (ulong)p.Count * quantity;
         if (count > GameConsts.MaxItemStack || !player.Inventory.TryAdd(p.ItemId, (uint)count, out _))
             return ShopBuyResult.BagFull;
 
-        player.Wallet[p.CurrencyId] = (uint)(have - cost);
+        SpendCurrency(player, p.CurrencyId, cost);
         if (p.DailyLimit != 0)
             RecordShopBuy(player, p.Id, today, used + quantity);
         player.SaveDirty = true;

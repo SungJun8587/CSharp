@@ -35,6 +35,7 @@ namespace GameViewer.Core.Logic
         /// <summary>지금 이 NPC 의 이야기 상태: 선물을 받을 수 있음 / 레벨 부족 / 이미 받음(선물이 없는 NPC 도 Done).</summary>
         public static NpcTalkState State(NpcRow n, GameData d, WorldModel w)
         {
+            if (n.IsGate) return NpcTalkState.Ready;
             if (n.IsPromote)
             {
                 RankRow next = NextRank(d, w);

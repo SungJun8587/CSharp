@@ -28,6 +28,8 @@ public static class Program
         if (only == null || "npc".Contains(only, StringComparison.OrdinalIgnoreCase)) NpcTests.Run();
         if (only == null || "rank".Contains(only, StringComparison.OrdinalIgnoreCase)) RankTests.Run();
         if (only == null || "shop".Contains(only, StringComparison.OrdinalIgnoreCase)) ShopTests.Run();
+        if (only == null || "bag".Contains(only, StringComparison.OrdinalIgnoreCase)) BagTests.Run();
+        if (only == null || "attendance".Contains(only, StringComparison.OrdinalIgnoreCase)) AttendanceTests.Run();
         if (only == null || "admin".Contains(only, StringComparison.OrdinalIgnoreCase)) AdminTests.Run();
         if (only == null || "combatsim".Contains(only, StringComparison.OrdinalIgnoreCase)) CombatSimTests.Run();
         if (only == null || "equip".Contains(only, StringComparison.OrdinalIgnoreCase)) EquipTests.Run();

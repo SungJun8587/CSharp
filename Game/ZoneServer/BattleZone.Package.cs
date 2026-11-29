@@ -20,8 +20,14 @@ public sealed partial class BattleZone
         return -1;
     }
 
-    private static void SnapshotPackages(ZonePlayer player, PlayerState st)
+    private void SnapshotPackages(ZonePlayer player, PlayerState st)
     {
+        if (_shop.PackageCount == 0)
+        {
+            // 패키지 표가 없는 서버: 입장 때 받은 기록(이미 산 패키지)을 그대로 돌려준다.
+            RecordKeep.Return(player.PackagesKeep, st.Packages, PlayerState.MaxPackages);
+            return;
+        }
         foreach (PackageRecord r in player.Packages)
         {
             if (st.Packages.Count >= PlayerState.MaxPackages)
@@ -34,8 +40,14 @@ public sealed partial class BattleZone
     private void RestorePackages(ZonePlayer player, PlayerState? restore)
     {
         player.Packages.Clear();
+        player.PackagesKeep = null;
         if (restore == null)
             return;
+        if (_shop.PackageCount == 0)
+        {
+            player.PackagesKeep = RecordKeep.Keep(restore.Packages);
+            return;
+        }
         foreach (PackageRecord r in restore.Packages)
         {
             ShopData.Package? p = _shop.FindPackage(r.PackageId);
@@ -119,9 +131,9 @@ public sealed partial class BattleZone
             return PackageResult.AlreadyOwned;
         if (player.Level < pkg.MinLevel)
             return PackageResult.LevelLow;
-        player.Wallet.TryGetValue(pkg.CurrencyId, out uint have);
-        if (have < pkg.Price)
-            return PackageResult.NotEnough;
+        SpendCheck sc = CheckSpend(player, pkg.CurrencyId, pkg.Price);
+        if (sc != SpendCheck.Ok)
+            return sc == SpendCheck.NotEnough ? PackageResult.NotEnough : PackageResult.Unknown;
         if (player.Packages.Count >= PlayerState.MaxPackages)
             return PackageResult.Unknown;       // 검증이 막으므로 오지 않는 경로
 
@@ -129,7 +141,7 @@ public sealed partial class BattleZone
         if (!CanGrantRewards(player, now))
             return PackageResult.BagFull;
 
-        player.Wallet[pkg.CurrencyId] = have - pkg.Price;
+        SpendCurrency(player, pkg.CurrencyId, pkg.Price);
         SendCurrency(player, pkg.CurrencyId, 0);
         player.Packages.Add(new PackageRecord(pkg.Id, 0));
         granted = GrantRewards(player, pkg, now);
@@ -216,7 +228,7 @@ public sealed partial class BattleZone
         player.Packages[idx] = new PackageRecord(pkg.Id, mask);
         if (items.Count != 0)
         {
-            player.Inventory.TryAddAll(items);
+            player.Inventory.AddAll(items);                 // CanGrantRewards 로 이미 확인했다
             SendInventory(player);
         }
         foreach (uint cid in currencies)

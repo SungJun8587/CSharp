@@ -139,14 +139,11 @@ public sealed partial class BattleZone
             return SkillOpResult.NotForSale;
         if (player.Level < u.UnlockLevel)
             return SkillOpResult.LevelTooLow;
-        // 존 서버는 Currency 표에 있는(몬스터 보상으로 얻는) 재화만 쓴다. 결제로 얻는 유료 재화는 Gateway/DB 거래로만 바꾼다.
-        if (_currencies.MaxOf(u.PriceCurrencyId) == 0 || _currencies.IsPaid(u.PriceCurrencyId))
-            return SkillOpResult.Unknown;
-        player.Wallet.TryGetValue(u.PriceCurrencyId, out uint have);
-        if (have < u.Price)
-            return SkillOpResult.NotEnough;
+        SpendCheck sc = CheckSpend(player, u.PriceCurrencyId, u.Price);
+        if (sc != SpendCheck.Ok)
+            return sc == SpendCheck.NotEnough ? SkillOpResult.NotEnough : SkillOpResult.Unknown;
 
-        player.Wallet[u.PriceCurrencyId] = have - u.Price;
+        SpendCurrency(player, u.PriceCurrencyId, u.Price);
         player.Skills[skillId] = FirstOpenShopSlot(player, hero);        // 열려 있는 빈 상점 칸이 있으면 바로 끼운다
         return SkillOpResult.Ok;
     }

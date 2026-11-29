@@ -134,10 +134,19 @@ namespace GameViewer.Core
         /// <summary>상점 상품 구매를 요청한다(quantity 묶음). 결과는 ZcShopBuyRes 로 온다(World.LastShopBuy).</summary>
         public bool BuyProduct(uint productId, ushort quantity) { return State == SessionState.InZone && quantity >= 1 && Send(ZcShopBuyReq.ToBytes(productId, quantity)); }
 
+        /// <summary>가방을 한 단계 늘리겠다고 요청한다(재화는 서버가 낸다). 결과는 ZcBagExpandRes 로 온다(World.LastBagExpand).</summary>
+        public bool ExpandBag() { return State == SessionState.InZone && Send(ZcBagExpandReq.ToBytes()); }
+
         /// <summary>패키지 요청: 구매(Buy), 보상 하나 받기(Claim + no), 받을 수 있는 보상 모두 받기(ClaimAll). 결과는 ZcPackageRes 로 온다(World.LastPackageRes).</summary>
         public bool SendPackage(PackageOp op, uint packageId, uint no) { return State == SessionState.InZone && Send(ZcPackageReq.ToBytes(op, packageId, no)); }
 
         /// <summary>상점 상태(오늘 남은 구매 수, 산 패키지의 받은 보상)를 다시 받는다. 상점 창을 열 때 부른다.</summary>
+        /// <summary>출석 현황을 요청한다. 답은 ZcAttendanceNotify 로 온다(World.Attendance).</summary>
+        public bool RequestAttendanceState() { return State == SessionState.InZone && Send(ZcAttendanceStateReq.ToBytes()); }
+
+        /// <summary>출석을 요청한다(eventId 0 = 오늘 할 수 있는 이벤트 전부). 결과는 ZcAttendanceRes 로 온다(World.LastAttendanceRes).</summary>
+        public bool CheckInAttendance(uint eventId) { return State == SessionState.InZone && Send(ZcAttendanceReq.ToBytes(eventId)); }
+
         public bool RequestShopState() { return State == SessionState.InZone && Send(ZcShopStateReq.ToBytes()); }
 
         /// <summary>관리(치트) 명령을 요청한다. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. set 이면 value 로 지정하고 아니면 더한다.</summary>

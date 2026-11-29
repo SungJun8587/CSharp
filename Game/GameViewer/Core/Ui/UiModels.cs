@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Core.Ui;
+using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
@@ -101,6 +102,7 @@ namespace GameViewer.Core.Ui
         public readonly uint[] Id;
         public readonly uint[] Cnt;
         public int Unlocked;
+        public int Step;                            // 가방 확장 단계(0 = 처음 칸 수). 서버가 알려 준 값을 SetStep 으로 반영한다
         public readonly ItemCatalog Catalog;
         public ItemKind? Filter;                    // 탭 필터: 가방 창(UiBagView)은 그 종류의 아이템만 앞에서부터 보여 준다(다른 종류는 아예 감춘다)
         public event Action Changed;
@@ -109,6 +111,17 @@ namespace GameViewer.Core.Ui
         {
             Catalog = catalog; Id = new uint[capacity]; Cnt = new uint[capacity]; Unlocked = Math.Min(unlocked, capacity);
         }
+
+        /// <summary>확장 단계를 반영한다: 열린 칸 수(Unlocked)가 그 단계의 칸 수가 된다(칸 수 표 안에서만).</summary>
+        public void SetStep(int step)
+        {
+            Step = BagRules.Clamp(step);
+            int n = Math.Min(BagRules.SlotsAt(Step), Id.Length);
+            if (n != Unlocked) { Unlocked = n; Notify(); }
+        }
+
+        /// <summary>다음 확장의 비용(재화는 BagRules.CurrencyId). 끝까지 늘렸으면 0.</summary>
+        public uint NextCost { get { return BagRules.CostToNext(Step); } }
 
         public int SlotCount { get { return Id.Length; } }
         public int Used { get { int n = 0; for (int i = 0; i < Unlocked; ++i) if (Id[i] != 0) ++n; return n; } }
@@ -358,10 +371,26 @@ namespace GameViewer.Core.Ui
 
     // ---------------------------------------------------------------- 데모용 로컬 백엔드
 
-    public sealed class LocalInventoryBackend : IInventoryBackend
+    /// <summary>가방 확장을 요청하는 백엔드(IInventoryBackend 와 함께 구현한다). 결과는 done 으로 돌려준다. Pump 는 서버 결과를 기다리는 구현이 매 갱신 때 부른다.</summary>
+    public interface IBagExpander
     {
-        private readonly UiBag _bag;
-        public LocalInventoryBackend(UiBag bag) { _bag = bag; }
+        void Expand(Action<UiResult> done);
+        void Pump();
+    }
+
+    public sealed class LocalInventoryBackend : IInventoryBackend, IBagExpander
+    {
+        private readonly UiBag _bag; private readonly UiWallet _wallet;
+        public LocalInventoryBackend(UiBag bag, UiWallet wallet = null) { _bag = bag; _wallet = wallet; }
+        public void Pump() { }
+        public void Expand(Action<UiResult> done)
+        {
+            uint cost = _bag.NextCost;
+            if (cost == 0) { done(UiResult.Fail("더 늘릴 수 없습니다")); return; }
+            if (_wallet != null && !_wallet.Spend(BagRules.CurrencyId, cost)) { done(UiResult.Fail(UiWallet.Name(BagRules.CurrencyId) + "이(가) 부족합니다")); return; }
+            _bag.SetStep(_bag.Step + 1);
+            done(UiResult.Success("가방이 " + _bag.Unlocked + "칸이 되었습니다"));
+        }
         public void Move(int from, int to) { _bag.Move(from, to); }
         public void Sort() { _bag.Sort(); }
         public void Use(int slot, Action<UiResult> done)

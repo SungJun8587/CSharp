@@ -40,6 +40,7 @@ public sealed class QuestBook
     {
         public uint QuestId;
         public uint Day;
+        public QuestData.Quest Def = null!;         // 이 진행의 퀘스트 정의(표는 바뀌지 않으므로 훑을 때마다 표에서 다시 찾지 않는다)
         public readonly ushort[] Value = new ushort[QuestData.MaxObjectives];
     }
 
@@ -117,7 +118,7 @@ public sealed class QuestBook
                 continue;
             if (q.Daily && day != today)
                 continue;
-            Progress p = new Progress { QuestId = id, Day = day };
+            Progress p = new Progress { QuestId = id, Day = day, Def = q };
             for (int i = 0; i < q.Objectives.Count && i < value.Length; ++i)
                 p.Value[i] = (ushort)Math.Min((uint)value[i], q.Objectives[i].Count);
             _active.Add(p);
@@ -145,7 +146,7 @@ public sealed class QuestBook
         Result r = CanOpen(q, level, today);
         if (r != Result.Ok)
             return r;
-        Progress p = new Progress { QuestId = questId, Day = today };
+        Progress p = new Progress { QuestId = questId, Day = today, Def = q };
         _active.Add(p);
         SyncOne(q, p, snap);
         return Result.Ok;
@@ -179,14 +180,11 @@ public sealed class QuestBook
     }
 
     /// <summary>목표를 모두 채운 퀘스트의 ID 를 모은다(표의 순서가 아니라 받은 순서).</summary>
-    public void Finished(QuestData data, List<uint> into)
+    public void Finished(List<uint> into)
     {
         foreach (Progress p in _active)
-        {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q != null && IsFinished(q, p))
+            if (IsFinished(p.Def, p))
                 into.Add(p.QuestId);
-        }
     }
 
     /// <summary>
@@ -257,8 +255,7 @@ public sealed class QuestBook
         int changed = 0;
         for (int i = _active.Count - 1; i >= 0; --i)
         {
-            QuestData.Quest? q = data.Find(_active[i].QuestId);
-            if (q != null && q.Daily && _active[i].Day != today)
+            if (_active[i].Def.Daily && _active[i].Day != today)
             {
                 _active.RemoveAt(i);
                 ++changed;
@@ -299,15 +296,13 @@ public sealed class QuestBook
     /// 수를 세는 사건: Kill/UseSkill/Pickup/UseItem/BuyItem/BuySkill 은 amount 만큼, TalkNpc 는 1회로 센다.
     /// 목표의 대상이 0 이면 아무 것이나 센다(TalkNpc 는 대상이 정해져 있다). 다른 종류의 목표는 건드리지 않는다.
     /// </summary>
-    public void Count(QuestData data, QuestData.Kind kind, uint targetId, uint amount = 1)
+    public void Count(QuestData.Kind kind, uint targetId, uint amount = 1)
     {
         if (amount == 0 || _active.Count == 0)
             return;
         foreach (Progress p in _active)
         {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q == null)
-                continue;
+            QuestData.Quest q = p.Def;
             for (int i = 0; i < q.Objectives.Count; ++i)
             {
                 QuestData.Objective o = q.Objectives[i];
@@ -321,13 +316,11 @@ public sealed class QuestBook
     }
 
     /// <summary>창을 열었다(클라이언트가 알린다). 그 창을 여는 목표를 채운다.</summary>
-    public void OpenWindow(QuestData data, string window)
+    public void OpenWindow(string window)
     {
         foreach (Progress p in _active)
         {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q == null)
-                continue;
+            QuestData.Quest q = p.Def;
             for (int i = 0; i < q.Objectives.Count; ++i)
                 if (q.Objectives[i].Kind == QuestData.Kind.OpenWindow && q.Objectives[i].Target == window)
                     Set(p, i, q.Objectives[i].Count, q.Objectives[i].Count);
@@ -335,13 +328,11 @@ public sealed class QuestBook
     }
 
     /// <summary>위치 목표(Reach, EnterRegion): 그 존의 목표 원 안에 있으면 채운다. 서버가 아는 위치로만 부른다.</summary>
-    public void Position(QuestData data, uint zoneId, float x, float y)
+    public void Position(uint zoneId, float x, float y)
     {
         foreach (Progress p in _active)
         {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q == null)
-                continue;
+            QuestData.Quest q = p.Def;
             for (int i = 0; i < q.Objectives.Count; ++i)
             {
                 QuestData.Objective o = q.Objectives[i];
@@ -355,13 +346,11 @@ public sealed class QuestBook
     }
 
     /// <summary>진행 중인 퀘스트에 그 존의 위치 목표가 하나라도 남아 있는가(서버가 위치를 훑을지 정하는 데 쓴다. 다른 존의 목표는 세지 않는다).</summary>
-    public bool WantsPosition(QuestData data, uint zoneId)
+    public bool WantsPosition(uint zoneId)
     {
         foreach (Progress p in _active)
         {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q == null)
-                continue;
+            QuestData.Quest q = p.Def;
             for (int i = 0; i < q.Objectives.Count; ++i)
                 if ((q.Objectives[i].Kind == QuestData.Kind.Reach || q.Objectives[i].Kind == QuestData.Kind.EnterRegion) && q.Objectives[i].ZoneId == zoneId && p.Value[i] < q.Objectives[i].Count)
                     return true;
@@ -370,14 +359,10 @@ public sealed class QuestBook
     }
 
     /// <summary>상태 목표(레벨, 계급, 판다, 장비, 장신구)를 지금 모습으로 채운다. 레벨/계급/판다/장비/장신구가 바뀔 때 부른다.</summary>
-    public void Sync(QuestData data, QuestSnapshot snap)
+    public void Sync(QuestSnapshot snap)
     {
         foreach (Progress p in _active)
-        {
-            QuestData.Quest? q = data.Find(p.QuestId);
-            if (q != null)
-                SyncOne(q, p, snap);
-        }
+            SyncOne(p.Def, p, snap);
     }
 
     private void SyncOne(QuestData.Quest q, Progress p, QuestSnapshot s)

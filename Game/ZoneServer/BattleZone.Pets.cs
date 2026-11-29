@@ -172,14 +172,11 @@ public sealed partial class BattleZone
             return PetOpResult.NotForSale;
         if (player.Level < t.UnlockLevel)
             return PetOpResult.LevelTooLow;
-        // 존 서버는 Currency 표의 재화만 차감한다. 결제로 얻는 유료 재화는 Gateway/DB 거래로만 바꾼다(스킬 구매와 같은 규칙).
-        if (_currencies.IsPaid(t.PriceCurrencyId))
-            return PetOpResult.PaidOnly;
-        player.Wallet.TryGetValue(t.PriceCurrencyId, out uint have);
-        if (have < t.Price)
-            return PetOpResult.NotEnough;
+        SpendCheck sc = CheckSpend(player, t.PriceCurrencyId, t.Price);
+        if (sc != SpendCheck.Ok)
+            return sc == SpendCheck.PaidOnly ? PetOpResult.PaidOnly : sc == SpendCheck.NotEnough ? PetOpResult.NotEnough : PetOpResult.Unknown;
 
-        player.Wallet[t.PriceCurrencyId] = have - t.Price;
+        SpendCurrency(player, t.PriceCurrencyId, t.Price);
         player.Pets.Add(tier);
         if (player.Pets.Equipped == 0)
             player.Pets.Equip(tier);        // 처음 가진 판다는 바로 장착한다

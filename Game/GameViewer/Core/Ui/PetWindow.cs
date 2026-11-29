@@ -62,7 +62,7 @@ namespace GameViewer.Core.Ui
 
     public sealed class PetView2 : UiWidget
     {
-        public const float W = 328, CardH = 176, CollY = 186, ThumbY = 208, ThumbH = 88, ThumbGap = 8, ButtonY = 308, HintY = 354;
+        public const float W = UiWindowSize.TallW - 2 * UiWindowSize.Pad, CardH = 188, CollY = 198, ThumbY = 222, ThumbH = 100, ThumbGap = 8, ButtonY = 344, HintY = 400;
         private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
         private static readonly UiTextStyle Hint = new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, false, true);
         private readonly IUiPetSource _src;
@@ -206,7 +206,7 @@ namespace GameViewer.Core.Ui
             float cw = (card.W - 24 - 3 * 6) / 4f;
             for (int i = 0; i < 4; ++i)
             {
-                UiRect chip = new UiRect(card.X + 12 + i * (cw + 6), card.Y + 132, cw, 34);
+                UiRect chip = new UiRect(card.X + 12 + i * (cw + 6), card.Y + CardH - 44, cw, 34);
                 c.Fill(chip, unchecked((int)0x66000000), 6);
                 c.Stroke(chip, unchecked((int)0x28FFFFFF), 1, 6);
                 c.Text(label[i], new UiRect(chip.X, chip.Y + 3, chip.W, 12), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Center));

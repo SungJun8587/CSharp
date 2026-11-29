@@ -29,17 +29,17 @@ namespace GameViewer.Core.Ui
         public QuestWindow(UiQuestLog log, IQuestBackend backend, IQuestGuide guide = null) : base(WindowId, "퀘스트", UiWindowSize.WideW, UiWindowSize.WideH)
         {
             _log = log; _backend = backend; _guide = guide ?? new NoQuestGuide();
-            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 42, 236, 364), 52, delegate { return _log.Quests.Count; }));
+            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 42, 236, UiWindowSize.ListH), 52, delegate { return _log.Quests.Count; }));
             _list.DrawRow = DrawRow;
             _list.SelectChanged = OnSelect;
-            UiPanel det = Add(new UiPanel(new UiRect(264, 42, 360, 328)));
-            _detail = det.Add(new UiScrollList(new UiRect(10, 8, 340, 312), 19, delegate { return _lines.Count; }) { Plain = true });
+            UiPanel det = Add(new UiPanel(new UiRect(UiWindowSize.SideX, 42, UiWindowSize.SideW, UiWindowSize.ListH - 36)));
+            _detail = det.Add(new UiScrollList(new UiRect(10, 8, UiWindowSize.SideW - 20, UiWindowSize.ListH - 36 - 16), 19, delegate { return _lines.Count; }) { Plain = true });
             _detail.DrawRow = DrawDetail;
-            _empty = Add(new UiLabel("", new UiRect(264, 200, 360, 40), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center, false, true)));
-            _go = Add(new UiButton("", new UiRect(264, 378, 360, 28), GoToSpot) { Visible = false, Style = UiButtonStyle.Primary });
-            _abandon = Add(new UiButton("포기", new UiRect(UiWindowSize.Pad, 418, 80, 28), ConfirmAbandon) { Style = UiButtonStyle.Danger });
-            _skip = Add(new UiButton("첫 걸음 건너뛰기", new UiRect(102, 418, 150, 28), ConfirmSkip));
-            Add(new UiLabel("", new UiRect(264, 418, 360, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
+            _empty = Add(new UiLabel("", new UiRect(UiWindowSize.SideX, 220, UiWindowSize.SideW, 40), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center, false, true)));
+            _go = Add(new UiButton("", new UiRect(UiWindowSize.SideX, 42 + UiWindowSize.ListH - 28, UiWindowSize.SideW, 28), GoToSpot) { Visible = false, Style = UiButtonStyle.Primary });
+            _abandon = Add(new UiButton("포기", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 80, 28), ConfirmAbandon) { Style = UiButtonStyle.Danger });
+            _skip = Add(new UiButton("첫 걸음 건너뛰기", new UiRect(102, UiWindowSize.RowY, 150, 28), ConfirmSkip));
+            Add(new UiLabel("", new UiRect(UiWindowSize.SideX, UiWindowSize.RowY, UiWindowSize.SideW, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
             { TextFn = delegate { return "진행 중 " + _log.ActiveCount + " · 완료 가능 " + _log.ReadyCount + " · 받을 수 있음 " + _log.OpenCount; } });
             _log.Changed += OnLogChanged;
             OnLogChanged();               // 첫 항목을 고르고 상세를 만든다

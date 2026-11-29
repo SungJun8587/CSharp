@@ -26,24 +26,24 @@ namespace GameViewer.Core.Ui
         public MailWindow(UiMailbox box, ItemCatalog catalog, IMailBackend backend) : base(WindowId, "우편함", UiWindowSize.WideW, UiWindowSize.WideH)
         {
             _box = box; _catalog = catalog; _backend = backend;
-            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 42, 236, 364), 58, delegate { return _box.Mails.Count; }));
+            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 42, 236, UiWindowSize.ListH), 58, delegate { return _box.Mails.Count; }));
             _list.DrawRow = DrawRow;
             _list.SelectChanged = OnSelect;
 
-            UiPanel det = Add(new UiPanel(new UiRect(264, 42, 360, 364)));
-            _title = det.Add(new UiLabel("", new UiRect(14, 10, 332, 24), new UiTextStyle(16, UiTheme.TextTitle, UiAlign.Left, true)));
-            _meta = det.Add(new UiLabel("", new UiRect(14, 36, 332, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _body = det.Add(new UiScrollList(new UiRect(14, 62, 332, 168), 19, delegate { return _lines.Count; }) { Plain = true });
+            UiPanel det = Add(new UiPanel(new UiRect(UiWindowSize.SideX, 42, UiWindowSize.SideW, UiWindowSize.ListH)));
+            _title = det.Add(new UiLabel("", new UiRect(14, 10, UiWindowSize.SideW - 28, 24), new UiTextStyle(16, UiTheme.TextTitle, UiAlign.Left, true)));
+            _meta = det.Add(new UiLabel("", new UiRect(14, 36, UiWindowSize.SideW - 28, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _body = det.Add(new UiScrollList(new UiRect(14, 62, UiWindowSize.SideW - 28, 208), 19, delegate { return _lines.Count; }) { Plain = true });
             _body.DrawRow = delegate (IUiCanvas c, int i, UiRect r, bool s, bool h) { c.Text(_lines[i], r, new UiTextStyle(13, UiTheme.Text)); };
-            _attachLabel = det.Add(new UiLabel("첨부", new UiRect(14, 240, 100, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _attach = det.Add(new UiSlotGrid(14, 260, 5, _src) { Cell = 44, Gap = 4 });
+            _attachLabel = det.Add(new UiLabel("첨부", new UiRect(14, 280, 100, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _attach = det.Add(new UiSlotGrid(14, 300, 5, _src) { Cell = 44, Gap = 4 });
             _attach.Fit();
-            _claim = det.Add(new UiButton("첨부 받기", new UiRect(226, 312, 120, 32), DoClaim) { Style = UiButtonStyle.Primary });
-            _empty = det.Add(new UiLabel("우편을 선택하세요.", new UiRect(0, 140, 360, 24), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center)));
+            _claim = det.Add(new UiButton("첨부 받기", new UiRect(UiWindowSize.SideW - 14 - 120, 352, 120, 32), DoClaim) { Style = UiButtonStyle.Primary });
+            _empty = det.Add(new UiLabel("우편을 선택하세요.", new UiRect(0, 160, UiWindowSize.SideW, 24), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center)));
 
-            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad, 418, 110, 28), delegate { _backend.ClaimAll(Report); }) { Style = UiButtonStyle.Primary });
-            _deleteRead = Add(new UiButton("읽은 우편 삭제", new UiRect(134, 418, 118, 28), delegate { ConfirmDeleteRead(); }));
-            Add(new UiLabel("", new UiRect(264, 418, 360, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
+            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 110, 28), delegate { _backend.ClaimAll(Report); }) { Style = UiButtonStyle.Primary });
+            _deleteRead = Add(new UiButton("읽은 우편 삭제", new UiRect(134, UiWindowSize.RowY, 118, 28), delegate { ConfirmDeleteRead(); }));
+            Add(new UiLabel("", new UiRect(UiWindowSize.SideX, UiWindowSize.RowY, UiWindowSize.SideW, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
             { TextFn = delegate { return "우편 " + _box.Mails.Count + "통 · 안 읽음 " + _box.Unread + " · 받을 첨부 " + _box.Unclaimed; } });
             _box.Changed += OnBoxChanged;
             Detail();

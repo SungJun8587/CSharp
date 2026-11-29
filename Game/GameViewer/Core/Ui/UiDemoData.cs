@@ -3,6 +3,7 @@
 //***************************************************************************
 using System.Collections.Generic;
 using Core.Ui;
+using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
@@ -38,6 +39,8 @@ namespace GameViewer.Core.Ui
         public IUiPowerSource PowerSource = new FixedPowerSource(new UiPowerInfo());
         public IShopBackend ShopBackend;
         public IMailBackend MailBackend;
+        public readonly UiAttendance Attendance = new UiAttendance();      // 출석 창이 보는 이벤트와 기록(서버 현황과 출석 표에서 만든다)
+        public IAttendanceBackend AttendanceBackend;
         public IQuestBackend QuestBackend = new NoQuestBackend();
         public IQuestGuide QuestGuide = new NoQuestGuide();           // 퀘스트 창의 [가기]: 안내 지점을 고르고 간다(서버에 접속하면 SessionQuestGuide)
         public System.Action QuestOpenTalk;                          // NPC 퀘스트 대화창의 [다른 이야기]: NPC 의 본래 대화창을 연다(없으면 null = 단추를 감춘다). GameCanvas 가 NPC 를 열 때마다 채운다
@@ -46,11 +49,11 @@ namespace GameViewer.Core.Ui
 
         public UiDemoData()
         {
-            Bag = new UiBag(Catalog, 30, 24);
+            Bag = new UiBag(Catalog, BagRules.Max, BagRules.Base);
             Bag.Add(1001, 12); Bag.Add(1002, 5); Bag.Add(1003, 3); Bag.Add(1005, 2); Bag.Add(1004, 2);
             Bag.Add(2001, 1); Bag.Add(2002, 1); Bag.Add(2003, 1);
             Bag.Add(3001, 130); Bag.Add(3002, 40); Bag.Add(3003, 4);
-            Wallet.Set(1, 123456); Wallet.Set(2, 320);
+            Wallet.Set(1, 123456); Wallet.Set(2, 320); Wallet.Set(BagRules.CurrencyId, 200);
             Goods.AddRange(new UiShopEntry[]
             {
                 new UiShopEntry { ItemId = 1001, Price = 50 }, new UiShopEntry { ItemId = 1002, Price = 60 }, new UiShopEntry { ItemId = 1003, Price = 260 }, new UiShopEntry { ItemId = 1005, Price = 280 },
@@ -64,9 +67,14 @@ namespace GameViewer.Core.Ui
             b.Items.Add(new UiMailItem { IsCurrency = true, Id = 1, Count = 5120 });
             UiMail c = new UiMail { Id = 3, Sender = "길드장 아르벤", Title = "내일 레이드 공지", Body = "내일 저녁 9시에 보스 레이드가 있습니다.", SentText = "2026-11-18", DaysLeft = 12, Read = true };
             Mailbox.Mails.AddRange(new UiMail[] { a, b, c });
-            InventoryBackend = new LocalInventoryBackend(Bag);
+            InventoryBackend = new LocalInventoryBackend(Bag, Wallet);
             ShopBackend = new LocalShopBackend(Bag, Wallet, Goods, DemoPackages());
             MailBackend = new LocalMailBackend(Mailbox, Bag, Wallet);
+            Attendance.Today = 1;
+            UiAttendanceEvent demo = new UiAttendanceEvent { Id = 1, Name = "7일 출석 이벤트", Desc = "7일 동안 매일 출석하면 보상을 받습니다.", Days = 7 };
+            for (uint d = 1; d <= 7; ++d) demo.Rewards.Add(new UiAttendanceReward { Day = d, IsCurrency = d % 2 == 1, Id = d % 2 == 1 ? 1u : 1001u, Count = d % 2 == 1 ? 1000u * d : 10u });
+            Attendance.Events.Add(demo);
+            AttendanceBackend = new LocalAttendanceBackend(Attendance);
         }
 
         /// <summary>서버 없이 상점 창을 볼 때 쓰는 데모 패키지(즉시 보상 + 레벨 보상, 레벨 보상은 영웅 레벨 12 기준으로 일부만 받을 수 있다).</summary>
@@ -87,6 +95,8 @@ namespace GameViewer.Core.Ui
             Catalog.AddConsumables(data);
             ServerShopBackend ss = ShopBackend as ServerShopBackend;
             if (ss != null) ss.SyncData(data);
+            ServerAttendanceBackend sa = AttendanceBackend as ServerAttendanceBackend;
+            if (sa != null) sa.SyncData(data);
         }
 
         /// <summary>가방과 재화를 데모 값이 아니라 서버가 주는 값으로 채우도록 바꾼다. 가방 창의 동작도 서버 요청으로 연결되고, 영웅 정보 창은 세션이 아는 값을 읽는다. 상점은 서버 상품/패키지를 쓴다(우편은 아직 데모다)</summary>
@@ -104,6 +114,8 @@ namespace GameViewer.Core.Ui
             ShopBackend = new ServerShopBackend(Goods, session);
             Mailbox.Mails.Clear();                                  // 데모 우편은 지우고 서버가 주는 우편함으로 채운다
             MailBackend = new ServerMailBackend(Mailbox, session);
+            Attendance.Events.Clear();                              // 데모 이벤트는 지우고 서버 데이터 표로 채운다
+            AttendanceBackend = new ServerAttendanceBackend(Attendance, session);
             QuestGuide = new SessionQuestGuide(session);
             QuestBackend = new ServerQuestBackend(QuestLog, Catalog, session, delegate { ViewerSession q = session(); return q != null ? (uint)q.World.MyLevel : 1u; });
             Bag.Clear();
@@ -118,6 +130,9 @@ namespace GameViewer.Core.Ui
             if (sm != null) sm.Sync();
         }
 
+        /// <summary>프레임마다: 서버가 알려 준 출석 현황을 출석 모델에 맞춘다(창이 닫혀 있어도 도크의 표시가 맞도록).</summary>
+        public void SyncAttendance() { AttendanceBackend.Pump(); }
+
         /// <summary>프레임마다: 서버 퀘스트 알림을 처리하고 퀘스트 목록을 서버 현황에 맞춘다(창이 닫혀 있어도 NPC 가 내줄 퀘스트를 알 수 있도록).</summary>
         public bool SyncQuest() { return QuestBackend.Pump(); }
 
@@ -130,6 +145,7 @@ namespace GameViewer.Core.Ui
             m.Register(InventoryWindow.WindowId, () => new InventoryWindow(Bag, Wallet, InventoryBackend, delegate { return EquipSource.Get(); }, WearEquip, AccessorySource));
             m.Register(ShopWindow.WindowId, () => new ShopWindow("잡화 상점", Goods, Bag, Wallet, ShopBackend));
             m.Register(NpcDialogWindow.WindowId, () => new NpcDialogWindow(NpcTalk));
+            m.Register(AttendanceWindow.WindowId, () => new AttendanceWindow(Attendance, AttendanceBackend));
             m.Register(MailWindow.WindowId, () => new MailWindow(Mailbox, Catalog, MailBackend));
             m.Register(QuestWindow.WindowId, () => new QuestWindow(QuestLog, QuestBackend, QuestGuide));
             m.Register(QuestNpcWindow.WindowId, () => new QuestNpcWindow(QuestLog, QuestBackend, NpcTalk, QuestOpenTalk));

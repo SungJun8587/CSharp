@@ -12,8 +12,8 @@ namespace GameViewer.App.Render
 {
     public sealed class NpcRenderer
     {
-        public const float Height = 2.75f;           // 머리 위(삿갓/모자 끝)까지의 높이(월드 단위)
-        private const float Side = 3.0f;             // 그림 정사각형의 한 변(월드 단위)
+        public const float Height = 4.6f;            // 머리 위(삿갓/모자 끝)까지의 높이(월드 단위)
+        private const float Side = 5.0f;             // 그림 정사각형의 한 변(월드 단위)
         private readonly Resources _res;
         public NpcRenderer(Resources res) { _res = res; }
 
@@ -28,18 +28,19 @@ namespace GameViewer.App.Render
             float sx = v.ToScreenX(n.X), sy = v.ToScreenY(n.Y), u = v.Px(1f);
             if (sx < -u * 4 || sy < -u * 4 || sx > v.Width + u * 4 || sy > v.Height + u * 6) return;
             Color ac = Accent(n);
+            float ru = u * 1.64f;
             // 발밑: 부드러운 그림자와 종류 색의 빛 고리(그 위로 작은 표식 여섯 개가 천천히 돈다)
-            g.FillEllipse(_res.Brush(70, 0, 0, 0), sx - u * 1.05f, sy - u * 0.3f, u * 2.1f, u * 0.6f);
-            g.FillEllipse(_res.Brush(26, ac.R, ac.G, ac.B), sx - u * 1.45f, sy - u * 0.5f, u * 2.9f, u * 1.0f);
-            g.DrawEllipse(_res.Pen(hover ? 230 : 110, ac.R, ac.G, ac.B, hover ? 2f : 1.2f), sx - u * 1.45f, sy - u * 0.5f, u * 2.9f, u * 1.0f);
+            g.FillEllipse(_res.Brush(70, 0, 0, 0), sx - ru * 1.05f, sy - ru * 0.3f, ru * 2.1f, ru * 0.6f);
+            g.FillEllipse(_res.Brush(26, ac.R, ac.G, ac.B), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
+            g.DrawEllipse(_res.Pen(hover ? 230 : 110, ac.R, ac.G, ac.B, hover ? 2f : 1.2f), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
             double spin = now / 2200.0 + n.Id;
             for (int k = 0; k < 6; ++k)
             {
                 double a = spin + k * Math.PI / 3.0;
-                float px = sx + (float)Math.Cos(a) * u * 1.45f, py = sy + (float)Math.Sin(a) * u * 0.5f, r = Math.Max(1.4f, u * 0.07f);
+                float px = sx + (float)Math.Cos(a) * ru * 1.45f, py = sy + (float)Math.Sin(a) * ru * 0.5f, r = Math.Max(1.4f, ru * 0.07f);
                 g.FillEllipse(_res.Brush(hover ? 230 : 140, ac.R, ac.G, ac.B), px - r, py - r, r * 2f, r * 2f);
             }
-            if (hover) g.DrawEllipse(_res.Pen(90, 255, 240, 170, 5f), sx - u * 1.45f, sy - u * 0.5f, u * 2.9f, u * 1.0f);
+            if (hover) g.DrawEllipse(_res.Pen(90, 255, 240, 170, 5f), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
 
             float side = u * Side, bob = (float)Math.Sin(now / 650.0 + n.Id * 1.7) * 0.007f;
             new DockIcons(g).DrawNpc(n.Look, new RectangleF(sx - side / 2f, sy - side * 0.94f, side, side), bob);

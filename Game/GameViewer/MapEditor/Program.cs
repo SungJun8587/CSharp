@@ -9,6 +9,15 @@ namespace Game.MapEditor;
 
 public static class Program
 {
+    private static int Zone2(string[] args)
+    {
+        if (args.Length < 2 || !Directory.Exists(args[1])) { Console.WriteLine("usage: MapEditor --zone2 <GameData folder>"); return 2; }
+        if (!Zone2Map.Install(args[1], out string err, out MapFile? m) || m == null) { Console.WriteLine("zone 2 install failed: " + err); return 1; }
+        Console.WriteLine("zone 2 written to " + Path.Combine(args[1], "Maps", "zone2.map.json") + " (" + m.Objects.Count + " objects, " + m.Spawns.Count + " spawn areas)");
+        Console.WriteLine("World.xlsx and Block.json/Spawn.json updated for zone 2. Run XlsxConverter if you want the generated tables rebuilt from World.xlsx.");
+        return 0;
+    }
+
     private static int Zone1(string[] args)
     {
         if (args.Length < 2 || !Directory.Exists(args[1])) { Console.WriteLine("usage: MapEditor --zone1 <GameData folder>"); return 2; }
@@ -36,10 +45,12 @@ public static class Program
         if (args.Length >= 1 && args[0] == "--atlas") return AtlasTool.Run(args);
         if (args.Length >= 1 && args[0] == "--sample") return Sample(args);
         if (args.Length >= 1 && args[0] == "--zone1") return Zone1(args);
+        if (args.Length >= 1 && args[0] == "--zone2") return Zone2(args);
         if (args.Length < 1)
         {
             Console.WriteLine("usage: MapEditor <map.json> [GameData folder] [zone id]");
             Console.WriteLine("       MapEditor --zone1 <GameData folder>   (builds zone 1: Maps/zone1.map.json + World.xlsx/Block.json/Spawn.json rows)");
+            Console.WriteLine("       MapEditor --zone2 <GameData folder>   (builds zone 2: Maps/zone2.map.json + World.xlsx/Block.json/Spawn.json rows)");
             Console.WriteLine("       MapEditor --sample <zone id> <out.map.json> [width height]   (test map: pond, path, plaza, forest)");
             Console.WriteLine("       MapEditor --atlas <sheet.png> [--out <folder>] [--gap N] [--min N] [--bg auto|RRGGBB] [--tol N] [--prefix name_]");
             return 2;

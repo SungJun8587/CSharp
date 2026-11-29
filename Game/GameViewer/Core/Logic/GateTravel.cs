@@ -28,6 +28,9 @@ namespace GameViewer.Core.Logic
             return GateStep.Started;
         }
 
+        /// <summary>문지기와 대화한 뒤: 관문에 닿지 않았어도 지금 바로 건너기를 시작한다(어두워지기 → Switch).</summary>
+        public void Force(long now, ZoneGate g) { if (Pending != null) return; Pending = g; _startMs = now; }
+
         /// <summary>건너편 존으로 바꾼 뒤(또는 바꾸지 못하고 포기한 뒤) 호출: 대기를 끝내고 잠시 쉰다.</summary>
         public void Arrived(long now) { Pending = null; _cooldownUntil = now + CooldownMs; }
 

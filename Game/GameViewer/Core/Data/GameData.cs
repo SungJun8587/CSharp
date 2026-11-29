@@ -20,6 +20,15 @@ namespace GameViewer.Core.Data
     public sealed class PetTierRow { public uint Tier, UnlockLevel, PriceCurrencyId, Price, Attack, AttackIntervalMs, HpBonusPermille, DefenseBonusPermille; public string Name = ""; public bool IsFree { get { return Price == 0; } } }
     /// <summary>상점 상품(Shop 표). Count 개 묶음을 CurrencyId 재화 Price 에 판다. DailyLimit 이 0이 아니면 하루에 살 수 있는 묶음 수다.</summary>
     public sealed class ShopProductRow { public uint Id, ItemId, Count = 1, CurrencyId, Price, DailyLimit; }
+    /// <summary>출석 보상 한 줄(AttendanceReward 표). 재화(CurrencyId)나 소모품(ItemId) 중 하나를 Count 만큼 준다.</summary>
+    public sealed class AttendanceRewardRow { public uint Day, CurrencyId, ItemId, Count; public bool IsCurrency { get { return CurrencyId != 0; } } }
+    /// <summary>출석 이벤트(Attendance + AttendanceReward 표). Days 일 동안 하루에 한 번 출석하고 날마다 보상이 있다.</summary>
+    public sealed class AttendanceEventRow
+    {
+        public uint Id, Days; public string Name, Desc, Title;
+        public readonly List<AttendanceRewardRow> Rewards = new List<AttendanceRewardRow>();
+        public List<AttendanceRewardRow> RewardsOf(uint day) { List<AttendanceRewardRow> l = new List<AttendanceRewardRow>(); foreach (AttendanceRewardRow r in Rewards) if (r.Day == day) l.Add(r); return l; }
+    }
     /// <summary>패키지 보상 한 줄(PackageReward 표). 재화(CurrencyId)나 소모품(ItemId) 중 하나를 Count 만큼 준다. Level 0 이면 구매 즉시, 아니면 영웅이 그 레벨 이상일 때 받는다. No 는 패키지 안의 보상 번호(1~32).</summary>
     public sealed class ShopPackageRewardRow { public uint No, Level, CurrencyId, ItemId, Count; public bool IsCurrency { get { return CurrencyId != 0; } } public uint Bit { get { return 1u << (int)(No - 1); } } }
     /// <summary>패키지 상품(Package + PackageReward 표). 캐릭터마다 한 번 산다.</summary>
@@ -97,17 +106,20 @@ namespace GameViewer.Core.Data
     public sealed class NpcRow
     {
         public uint Id, ZoneId, PetTier, MinLevel;
+        public uint TargetZone;                                // Gate(차원의 문지기)만: 이 문지기가 보내 주는 존
         public string Name = "", Kind = "";
         public float X, Y;
         public string[] Intro = new string[0];                 // 선물을 받기 전 이야기(쪽마다 한 장면)
         public string Ready = "", TooLow = "", Done = "", Thanks = "";
         public string Title = "";                              // 이름 아래에 보이는 칭호(비우면 종류에 따른 기본 칭호)
-        public int LookOverride = -1;                          // 모습 번호(0 노인, 1 상인, 2 교관, 3 약초꾼). 비우면 종류에 따라 정한다
+        public int LookOverride = -1;                          // 모습 번호(0 노인, 1 상인, 2 교관, 3 약초꾼, 4 숲지기, 5 죽공예 장인, 6 판다 돌보미). 비우면 종류에 따라 정한다
         /// <summary>NPC 의 모습 번호: 정해 주지 않으면 판다 선물은 노인, 상점은 상인, 진급은 교관, 그 밖은 약초꾼.</summary>
-        public int Look { get { return LookOverride >= 0 && LookOverride <= 3 ? LookOverride : IsPromote ? 2 : IsShop ? 1 : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? 0 : 3; } }
-        public string TitleShown { get { return Title.Length > 0 ? Title : IsPromote ? "진급 심사관" : IsShop ? "상인" : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? "판다의 벗" : "이야기꾼"; } }
+        public int Look { get { return LookOverride >= 0 && LookOverride <= 6 ? LookOverride : IsGate ? 4 : IsPromote ? 2 : IsShop ? 1 : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? 0 : 3; } }
+        public string TitleShown { get { return Title.Length > 0 ? Title : IsGate ? "차원의 문지기" : IsPromote ? "진급 심사관" : IsShop ? "상인" : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? "판다의 벗" : "이야기꾼"; } }
         /// <summary>종류 색(0xAARRGGBB): 판다 선물 금색, 상점 주황, 진급 파랑, 이야기 연초록. 월드의 이름표/발밑 고리와 대화창 초상 테두리가 같이 쓴다.</summary>
-        public int AccentArgb { get { return IsPromote ? unchecked((int)0xFF6EAAFF) : IsShop ? unchecked((int)0xFFFFB05C) : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? unchecked((int)0xFFFFD664) : unchecked((int)0xFFA0E0B0); } }
+        public int AccentArgb { get { return IsGate ? unchecked((int)0xFFC09CFF) : IsPromote ? unchecked((int)0xFF6EAAFF) : IsShop ? unchecked((int)0xFFFFB05C) : string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) ? unchecked((int)0xFFFFD664) : unchecked((int)0xFFA0E0B0); } }
+        /// <summary>차원의 문지기: ZoneLink 의 관문마다 그 앞에 서는 NPC(표에 없고 관문에서 만들어진다). 대화 뒤 TargetZone 으로 건넌다.</summary>
+        public bool IsGate { get { return TargetZone != 0 && string.Equals(Kind, "Gate", StringComparison.OrdinalIgnoreCase); } }
         public bool IsPromote { get { return string.Equals(Kind, "Promote", StringComparison.OrdinalIgnoreCase); } }
         public bool IsShop { get { return string.Equals(Kind, "Shop", StringComparison.OrdinalIgnoreCase); } }
         public bool IsPetGift { get { return string.Equals(Kind, "PetGift", StringComparison.OrdinalIgnoreCase) && PetTier != 0; } }
@@ -131,6 +143,7 @@ namespace GameViewer.Core.Data
         public readonly List<uint> PetExpToNext = new List<uint>();        // 판다 레벨 n 의 다음 레벨까지 필요 경험치(인덱스 n-1)
         public uint PetMaxLevel;                                            // PetLevel 표의 가장 높은 레벨(없으면 0)
         public readonly List<ShopProductRow> ShopProducts = new List<ShopProductRow>();            // Shop 표(표의 순서. 없으면 비어 있다)
+        public readonly List<AttendanceEventRow> AttendanceEvents = new List<AttendanceEventRow>();    // Attendance/AttendanceReward 표(표의 순서. 없으면 비어 있다)
         public readonly List<ShopPackageRow> ShopPackages = new List<ShopPackageRow>();            // Package/PackageReward 표(표의 순서. 없으면 비어 있다)
         public readonly List<QuestRow> Quests = new List<QuestRow>();                              // Quest/QuestObjective/QuestReward 표(표의 순서. 없으면 비어 있다 = 퀘스트 기능 없음)
         // ID 색인: 목록 뒤에 새로 들어온 것만 이어서 넣는다(먼저 들어온 같은 ID 가 이긴다). 목록은 읽어 들일 때만 늘어난다.
@@ -283,6 +296,22 @@ namespace GameViewer.Core.Data
                 ShopProductRow r = new ShopProductRow { Id = U(o, "Id"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")), CurrencyId = U(o, "CurrencyId"), Price = U(o, "Price"), DailyLimit = U(o, "DailyLimit") };
                 if (r.Id != 0 && r.ItemId != 0) d.ShopProducts.Add(r);
             }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Attendance", true))
+            {
+                AttendanceEventRow r = new AttendanceEventRow { Id = U(o, "Id"), Days = Math.Min(30u, U(o, "Days")) };
+                if (r.Id == 0 || r.Days == 0) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.Desc = MiniJson.Str(o, "Desc", "");
+                r.Title = MiniJson.Str(o, "Title", "");
+                d.AttendanceEvents.Add(r);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "AttendanceReward", true))
+            {
+                AttendanceEventRow ev = null;
+                foreach (AttendanceEventRow x in d.AttendanceEvents) if (x.Id == U(o, "EventId")) { ev = x; break; }
+                uint day = U(o, "Day");
+                if (ev == null || day < 1 || day > ev.Days) continue;
+                ev.Rewards.Add(new AttendanceRewardRow { Day = day, CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")) });
+            }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Package", true))
             {
                 ShopPackageRow r = new ShopPackageRow { Id = U(o, "Id"), CurrencyId = U(o, "CurrencyId"), Price = U(o, "Price"), MinLevel = U(o, "MinLevel") };
@@ -432,6 +461,8 @@ namespace GameViewer.Core.Data
                 g.TargetZone = U(o, "TargetZone"); g.TargetX = (float)MiniJson.Num(o, "TargetX", 500); g.TargetY = (float)MiniJson.Num(o, "TargetY", 500);
                 if (g.TargetZone != 0) d.Gates.Add(g);
             }
+            for (int gi = 0; gi < d.Gates.Count; ++gi)          // 관문마다 문지기 NPC 를 세운다(모든 존이 같은 규칙)
+                d.Npcs.Add(GameViewer.Core.Logic.ZoneGates.Keeper(d.Gates[gi], zoneId, gi, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY));
             // 보스 정의는 선택 사항이다 (서버가 보스 없이 구동할 수도 있으므로 파일이 없어도 경고하지 않는다).
             Dictionary<uint, BossRow> byId = new Dictionary<uint, BossRow>();
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Boss", true))

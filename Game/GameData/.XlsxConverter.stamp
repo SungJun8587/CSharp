@@ -1,10 +1,12 @@
-XlsxConverter stamp v4 exe=639314454580227740/639314454580227740
+XlsxConverter stamp v4 exe=639315289983715068/639315289983715068
 xlsx=K:\GitHub\CSharp\Game\GameData
 out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Definitions.xlsx=639312682447288549/10184;Equip.xlsx=639313537455771222/12048;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639313592278601317/22310;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;Quest.xlsx=639314450501423319/24424;World.xlsx=639313670806538553/309358;
+src=Attendance.xlsx=639315267179154657/7521;Definitions.xlsx=639315265455033018/10504;Equip.xlsx=639313537455771222/12048;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639313592278601317/22310;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;Quest.xlsx=639315266970453542/26965;World.xlsx=639315289230268456/663720;
+K:\GitHub\CSharp\Game\GameData\Attendance.json
+K:\GitHub\CSharp\Game\GameData\AttendanceReward.json
 K:\GitHub\CSharp\Game\GameData\Equip.json
 K:\GitHub\CSharp\Game\GameData\EquipDrop.json
 K:\GitHub\CSharp\Game\GameData\Accessory.json
@@ -40,6 +42,8 @@ K:\GitHub\CSharp\Game\GameData\Block.json
 K:\GitHub\CSharp\Game\GameData\Npc.json
 K:\GitHub\CSharp\Game\GameCommon\Generated\Enums.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Consts.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\Attendance.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\AttendanceReward.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Equip.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\EquipDrop.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Accessory.gen.cs

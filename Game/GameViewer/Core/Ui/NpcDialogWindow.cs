@@ -97,7 +97,7 @@ namespace GameViewer.Core.Ui
         {
             NpcRow n = _t.Npc;
             _pages.Clear(); _index = 0; _asking = false; _waiting = false; _finished = false; _shopMode = n != null && n.IsShop;
-            _accept.Text = n != null && n.IsPromote ? "진급 신청" : "맡는다";
+            _accept.Text = n != null && n.IsGate ? "건너간다" : n != null && n.IsPromote ? "진급 신청" : "맡는다";
             if (n != null)
             {
                 switch (_t.State())
@@ -165,6 +165,7 @@ namespace GameViewer.Core.Ui
         private void Accept()
         {
             if (_waiting || _finished) return;
+            if (_t.Npc != null && _t.Npc.IsGate) { if (_t.Gift != null) _t.Gift(); Close(); return; }       // 문지기: 승낙하면 바로 건넌다(서버가 판정할 일이 없다)
             _seq0 = _t.GiftSeq();
             if (_t.Gift == null || !_t.Gift()) { Finish("지금은 처리할 수 없습니다. 서버에 연결된 상태에서 다시 시도하세요."); return; }
             _waiting = true; Show();

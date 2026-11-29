@@ -45,41 +45,41 @@ namespace GameViewer.Core.Ui
             _modes = modes.ToArray();
             _tabs = Add(new UiTabBar(names.ToArray(), new UiRect(UiWindowSize.Pad, UiWindowSize.Top, 70 * names.Count, 28), delegate { OnTab(); }));
             _tabs.Badge = delegate (int i) { return i >= 0 && i < _modes.Length && _modes[i] == ModePack ? TotalClaimable() : 0; };
-            Add(new UiCurrencyBar(new UiRect(340, UiWindowSize.Top, 284, 28), delegate { return _wallet.List; }));
+            Add(new UiCurrencyBar(new UiRect(UiWindowSize.WideW - UiWindowSize.Pad - 284, UiWindowSize.Top, 284, 28), delegate { return _wallet.List; }));
 
-            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 76, 362, 338), 54, delegate { return RowCount(); }));
+            _list = Add(new UiScrollList(new UiRect(UiWindowSize.Pad, 76, 400, 378), 54, delegate { return RowCount(); }));
             _list.DrawRow = DrawRow;
             _list.SelectChanged = delegate { _rewards.Selected = -1; _rewards.ScrollTo(0, true); Detail(); };
             _list.Activate = delegate { if (Mode != ModePack && _act.Enabled) DoAction(); };      // 패키지는 더블클릭으로 사지 않는다(한 번만 살 수 있고 값이 크다)
 
             // 구매/판매 상세
-            _det = Add(new UiPanel(new UiRect(390, 76, 234, 338)));
+            _det = Add(new UiPanel(new UiRect(424, 76, 280, 378)));
             _icon = _det.Add(new UiIconView(new UiRect(14, 14, 60, 60)));
-            _name = _det.Add(new UiLabel("", new UiRect(84, 16, 142, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
-            _kind = _det.Add(new UiLabel("", new UiRect(84, 40, 142, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _desc = _det.Add(new UiLabel("", new UiRect(14, 82, 206, 72), new UiTextStyle(12, UiTheme.Text, UiAlign.Left, false, true)));
-            _limit = _det.Add(new UiLabel("", new UiRect(14, 154, 206, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _unit = _det.Add(new UiLabel("", new UiRect(14, 172, 206, 18), new UiTextStyle(12, UiTheme.TextDim)));
+            _name = _det.Add(new UiLabel("", new UiRect(84, 16, 188, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
+            _kind = _det.Add(new UiLabel("", new UiRect(84, 40, 188, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _desc = _det.Add(new UiLabel("", new UiRect(14, 82, 252, 72), new UiTextStyle(12, UiTheme.Text, UiAlign.Left, false, true)));
+            _limit = _det.Add(new UiLabel("", new UiRect(14, 154, 252, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _unit = _det.Add(new UiLabel("", new UiRect(14, 172, 252, 18), new UiTextStyle(12, UiTheme.TextDim)));
             _qty = _det.Add(new UiStepper(14, 194, delegate { Detail(); }));
-            _total = _det.Add(new UiLabel("", new UiRect(14, 228, 206, 22), new UiTextStyle(15, UiTheme.Gold, UiAlign.Right, true)));
-            _reason = _det.Add(new UiLabel("", new UiRect(14, 254, 206, 18), new UiTextStyle(12, UiTheme.Bad, UiAlign.Right)));
-            _act = _det.Add(new UiButton("구매", new UiRect(14, 282, 206, 36), DoAction) { Style = UiButtonStyle.Primary });
-            _hint = _det.Add(new UiLabel("왼쪽 목록에서 물건을 고르세요.", new UiRect(14, 14, 206, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            _total = _det.Add(new UiLabel("", new UiRect(14, 258, 252, 22), new UiTextStyle(15, UiTheme.Gold, UiAlign.Right, true)));
+            _reason = _det.Add(new UiLabel("", new UiRect(14, 284, 252, 18), new UiTextStyle(12, UiTheme.Bad, UiAlign.Right)));
+            _act = _det.Add(new UiButton("구매", new UiRect(14, 322, 252, 36), DoAction) { Style = UiButtonStyle.Primary });
+            _hint = _det.Add(new UiLabel("왼쪽 목록에서 물건을 고르세요.", new UiRect(14, 14, 252, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
 
             // 패키지 상세
-            _pdet = Add(new UiPanel(new UiRect(390, 76, 234, 338)));
+            _pdet = Add(new UiPanel(new UiRect(424, 76, 280, 378)));
             _pIcon = _pdet.Add(new UiIconView(new UiRect(14, 14, 48, 48)) { Kind = UiIconKind.Gift });
-            _pName = _pdet.Add(new UiLabel("", new UiRect(72, 16, 150, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
-            _pStatus = _pdet.Add(new UiLabel("", new UiRect(72, 40, 150, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _pDesc = _pdet.Add(new UiLabel("", new UiRect(14, 68, 206, 62), new UiTextStyle(12, UiTheme.Text, UiAlign.Left, false, true)));
-            _rewards = _pdet.Add(new UiScrollList(new UiRect(14, 134, 206, 130), 26, delegate { UiPackage p = SelPack(); return p != null ? p.Rewards.Count : 0; }));
+            _pName = _pdet.Add(new UiLabel("", new UiRect(72, 16, 196, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
+            _pStatus = _pdet.Add(new UiLabel("", new UiRect(72, 40, 196, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _pDesc = _pdet.Add(new UiLabel("", new UiRect(14, 68, 252, 62), new UiTextStyle(12, UiTheme.Text, UiAlign.Left, false, true)));
+            _rewards = _pdet.Add(new UiScrollList(new UiRect(14, 134, 252, 170), 26, delegate { UiPackage p = SelPack(); return p != null ? p.Rewards.Count : 0; }));
             _rewards.DrawRow = DrawReward;
             _rewards.Activate = delegate (int i) { ClaimOne(i); };
-            _pNote = _pdet.Add(new UiLabel("", new UiRect(14, 266, 206, 14), new UiTextStyle(10, UiTheme.TextDim)));
-            _pAct = _pdet.Add(new UiButton("구매", new UiRect(14, 282, 206, 36), DoPackAction) { Style = UiButtonStyle.Primary });
-            _pHint = _pdet.Add(new UiLabel("왼쪽 목록에서 패키지를 고르세요.", new UiRect(14, 14, 206, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            _pNote = _pdet.Add(new UiLabel("", new UiRect(14, 306, 252, 14), new UiTextStyle(10, UiTheme.TextDim)));
+            _pAct = _pdet.Add(new UiButton("구매", new UiRect(14, 322, 252, 36), DoPackAction) { Style = UiButtonStyle.Primary });
+            _pHint = _pdet.Add(new UiLabel("왼쪽 목록에서 패키지를 고르세요.", new UiRect(14, 14, 252, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
 
-            _foot = Add(new UiLabel("", new UiRect(UiWindowSize.Pad, 422, 362, 24), new UiTextStyle(11, UiTheme.TextDim)));
+            _foot = Add(new UiLabel("", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 400, 24), new UiTextStyle(11, UiTheme.TextDim)));
             _bag.Changed += OnModelChanged;
             _backend.Refresh();
             RebuildSell();

@@ -480,6 +480,57 @@ public static class Program
         return bm;
     }
 
+    private static void Zone2()
+    {
+        MapFile m = Zone2Map.Build();
+        Check(m.Validate() == null && m.ZoneId == 2 && m.Width == 500 && m.Height == 500 && m.TileSize == 2f, "zone 2 is a valid 1000x1000 map");
+        Check(MapIo.ToJson(Zone2Map.Build()) == MapIo.ToJson(Zone2Map.Build(null, 1)), "zone 2 is deterministic");
+        Check(m.Objects.Count > 3000 && m.Objects.Count < 40000, "zone 2 object count is in the intended range (" + m.Objects.Count + ")");
+        foreach (MapObject o in m.Objects) if (!m.Templates.ContainsKey(o.Template)) { Check(false, "unknown template " + o.Template); break; }
+        // 존 2 식생은 시트에서 잘라 온 그림(pine_k/tree_k/bush_k/rock_k)이고, 존 1 의 나무/바위 그림(tree_a.. pine_a.. rock_a..)은 쓰지 않는다
+        HashSet<string> used = new HashSet<string>(); foreach (MapObject o in m.Objects) used.Add(o.Template);
+        Check(used.Contains("pine_k1") && used.Contains("tree_k2") && used.Contains("rock_k2") && used.Contains("bush_k1"), "zone 2 plants its own pines, maples, rocks and shrubs");
+        Check(used.Contains("house_k3") && used.Contains("house_k5") && used.Contains("stall_k1") && used.Contains("stall_k4") && used.Contains("jar_k9") && used.Contains("jar_k5"), "zone 2 camps have market stalls and jars");
+        bool groundArt = true; foreach (TileDef d in m.TileDefs) if (!d.Sprite.StartsWith("tile_k_")) groundArt = false;
+        Check(groundArt, "zone 2 ground uses its own tile art (tile_k_*), none of zone 1's tiles");
+        Check(!used.Contains("tree_a") && !used.Contains("tree_b") && !used.Contains("tree_c") && !used.Contains("pine_a") && !used.Contains("pine_b") && !used.Contains("rock_a") && !used.Contains("rock_b") && !used.Contains("rock_c") && !used.Contains("bush_a") && !used.Contains("bush_b"), "zone 2 leaves zone 1's tree/rock sprites alone");
+        int[] counts = new int[9]; foreach (ushort t in m.Tiles) if (t < counts.Length) ++counts[t];
+        for (int id = 1; id <= 8; ++id) Check(counts[id] > 30, "zone 2 tile " + m.FindTileDef((ushort)id)?.Name + " is used (" + counts[id] + ")");
+
+        BlockMap bm = BuildBlockMap(m);
+        Vec2 gate = new Vec2(Zone2Map.GateX, Zone2Map.GateY);
+        Check(!bm.IsBlocked(gate) && !bm.IsBlocked(new Vec2(0.5f, 500f)) && !bm.IsBlocked(new Vec2(26f, 506f)), "the west gate arrival point, the opening and the herbalist's spot are walkable");
+        (string Name, float X, float Y)[] goals = { ("boss clearing", Zone2Map.BossX, Zone2Map.BossY), ("east hill", 931f, 500f), ("mushroom marsh", 880f, 800f), ("mushroom forest", 850f, 300f), ("north lookout", 840f, 120f), ("south west", 150f, 800f), ("south end", 500f, 931f), ("north west across the creek", 114f, 164f) };
+        foreach ((string Name, float X, float Y) g in goals)
+        {
+            List<Vec2> path = new List<Vec2>();
+            Check(bm.FindPath(gate, new Vec2(g.X, g.Y), path, 4_000_000) && path.Count > 1, "a path exists from the west gate to the " + g.Name);
+        }
+        MapRegion? grove = m.Regions.Find(r => r.Name == Zone2Map.BambooRegionName);
+        Check(grove != null && grove.Contains(Zone2Map.BambooNpcX, Zone2Map.BambooNpcY) && !bm.IsBlocked(new Vec2(Zone2Map.BambooNpcX, Zone2Map.BambooNpcY)), "the zone 2 bamboo grove holds a walkable spot for its keeper");
+        Check(m.Objects.FindAll(o => o.Template.StartsWith("bamboo_")).Count > 200 && m.Objects.FindAll(o => o.Template.StartsWith("bamboo_") && (o.X - Zone2Map.BambooNpcX) * (o.X - Zone2Map.BambooNpcX) + (o.Y - Zone2Map.BambooNpcY) * (o.Y - Zone2Map.BambooNpcY) < 36f).Count == 0, "the grove is full of bamboo but the keeper's clearing is empty");
+        Check(Zone2Map.BambooX != Zone1Map.BambooX || Zone2Map.BambooY != Zone1Map.BambooY, "the zone 2 grove is not where zone 1's is");
+        Check(m.Spawns.Count == 19, "19 spawn areas: 10 packs, 8 edge packs, the boss (" + m.Spawns.Count + ")");
+        foreach (SpawnArea sp in m.Spawns)
+        {
+            Check(!bm.IsBlocked(new Vec2(sp.X, sp.Y)), "zone 2 spawn " + sp.MonsterId + " at " + sp.X + "," + sp.Y + " has a walkable centre");
+            int free = 0; const int n = 12;
+            for (int i = 0; i < n; ++i) { double a = i * Math.PI * 2 / n; if (!bm.IsBlocked(new Vec2(sp.X + (float)Math.Cos(a) * sp.Radius * 0.7f, sp.Y + (float)Math.Sin(a) * sp.Radius * 0.7f))) ++free; }
+            Check(free >= 8, "zone 2 spawn " + sp.MonsterId + " at " + sp.X + "," + sp.Y + " has room around it (" + free + "/12)");
+        }
+        Check(m.Regions.Count == 5 && m.Regions.Exists(r => r.Name == Zone2Map.BambooRegionName) && m.Regions.Exists(r => r.Name == "버섯 늪") && m.Regions.Exists(r => r.Name == "약초 들판"), "zone 2 names five regions (the bamboo grove included)");
+
+        string dir = Path.Combine(Path.GetTempPath(), "mapcore_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        string err;
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "World_sample.xlsx"), Path.Combine(dir, "World.xlsx"));
+        Check(Zone2Map.Install(dir, out err, out MapFile? installed) && installed != null, "zone 2 installs (" + err + ")");
+        Check(File.Exists(Path.Combine(dir, "Maps", "zone2.map.json")) && MapIo.Load(Path.Combine(dir, "Maps", "zone2.map.json"), out err) != null, "the zone 2 map file is saved and loads back");
+        List<object?[]> rows = XlsxRows.ReadRows(Path.Combine(dir, "World.xlsx"), "Block", out err)!;
+        int z2 = 0, z7 = 0; foreach (object?[] r in rows) { if (r.Length > 0 && r[0] is double z) { if (z == 2) ++z2; if (z == 7) ++z7; } }
+        Check(z2 == BlockExport.BuildBlocks(Zone2Map.Build()).Count && z7 == 2, "World.xlsx Block: zone 2 written, zone 7 untouched (" + z2 + " / " + z7 + ")");
+        Directory.Delete(dir, true);
+    }
+
     private static void Zone1()
     {
         System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
@@ -671,7 +722,7 @@ public static class Program
 
     public static int Main()
     {
-        RoundTrip(); Hardening(); Export(); Files(); Atlas(); Xlsx(); Rotation(); Forest(); Blend(); Slicer(); SampleMapTest(); Fit(); Paint(); Zone1(); EditorLogic();
+        RoundTrip(); Hardening(); Export(); Files(); Atlas(); Xlsx(); Rotation(); Forest(); Blend(); Slicer(); SampleMapTest(); Fit(); Paint(); Zone1(); Zone2(); EditorLogic();
         Console.WriteLine("passed " + _pass + ", failed " + _fail);
         return _fail == 0 ? 0 : 1;
     }

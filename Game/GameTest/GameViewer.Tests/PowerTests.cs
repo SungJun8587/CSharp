@@ -124,6 +124,7 @@ namespace GameViewer.Tests
             T.Check(win.Bounds.W == UiWindowSize.TallW && win.Bounds.H == UiWindowSize.TallH, "power window uses the tall tier");
             RecordingCanvas c = new RecordingCanvas(); m.Draw(c);
             T.Check(c.HasText("전사") && c.HasText("Lv 20") && c.HasText("12,345") && c.HasText("출처별 전투력") && c.HasText("항목별 기여") && c.HasText("강해지는 길"), "header and section titles");
+            AttendanceViewTests.DumpWindow(m, "power");
             T.Check(c.HasText("6,000") && c.HasText("49%") && c.HasText("레벨") && c.HasText("판다") && c.HasText("계급") && c.HasText("공격") && c.HasText("회복"), "legend values and shares");
             T.Check(c.HasText("▲ +120") && c.HasText("▲ +30") && c.HasText("레벨 업  Lv 20 → 21") && c.HasText("경험치 150 남음") && c.HasText("일병 진급"), "paths with their gains");
 

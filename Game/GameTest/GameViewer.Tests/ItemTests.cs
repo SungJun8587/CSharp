@@ -55,14 +55,31 @@ namespace GameViewer.Tests
             T.Check(back.Result == ItemUseResult.Cooldown && back.ItemId == 1003 && back.Remaining == 4 && back.CooldownGroup == 1 && back.CooldownMs == 750, "use result round trip");
 
             byte[] inv = Inv(1001, 3, 1002, 9);
-            T.Eq(200, inv.Length, "inventory size (8 + 24 entries x 8, same as the server's ZcInventoryNotify.Size)");
+            T.Eq(344, inv.Length, "inventory size (8 + 42 entries x 8, same as the server's ZcInventoryNotify.Size)");
             T.Eq(2042, inv[2] | (inv[3] << 8), "inventory type");
             T.Check(inv[4] == 2 && U32(inv, 8) == 1001 && U32(inv, 12) == 3 && U32(inv, 16) == 1002 && U32(inv, 20) == 9, "inventory layout: count@4 then (item, count) pairs from @8");
             ZcInventoryNotify ib = ZcInventoryNotify.Parse(inv);
             T.Check(ib.ItemIds.Length == 2 && ib.ItemIds[1] == 1002 && ib.Counts[0] == 3, "inventory round trip");
-            byte[] bad = (byte[])inv.Clone(); bad[4] = 25;
+            byte[] bad = (byte[])inv.Clone(); bad[4] = 43;
             bool threw = false; try { ZcInventoryNotify.Parse(bad); } catch (PacketFormatException) { threw = true; }
             T.Check(threw, "an inventory with too many entries is rejected");
+
+            // 가방 확장 단계는 가방 현황의 헤더(@5)에 실린다
+            ZcInventoryNotify withStep = new ZcInventoryNotify { BagStep = 2, ItemIds = new uint[] { 1001 }, Counts = new uint[] { 3 } };
+            byte[] ws = withStep.ToBytes();
+            T.Check(ws[4] == 1 && ws[5] == 2, "inventory layout: count@4 bagStep@5");
+            T.Eq(2, ZcInventoryNotify.Parse(ws).BagStep, "inventory bag step round trip");
+
+            // 가방 확장 요청/결과(2089/2090)와 규칙
+            byte[] expandReq = ZcBagExpandReq.ToBytes();
+            T.Check(expandReq.Length == 4 && (expandReq[2] | (expandReq[3] << 8)) == 2089, "bag expand request: header only, type 2089");
+            byte[] eres = new ZcBagExpandRes { Result = 0, Step = 2, Slots = 36, NextCost = 150 }.ToBytes();
+            T.Eq(12, eres.Length, "bag expand result size (same as the server's ZcBagExpandRes.Size)");
+            T.Eq(2090, eres[2] | (eres[3] << 8), "bag expand result type");
+            ZcBagExpandRes eb = ZcBagExpandRes.Parse(eres);
+            T.Check(eb.Result == 0 && eb.Step == 2 && eb.Slots == 36 && eb.NextCost == 150, "bag expand result round trip");
+            T.Check(BagRules.MaxStep == 3 && BagRules.SlotsAt(0) == 24 && BagRules.SlotsAt(3) == 42 && BagRules.SlotsAt(9) == 42, "bag rules: 24 -> 30 -> 36 -> 42, clamped");
+            T.Check(BagRules.CostToNext(0) == 50 && BagRules.CostToNext(1) == 100 && BagRules.CostToNext(2) == 150 && BagRules.CostToNext(3) == 0, "bag expand cost is base x step, 0 at the end");
         }
 
         public static void WorldApplies()

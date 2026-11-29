@@ -23,9 +23,9 @@ public static class Zone1Map
     public const float RoadHalf = 3.2f;
     public const float BambooX = 610f, BambooY = 215f, BambooRx = 100f, BambooRy = 56f;         // 북쪽 숲과 평원이 만나는 곳의 대나무 숲(판다 먹이터). 둘레는 울퉁불퉁하다
 
-    private const ushort Grass = 1, Meadow = 2, Dirt = 3, Stone = 4, Sand = 5, Water = 6, Bridge = 7, Forest = 8;
+    internal const ushort Grass = 1, Meadow = 2, Dirt = 3, Stone = 4, Sand = 5, Water = 6, Bridge = 7, Forest = 8;
 
-    private static List<(float X, float Y)> Smooth((float X, float Y)[] p, int sub = 14)
+    internal static List<(float X, float Y)> Smooth((float X, float Y)[] p, int sub = 14)
     {
         List<(float, float)> r = new List<(float, float)>();
         for (int i = 0; i < p.Length - 1; ++i)
@@ -42,7 +42,7 @@ public static class Zone1Map
         return r;
     }
 
-    private static float DistTo(List<(float X, float Y)> path, float x, float y)
+    internal static float DistTo(List<(float X, float Y)> path, float x, float y)
     {
         float best = float.MaxValue;
         for (int i = 0; i < path.Count - 1; ++i)
@@ -55,14 +55,14 @@ public static class Zone1Map
         return (float)Math.Sqrt(best);
     }
 
-    private static float Ellipse(float x, float y, float cx, float cy, float rx, float ry)
+    internal static float Ellipse(float x, float y, float cx, float cy, float rx, float ry)
     {
         float dx = (x - cx) / rx, dy = (y - cy) / ry;
         return dx * dx + dy * dy;
     }
 
     /// <summary>(Atlas 가 있으면) 스프라이트 크기에서 템플릿 크기를 읽는다. 없으면 기본 크기.</summary>
-    private static ObjectTemplate Tpl(string name, AtlasFile? atlas, float defW, float defH, float pivotY, float weight, float scatterR, bool fade, params Collider[] colliders)
+    internal static ObjectTemplate Tpl(string name, AtlasFile? atlas, float defW, float defH, float pivotY, float weight, float scatterR, bool fade, params Collider[] colliders)
     {
         float w = defW, h = defH;
         if (atlas != null && atlas.Sprites.TryGetValue(name, out AtlasRect? r)) { w = r.W / PixelsPerUnit; h = r.H / PixelsPerUnit; }
@@ -71,10 +71,21 @@ public static class Zone1Map
         return t;
     }
 
-    private static Collider Circle(float x, float y, float r) { return new Collider { Type = Collider.Circle, X = x, Y = y, R = r }; }
-    private static Collider Rect(float x, float y, float w, float h) { return new Collider { Type = Collider.Rect, X = x, Y = y, W = w, H = h }; }
+    internal static Collider Circle(float x, float y, float r) { return new Collider { Type = Collider.Circle, X = x, Y = y, R = r }; }
+    internal static Collider Rect(float x, float y, float w, float h) { return new Collider { Type = Collider.Rect, X = x, Y = y, W = w, H = h }; }
 
-    private static void AddTemplates(MapFile m, AtlasFile? a)
+    /// <summary>존 1 에서 둥근 나무(tree_a/b)와 소나무(pine_a/b)를 줄이는 배율(처음 크기의 0.64배: 5분의 1씩 두 번 줄임).</summary>
+    internal const float Zone1TreeScale = 0.64f;
+    private static readonly string[] ScaledTrees = { "tree_a", "tree_b", "pine_a", "pine_b" };
+
+    /// <summary>템플릿의 그림 크기와 충돌 모양을 k 배로 줄인다(숲 채우기 간격 ScatterRadius 는 그대로 둔다).</summary>
+    internal static void Shrink(ObjectTemplate t, float k)
+    {
+        t.Width *= k; t.Height *= k;
+        foreach (Collider c in t.Colliders) { c.X *= k; c.Y *= k; c.W *= k; c.H *= k; c.R *= k; }
+    }
+
+    internal static void AddTemplates(MapFile m, AtlasFile? a, float treeScale = 1f)
     {
         void Add(ObjectTemplate t) { m.Templates[t.Name] = t; }
         Add(Tpl("tree_a", a, 8.6f, 8.7f, 0.95f, 5, 2.9f, true, Circle(0, -0.4f, 0.85f)));
@@ -87,8 +98,11 @@ public static class Zone1Map
         Add(Tpl("rock_a", a, 4.75f, 4.55f, 0.92f, 2, 2.3f, false, Circle(0, -1.0f, 1.9f)));
         Add(Tpl("rock_b", a, 4.6f, 4.25f, 0.92f, 1.5f, 2.2f, false, Circle(0, -0.95f, 1.8f)));
         Add(Tpl("rock_c", a, 4.8f, 4.6f, 0.92f, 0.4f, 2.3f, false, Circle(0, -1.0f, 1.9f)));      // 금 광석이 박힌 바위(드물게)
-        Add(Tpl("house_a", a, 16, 14, 0.95f, 0, 0, false, Rect(-6.4f, -4.2f, 12.8f, 4.2f)));
-        Add(Tpl("house_b", a, 14, 13, 0.95f, 0, 0, false, Rect(-5.6f, -3.8f, 11.2f, 3.8f)));
+        Add(Tpl("house_k1", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 목조 기와집(붉은 지붕): 몸체 아래쪽 사각형이 충돌이고 지붕 뒤로 가면 투명해진다
+        Add(Tpl("house_k2", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 같은 집(푸른 지붕)
+        Add(Tpl("house_k3", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 오른쪽에 있는 집(갈색 지붕)
+        Add(Tpl("house_k4", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 오른쪽에 있는 집(푸른 지붕)
+        Add(Tpl("house_k5", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 왼쪽에 있는 집(이끼 낀 녹색 지붕)
         Add(Tpl("crate", a, 2, 2, 0.9f, 0, 0, false, Rect(-0.9f, -1.5f, 1.8f, 1.5f)));
         Add(Tpl("well", a, 3, 3.5f, 0.93f, 0, 0, false, Circle(0, -0.9f, 1.2f)));
         Add(Tpl("sign", a, 2, 3, 0.95f, 0, 0, false, Circle(0, -0.25f, 0.3f)));
@@ -103,9 +117,10 @@ public static class Zone1Map
         Add(Tpl("barrel", a, 1.67f, 2.33f, 0.92f, 0, 0, false, Circle(0, -0.4f, 0.55f)));
         Add(Tpl("lamp", a, 1.5f, 4.58f, 0.95f, 0, 0, false, Circle(0, -0.25f, 0.3f)));
         Add(Tpl("campfire", a, 2.5f, 2.25f, 0.85f, 0, 0, false, Circle(0, -0.5f, 0.8f)));
+        if (treeScale != 1f) foreach (string n in ScaledTrees) if (m.Templates.TryGetValue(n, out ObjectTemplate? st)) Shrink(st, treeScale);
     }
 
-    private static void AddBambooTemplates(MapFile m, AtlasFile? a)
+    internal static void AddBambooTemplates(MapFile m, AtlasFile? a)
     {
         void Add(ObjectTemplate t) { m.Templates[t.Name] = t; }
         Add(Tpl("bamboo_a", a, 10.8f, 10.8f, 0.94f, 3, 2.6f, true, Circle(0, -0.4f, 0.7f)));           // AddBambooArt.py 가 Atlas 에 덧붙인 그림: 줄기가 가늘어 충돌은 작다
@@ -213,7 +228,7 @@ public static class Zone1Map
         m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_water", Color = 0x2f78b0, Blocked = true, Priority = 0 });
         m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_bridge", Color = 0x8a6238, Priority = 9, Blend = false });
         m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_forest", Color = 0x2c5a34, Priority = 3 });
-        AddTemplates(m, atlas);
+        AddTemplates(m, atlas, Zone1TreeScale);
         AddBambooTemplates(m, atlas);
 
         // ---- 도로, 강, 호수
@@ -278,7 +293,7 @@ public static class Zone1Map
 
         // ---- 마을과 소품
         void Obj(string tpl, float x, float y, float rot = 0f, bool flip = false) { m.Objects.Add(new MapObject { Template = tpl, X = x, Y = y, Rotation = rot, Flip = flip }); }
-        Obj("house_a", 66, 72); Obj("house_b", 112, 58, 0, true); Obj("house_a", 60, 120); Obj("house_a", 148, 68, 0, true); Obj("house_b", 72, 152); Obj("house_b", 140, 130);
+        Obj("house_k1", 66, 72); Obj("house_k2", 112, 58, 0, true); Obj("house_k3", 60, 120); Obj("house_k4", 148, 68, 0, true); Obj("house_k5", 72, 152); Obj("house_k3", 140, 130, 0, true);
         Obj("well", 116, 86); Obj("sign", 124, 108); Obj("sign", 556, 556);
         Obj("crate", 72, 82); Obj("crate", 74.5f, 85f, 8f); Obj("crate", 158, 158); Obj("crate", 530, 566); Obj("crate", 585, 570, -10f); Obj("crate", 588, 632);
         for (int i = 0; i < 9; ++i) { double a = i * Math.PI * 2 / 9; Obj(i % 2 == 0 ? "rock_a" : "rock_b", 500f + (float)Math.Cos(a) * 15f, 300f + (float)Math.Sin(a) * 15f); }       // 고인돌 둥근 터(중앙 북쪽)

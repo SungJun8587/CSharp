@@ -91,7 +91,7 @@ internal static class ShopTests
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         Program.Check("상점 저장: 구매 기록 와이어 왕복", ok && got.State.ShopBuys.Count == 2 && got.State.ShopBuys[0].ProductId == 1 && got.State.ShopBuys[0].Day == 20000 && got.State.ShopBuys[1].Count == 5);
-        int countPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12);
+        int countPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12);
         buf[countPos] = (byte)(PlayerState.MaxShopLimits + 1);
         Program.Check("상점 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         PlayerState copy = PlayerStateCopy.Clone(st);
@@ -264,13 +264,13 @@ internal static class ShopTests
         byte[] buf = new byte[ZoneStateSave.PacketSize];
         new ZoneStateSave { State = st }.Write(buf);
         bool ok2 = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
-        Program.Check("패키지 저장: 와이어 왕복(우편 블록 앞까지 616)", ok2 && ZoneStateSave.PacketSize == 616 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize) && got.State.Packages.Count == 2 && got.State.Packages[0].PackageId == 2 && got.State.Packages[0].ClaimedMask == 0b1011 && got.State.Packages[1].PackageId == 3);
-        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8)] = (byte)(PlayerState.MaxPackages + 1);
+        Program.Check("패키지 저장: 와이어 왕복(우편 블록 앞까지 760)", ok2 && ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) && got.State.Packages.Count == 2 && got.State.Packages[0].PackageId == 2 && got.State.Packages[0].ClaimedMask == 0b1011 && got.State.Packages[1].PackageId == 3);
+        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8)] = (byte)(PlayerState.MaxPackages + 1);
         Program.Check("패키지 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         PlayerState copy = PlayerStateCopy.Clone(st);
         ulong before = PlayerStateFingerprint.Compute(st)[PlayerStateFingerprint.Packages];
         Program.Check("패키지 저장: 복사/지문에 패키지 기록이 들어간다", copy.Packages.Count == 2 && before == PlayerStateFingerprint.Compute(copy)[PlayerStateFingerprint.Packages]
-            && PlayerStateFingerprint.SectionCount == 9 && PlayerStateFingerprint.PackagesBit == 1u << 6
+            && PlayerStateFingerprint.SectionCount == 10 && PlayerStateFingerprint.PackagesBit == 1u << 6
             && (copy.Packages[0] = new PackageRecord(2, 0b1111)) is var _
             && before != PlayerStateFingerprint.Compute(copy)[PlayerStateFingerprint.Packages]);
     }
@@ -449,7 +449,7 @@ internal static class ShopTests
         zone.HandleRestore(st3);
         zone.HandleEnter(9403, 990603, 1);
         ZonePlayer f = (ZonePlayer)zone.FindEntityBase(990603)!;
-        for (uint id = 9001; f.Inventory.SlotCount < GameConsts.MaxInventorySlots; ++id)
+        for (uint id = 9001; f.Inventory.SlotCount < f.Inventory.Capacity; ++id)
             f.Inventory.TryAdd(id, 1, out _);
         Send(9403, PackageOp.Buy, 1);
         Program.Check("패키지 존: 가방 칸이 모자라면 거부(재화, 가방, 기록 그대로)", Last(9403) == PackageResult.BagFull && f.Wallet[1] == 5000 && f.Packages.Count == 0 && f.Inventory.GetCount(1001) == 0);

@@ -375,6 +375,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         player.Exp = exp;
         RestoreShopBuys(player, restore);
         RestorePackages(player, restore);
+        RestoreAttendance(player, restore);
         RestoreMails(player, restore);
         RestoreEquip(player, restore);                      // 장비 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
         RestoreAccessory(player, restore);                  // 장신구 능력치 보너스도 마찬가지다
@@ -385,6 +386,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         player.SetSpeed(HeroSpeedOf(player, hero));         // 발찌의 이동 속도 보너스(입장 전이라 알릴 필요가 없다)
         if (restore != null)
         {
+            player.SetBagStep(restore.BagStep);                 // 가방 칸 수를 먼저 맞춘 뒤 아이템을 복원한다
             if (restore.HasVitals && restore.HeroId == hero.Id)
                 player.RestoreVitals(restore.Hp, restore.Mp);       // 다른 영웅으로 바꿔 들어오면 체력 비율이 의미가 없으니 가득 채운 채 시작한다
             foreach (KeyValuePair<uint, uint> w in restore.Wallet)
@@ -424,6 +426,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         foreach (uint cid in _currencies.CurrencyIds)
             SendCurrency(player, cid, 0);
         SendShopState(player);
+        AutoAttendance(player);              // 그날 첫 접속이면 출석 보상을 자동으로 받는다(현황 통지보다 먼저)
+        SendAttendanceState(player);
         SendMailBox(player);
         QuestOnEnter(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
@@ -502,7 +506,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// <summary>플레이어의 체력/MP/가방과, 관문 안쪽에서 떠나는 경우의 도착 지점을 담는다. 죽어 있으면 체력은 가져가지 않는다(부활/입장 때 가득 채움).</summary>
     private PlayerState SnapshotOf(ZonePlayer player)
     {
-        PlayerState st = new PlayerState { CharId = player.Id, HeroId = player.HeroId, HasVitals = player.IsAlive, Hp = player.Hp, Mp = player.Mp, Level = player.Level, Exp = player.Exp, Rank = player.Rank, Merit = player.Merit };
+        PlayerState st = new PlayerState { CharId = player.Id, HeroId = player.HeroId, HasVitals = player.IsAlive, Hp = player.Hp, Mp = player.Mp, Level = player.Level, Exp = player.Exp, Rank = player.Rank, Merit = player.Merit, BagStep = player.BagStep };
         foreach (KeyValuePair<uint, uint> w in player.Wallet)
         {
             if (st.Wallet.Count >= PlayerState.MaxCurrencies)
@@ -519,6 +523,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SnapshotPets(player, st);
         SnapshotShopBuys(player, st);
         SnapshotPackages(player, st);
+        SnapshotAttendance(player, st);
         SnapshotMails(player, st);
         SnapshotQuests(player, st);
         player.Equip.CopyTo(st.Equip, 0);
@@ -694,6 +699,15 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)ShopPacketType.BuyReq:
                     HandleShopBuy(player, packet);
                     break;
+                case (ZonePacketType)AttendancePacketType.Req:
+                    HandleAttendance(player, packet);
+                    break;
+                case (ZonePacketType)AttendancePacketType.StateReq:
+                    HandleAttendanceStateReq(player, packet);
+                    break;
+                case (ZonePacketType)BagPacketType.ExpandReq:
+                    HandleBagExpand(player, packet);
+                    break;
                 case (ZonePacketType)PackagePacketType.Req:
                     HandlePackage(player, packet);
                     break;
@@ -766,9 +780,10 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)DuelPacketType.Req => RequestKind.Duel,
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.Purchase,
         (ZonePacketType)PetPacketType.BuyReq or (ZonePacketType)PetPacketType.EquipReq => RequestKind.Purchase,       // 구매/장착은 Purchase 묶음의 빈도 제한을 나눠 쓴다
-        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
+        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)BagPacketType.ExpandReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
         (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.Purchase,       // 우편도 Purchase 묶음
         (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.Purchase,     // 패키지/상점 상태도 Purchase 묶음
+        (ZonePacketType)AttendancePacketType.Req or (ZonePacketType)AttendancePacketType.StateReq => RequestKind.Purchase,     // 출석도 Purchase 묶음
         (ZonePacketType)QuestPacketType.Req => RequestKind.Quest,          // 퀘스트 요청은 자기 묶음(대화/창 열기가 잦아 구매와 나누었다)
         _ => RequestKind.Other,
     };
@@ -1040,6 +1055,27 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         player.Wallet[currencyId] = after;
         player.SaveDirty = true;
         return after - have;
+    }
+
+    /// <summary>재화를 쓸 수 있는지의 판정(존 서버는 Currency 표의 유료가 아닌 재화만 차감한다. 유료 재화는 결제 서버 거래로만 바뀐다).</summary>
+    private enum SpendCheck { Ok, Unknown, PaidOnly, NotEnough }
+
+    private SpendCheck CheckSpend(ZonePlayer player, uint currencyId, ulong cost)
+    {
+        if (_currencies.MaxOf(currencyId) == 0)
+            return SpendCheck.Unknown;
+        if (_currencies.IsPaid(currencyId))
+            return SpendCheck.PaidOnly;
+        player.Wallet.TryGetValue(currencyId, out uint have);
+        return have < cost ? SpendCheck.NotEnough : SpendCheck.Ok;
+    }
+
+    /// <summary>재화를 뺀다. 잔액이 충분한지(그리고 존 서버가 차감할 수 있는 재화인지)는 호출한 쪽이 먼저 확인했어야 한다. 알림은 호출한 쪽이 보낸다.</summary>
+    private static void SpendCurrency(ZonePlayer player, uint currencyId, ulong cost)
+    {
+        player.Wallet.TryGetValue(currencyId, out uint have);
+        player.Wallet[currencyId] = (uint)(have > cost ? have - cost : 0);
+        player.SaveDirty = true;
     }
 
     /// <summary>본인에게 레벨/경험치 현황을 보낸다. 레벨 표가 없으면 보내지 않는다.</summary>

@@ -6,13 +6,16 @@
 //***************************************************************************
 using System;
 using Core.Ui;
+using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
-    public sealed class ServerInventoryBackend : IInventoryBackend
+    public sealed class ServerInventoryBackend : IInventoryBackend, IBagExpander
     {
         private readonly UiBag _bag;
         private readonly Func<ViewerSession> _session;
+        private Action<UiResult> _expandDone;
+        private int _expandSeq;
 
         public ServerInventoryBackend(UiBag bag, Func<ViewerSession> session) { _bag = bag; _session = session; }
 
@@ -30,6 +33,26 @@ namespace GameViewer.Core.Ui
             if (s == null || s.State != SessionState.InZone) { done(UiResult.Fail("서버에 접속해 있지 않습니다")); return; }
             s.UseItem(id);                         // 수량/재사용 대기/효과는 서버가 검증하고, 결과는 로그와 가방에 반영된다
             done(UiResult.Success());
+        }
+
+        /// <summary>가방을 한 단계 늘리도록 서버에 요청한다. 재화 차감과 판정은 서버가 하고, 결과는 Pump 가 받아 done 으로 돌려준다.</summary>
+        public void Expand(Action<UiResult> done)
+        {
+            ViewerSession s = _session();
+            if (s == null || s.State != SessionState.InZone) { done(UiResult.Fail("서버에 접속해 있지 않습니다")); return; }
+            if (_expandDone != null) { done(UiResult.Fail("처리 중입니다")); return; }
+            _expandSeq = s.World.BagExpandSeq;
+            if (!s.ExpandBag()) { done(UiResult.Fail("요청을 보낼 수 없습니다")); return; }
+            _expandDone = done;
+        }
+
+        public void Pump()
+        {
+            ViewerSession s = _expandDone != null ? _session() : null;
+            if (s == null || s.World.BagExpandSeq == _expandSeq || s.World.LastBagExpand == null) return;
+            ZcBagExpandRes r = s.World.LastBagExpand; Action<UiResult> d = _expandDone; _expandDone = null;
+            string text = ZcBagExpandRes.Text(r.Result, r.Slots);
+            d(r.Result == (byte)BagExpandResult.Ok ? UiResult.Success(text) : UiResult.Fail(text));
         }
 
         public void Discard(int slot, uint count, Action<UiResult> done) { done(UiResult.Fail("버리기는 아직 서버가 지원하지 않습니다")); }

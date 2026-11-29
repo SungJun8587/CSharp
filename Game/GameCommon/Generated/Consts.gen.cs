@@ -16,7 +16,11 @@ namespace Game.Generated
 		public const uint DropLifetimeMs = 60000;	// 지면 아이템이 사라지기까지의 시간(ms)
 		public const double DropScatterRadius = 1.5;	// 드롭 아이템이 몬스터 위치 주변에 흩어지는 반경(units)
 		public const uint MaxGroundItems = 512;	// 존 하나에 동시에 떨어져 있을 수 있는 지면 아이템 수 (가득 차면 새 드롭은 생기지 않는다)
-		public const uint MaxInventorySlots = 24;	// 플레이어가 동시에 가질 수 있는 아이템 종류 수
+		public const uint MaxInventorySlots = 42;	// 플레이어가 동시에 가질 수 있는 아이템 종류 수의 최대(가방을 끝까지 확장했을 때). 처음 칸 수는 BaseInventorySlots
+		public const uint BaseInventorySlots = 24;	// 새 캐릭터의 가방 칸 수(확장하기 전)
+		public const uint BagExpandSlots = 6;	// 가방 확장 한 번에 늘어나는 칸 수. 확장 횟수 = (MaxInventorySlots - BaseInventorySlots) / 이 값
+		public const uint BagExpandCurrencyId = 3;	// 가방 확장에 쓰는 재화 번호(3 = 레드 다이아)
+		public const uint BagExpandCostBase = 50;	// 가방 확장 비용의 기본값. n 번째 확장 비용 = 이 값 x n
 		public const uint MaxItemStack = 9999;	// 아이템 한 종류의 최대 보유 수량
 		public const double MaxKnockbackDistance = 20.0;	// 스킬 한 번의 밀치기/끌어당기기 거리 상한(units)
 		public const uint ChatZoneCooldownMs = 5000;	// 존 전체 채팅(Zone 채널) 재사용 대기(ms). 플레이어마다 따로 센다

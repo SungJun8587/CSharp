@@ -88,6 +88,7 @@ namespace GameViewer.Tests
             T.Check(c.HasText("강타") && c.HasText("방패 치기") && c.HasText("보유 스킬  (2)"), "owned skills listed");
             T.Check(c.HasText("1,234,567") && c.HasText("1,500"), "record line");
             T.Check(!c.HasText("서버 값 대기"), "no waiting note when stats came from the server");
+            AttendanceViewTests.DumpWindow(m, "hero_general");
 
             info.CombatPower = 0; info.StatsFromServer = false; info.MaxLevel = true; info.Skills.Clear();
             c.Clear(); m.Draw(c);
@@ -172,6 +173,7 @@ namespace GameViewer.Tests
             T.Check(win.Bounds.W == UiWindowSize.TallW && win.Bounds.H == UiWindowSize.TallH, "skill window uses the tall tier");
             RecordingCanvas c = new RecordingCanvas(); m.Draw(c);
             T.Check(c.HasText("강타") && c.HasText("방패 치기") && c.HasText("회오리") && c.HasText("골드 12,345") && c.HasText("Lv 35"), "slots and rows drawn");
+            AttendanceViewTests.DumpWindow(m, "skillbook");
             SkillBookView view = null;
             foreach (UiWidget w in win.Children) { SkillBookView v = w as SkillBookView; if (v != null) view = v; }
             T.Check(view != null, "window holds the skill book view");
@@ -198,7 +200,7 @@ namespace GameViewer.Tests
 
             // 상점 칸 7 을 눌러 고르면 그 칸이 대상이 되고, 한 번 더 누르면 풀린다. 잠긴 칸(8)은 고를 수 없다.
             UiRect o = view.AbsBounds;
-            float gap = (328f - 8 * 36f) / 7f;
+            float gap = (UiWindowSize.TallW - 2 * UiWindowSize.Pad - 8 * 36f) / 7f;
             float x7 = o.X + 6 * (36f + gap) + 18, x8 = o.X + 7 * (36f + gap) + 18, y = o.Y + 20;
             view.OnPointerDown(x7, y, 0);
             T.Eq(7, view.Target, "shop slot 7 chosen");

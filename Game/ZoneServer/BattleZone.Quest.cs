@@ -20,9 +20,6 @@ public sealed partial class BattleZone
     /// <summary>위치 목표(Reach/EnterRegion)가 남은 플레이어의 훑기 간격(ms). 목표 원(반지름 5~32)을 이동 중에 건너뛰지 않을 만큼 짧다.</summary>
     private const ulong QuestPositionScanMs = 200;
 
-    /// <summary>퀘스트 보상 우편의 보관 일수(MailRecord.AllowedDays 중 하나).</summary>
-    private const uint QuestMailDays = 30;
-
     /// <summary>퀘스트 표(Quest.json). 로드가 끝나면 바꾸지 않는다.</summary>
     public QuestData Quests { get; set; } = new QuestData();
 
@@ -44,11 +41,8 @@ public sealed partial class BattleZone
         if (Quests.Count == 0)
         {
             // 표가 없는 서버: 입장 때 받은 기록을 그대로 돌려준다.
-            if (player.QuestKeepActive != null)
-                foreach (QuestRecord r in player.QuestKeepActive)
-                    st.Quests.Add(r.Clone());
-            if (player.QuestKeepDone != null)
-                st.QuestsDone.AddRange(player.QuestKeepDone);
+            RecordKeep.Return(player.QuestKeepActive, st.Quests, PlayerState.MaxQuestActive, r => r.Clone());
+            RecordKeep.Return(player.QuestKeepDone, st.QuestsDone, PlayerState.MaxQuestDone);
             return;
         }
         foreach (QuestBook.Progress p in player.Quest.Active)
@@ -87,8 +81,8 @@ public sealed partial class BattleZone
             return;
         if (Quests.Count == 0)
         {
-            player.QuestKeepActive = restore.Quests.Count != 0 ? new List<QuestRecord>(restore.Quests) : null;
-            player.QuestKeepDone = restore.QuestsDone.Count != 0 ? new List<QuestDoneRecord>(restore.QuestsDone) : null;
+            player.QuestKeepActive = RecordKeep.Keep(restore.Quests);
+            player.QuestKeepDone = RecordKeep.Keep(restore.QuestsDone);
             return;
         }
         List<(uint Id, uint Day, ushort[] Value)> active = new List<(uint, uint, ushort[])>();
@@ -118,7 +112,7 @@ public sealed partial class BattleZone
     {
         if (Quests.Count == 0 || player.IsLeaving)
             return;
-        player.Quest.Count(Quests, kind, targetId, amount);
+        player.Quest.Count(kind, targetId, amount);
         if (player.Quest.HasChanges)
             player.QuestDirty = true;           // 진행이 바뀐 때만 훑는다(관계없는 처치마다 훑지 않는다)
     }
@@ -168,15 +162,38 @@ public sealed partial class BattleZone
         return s;
     }
 
+    /// <summary>상태 목표가 보는 모습의 요약(같으면 상태 목표와 자동 시작 조건이 그대로다).</summary>
+    private static ulong QuestStateKeyOf(QuestSnapshot s)
+    {
+        ulong h = 14695981039346656037UL;
+        h = (h ^ s.Level) * 1099511628211UL;
+        h = (h ^ s.Rank) * 1099511628211UL;
+        for (int i = 1; i < s.PetLevels.Length; ++i)
+            h = (h ^ s.PetLevels[i]) * 1099511628211UL;
+        for (int i = 0; i < s.EquipTiers.Length; ++i)
+            h = (h ^ s.EquipTiers[i]) * 1099511628211UL;
+        return (h ^ s.AccTier) * 1099511628211UL;
+    }
+
     /// <summary>
     /// 한 플레이어의 퀘스트를 한 번 훑는다: 날이 바뀌었으면 일일을 정리하고, 상태 목표를 맞추고, 위치 목표를 판정하고, 열린 자동 시작 퀘스트를 시작하고,
     /// 목표를 다 채운 자동 완료 퀘스트를 끝낸다(연쇄로 이어지는 다음 퀘스트까지 한도 안에서 반복). 바뀐 것은 알린다. enter 이면 현황 전체는 호출한 쪽이 보낸다.
     /// </summary>
     private void QuestScan(ZonePlayer p, bool enter, bool structural = false)
     {
+        bool wasDirty = p.QuestDirty;
         p.QuestDirty = false;
         QuestBook book = p.Quest;
         uint today = TodayKst();
+
+        // 바뀐 것이 없으면 건너뛴다: 사건/요청으로 표시된 변화도, 날 바뀜도, 받을 자리가 나기를 기다리는 자동 완료도, 위치 목표도,
+        // 상태 목표가 보는 모습(레벨/계급/판다/장비/장신구)의 변화도 없을 때. 이 경우 훑어도 아무것도 바뀌지 않는다.
+        if (!enter && !structural && !wasDirty && p.QuestDay == today && p.QuestBlocked == null && !p.QuestWantsPos
+            && QuestStateKeyOf(SnapshotForQuest(p)) == p.QuestStateKey)
+        {
+            p.QuestNextMs = NowMs + QuestScanMs;
+            return;
+        }
 
         if (p.QuestDay != today)
         {
@@ -193,9 +210,10 @@ public sealed partial class BattleZone
         for (int round = 0; round < 8; ++round)
         {
             QuestSnapshot snap = SnapshotForQuest(p);
-            book.Sync(Quests, snap);
-            if (p.IsAlive && book.WantsPosition(Quests, ZoneId))
-                book.Position(Quests, ZoneId, p.Pos.X, p.Pos.Y);
+            p.QuestStateKey = QuestStateKeyOf(snap);
+            book.Sync(snap);
+            if (p.IsAlive)
+                book.Position(ZoneId, p.Pos.X, p.Pos.Y);          // 위치 목표가 없으면 아무것도 하지 않는다(WantsPosition 을 따로 부르지 않는다)
 
             _questIds.Clear();
             if (book.AutoStart(Quests, p.Level, today, snap, _questIds) != 0)
@@ -208,7 +226,7 @@ public sealed partial class BattleZone
 
             bool completedAny = false;
             _questIds.Clear();
-            book.Finished(Quests, _questIds);
+            book.Finished(_questIds);
             for (int i = 0; i < _questIds.Count; ++i)
             {
                 QuestData.Quest? q = Quests.Find(_questIds[i]);
@@ -237,7 +255,8 @@ public sealed partial class BattleZone
             if (p.QuestBlocked.Count == 0)
                 p.QuestBlocked = null;
         }
-        p.QuestNextMs = NowMs + (book.WantsPosition(Quests, ZoneId) ? QuestPositionScanMs : QuestScanMs);
+        p.QuestWantsPos = book.WantsPosition(ZoneId);
+        p.QuestNextMs = NowMs + (p.QuestWantsPos ? QuestPositionScanMs : QuestScanMs);
 
         if (enter)
         {
@@ -267,9 +286,8 @@ public sealed partial class BattleZone
         foreach (QuestBook.Change c in book.Changes)
         {
             QuestBook.Progress? pr = book.Find(c.QuestId);
-            QuestData.Quest? q = Quests.Find(c.QuestId);
-            if (pr != null && q != null && !q.AutoComplete && QuestBook.IsFinished(q, pr) && !ready.Contains(q.Id))
-                ready.Add(q.Id);
+            if (pr != null && !pr.Def.AutoComplete && QuestBook.IsFinished(pr.Def, pr) && !ready.Contains(pr.QuestId))
+                ready.Add(pr.QuestId);
             if (!structural)
                 SendPacket(p, new ZcQuestProgress { QuestId = c.QuestId, ObjectiveNo = (byte)c.ObjectiveNo, Value = c.Value });
         }
@@ -379,6 +397,7 @@ public sealed partial class BattleZone
                 r = (QuestResult)(byte)book.Abandon(Quests, req.QuestId);
                 if (r == QuestResult.Ok)
                 {
+                    player.QuestDirty = true;           // 다음 훑기에서 다시 열리는 퀘스트가 없는지 본다
                     player.SaveDirty = true;
                     FlushQuestChanges(player, true);
                 }
@@ -405,7 +424,7 @@ public sealed partial class BattleZone
                 break;
             case QuestOp.Window:
                 if (req.Arg >= (uint)QuestData.Windows.Length) { r = QuestResult.Unknown; break; }
-                book.OpenWindow(Quests, QuestData.Windows[req.Arg]);
+                book.OpenWindow(QuestData.Windows[req.Arg]);
                 if (book.HasChanges)
                     player.QuestDirty = true;
                 r = QuestResult.Ok;
@@ -457,16 +476,8 @@ public sealed partial class BattleZone
 
         IReadOnlyList<KeyValuePair<uint, uint>> items = q.ItemRewards;        // 같은 아이템끼리 합친 목록(표에서 한 번 만든다)
 
-        bool mail = false;
-        if (items.Count != 0 && !p.Inventory.CanAddAll(items))
-        {
-            uint now = NowUnix();
-            if (SweepMails(p, now))
-                SendMailBox(p);
-            if (items.Count > MailRecord.MaxRewards || p.Mails.Count >= PlayerState.MaxMails)
-                return QuestResult.BagFull;
-            mail = true;
-        }
+        if (!TryReserveItems(p, items, out bool mail))
+            return QuestResult.BagFull;
 
         QuestBook.Result done = book.Complete(Quests, q.Id, TodayKst());
         if (done != QuestBook.Result.Ok)
@@ -500,18 +511,7 @@ public sealed partial class BattleZone
             }
         }
 
-        if (items.Count != 0)
-        {
-            if (mail)
-                MailQuestItems(p, q, items);
-            else
-            {
-                p.Inventory.TryAddAll(items);
-                SendInventory(p);
-                foreach (KeyValuePair<uint, uint> kv in items)
-                    SendItemGain(p, kv.Key, kv.Value);
-            }
-        }
+        DeliverItems(p, items, mail, "임무 보상", q.Name + " 보상입니다. 가방이 가득 차서 우편으로 보냈습니다.");
         foreach (KeyValuePair<uint, uint> g in gained)
             SendCurrency(p, g.Key, g.Value);
         if (equipChanged)
@@ -527,12 +527,5 @@ public sealed partial class BattleZone
         p.QuestSaveNow = true;
         SendQuestRes(p, QuestOp.Completed, QuestResult.Ok, q.Id, mail ? 1u : 0u);
         return QuestResult.Ok;
-    }
-
-    /// <summary>가방에 못 넣는 아이템 보상을 우편(보관 QuestMailDays 일)으로 보낸다. 자리는 호출한 쪽이 확인했다.</summary>
-    private void MailQuestItems(ZonePlayer p, QuestData.Quest q, IReadOnlyList<KeyValuePair<uint, uint>> items)
-    {
-        AddMail(p, MailKind.Item, QuestMailDays, "임무 보상", q.Name + " 보상입니다. 가방이 가득 차서 우편으로 보냈습니다.", items, NowUnix());
-        SendMailBox(p);
     }
 }

@@ -188,8 +188,10 @@ namespace GameViewer.App.Render
             }
             g.InterpolationMode = oldMode;
 
+            DrawApron(g, v, cw, wx0, wy0, wx1, wy1);
+
             // 남는 시간에 화면 바로 바깥 청크를 하나 미리 굽는다(걸어 들어갈 때 갑자기 나타나지 않게)
-            int keep = Math.Min(MaxChunks + 16, Math.Max(KeepChunks, visible + 12));
+            int keep = Math.Min(MaxChunks + 32, Math.Max(KeepChunks, visible + 36));
             double used = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             if (!holes && !bakedAny && used < budget && _chunks.Count < keep)
             {
@@ -204,6 +206,36 @@ namespace GameViewer.App.Render
                     }
             }
             Trim(keep);
+        }
+
+        // ------------------------------------------------------------------ 월드 바깥(우주)
+
+        private CosmosBackdrop _cosmos;
+
+        /// <summary>월드 바깥: 지형이 끊기는 가장자리 너머는 우주(<see cref="CosmosBackdrop"/>: 성운, 별, 별똥별)로 채우고, 가장자리에 안쪽 그늘과 바깥으로 번지는 푸른 빛을 얹는다.</summary>
+        private void DrawApron(IGfx g, ViewState v, float cw, float wx0, float wy0, float wx1, float wy1)
+        {
+            float sw = v.Width, sh = v.Height;
+            float worldW = _map.WorldWidth, worldH = _map.WorldHeight;          // 청크 격자(cw 의 배수)가 아니라 맵의 실제 끝에서 우주가 시작한다(오른쪽/아래 가장자리에는 청크 덤이 남는다)
+            float lx = v.ToScreenX(0f), rx = v.ToScreenX(worldW), ty = v.ToScreenY(0f), by = v.ToScreenY(worldH);
+            bool outL = lx > 0f, outR = rx < sw, outT = ty > 0f, outB = by < sh;
+            if (!(outL || outR || outT || outB)) return;
+            if (_cosmos == null) _cosmos = new CosmosBackdrop(_res);
+            long now = Environment.TickCount64;
+            float camX = (float)v.CamX * (float)v.Scale, camY = (float)v.CamY * (float)v.Scale;
+            float x0 = Math.Max(lx, 0f), x1 = Math.Min(rx, sw);
+            if (outL) _cosmos.DrawSpace(g, new RectangleF(0f, 0f, Math.Min(lx, sw), sh), camX, camY, now);
+            if (outR) _cosmos.DrawSpace(g, new RectangleF(Math.Max(rx, 0f), 0f, sw - Math.Max(rx, 0f), sh), camX, camY, now);
+            if (x1 > x0)
+            {
+                if (outT) _cosmos.DrawSpace(g, new RectangleF(x0, 0f, x1 - x0, Math.Min(ty, sh)), camX, camY, now);
+                if (outB) _cosmos.DrawSpace(g, new RectangleF(x0, Math.Max(by, 0f), x1 - x0, sh - Math.Max(by, 0f)), camX, camY, now);
+            }
+            float y0 = Math.Max(ty, 0f), y1 = Math.Min(by, sh);
+            if (outL && lx < sw) _cosmos.DrawRim(g, lx, -1, false, y0, y1, now);
+            if (outR && rx > 0f) _cosmos.DrawRim(g, rx, +1, false, y0, y1, now);
+            if (outT && ty < sh) _cosmos.DrawRim(g, ty, -1, true, x0, x1, now);
+            if (outB && by > 0f) _cosmos.DrawRim(g, by, +1, true, x0, x1, now);
         }
 
         // ------------------------------------------------------------------ 오브젝트
@@ -321,6 +353,7 @@ namespace GameViewer.App.Render
         {
             foreach (Baked b in _chunks.Values) b.Bmp.Dispose();
             _chunks.Clear();
+            if (_cosmos != null) { _cosmos.Dispose(); _cosmos = null; }
             foreach (Bitmap b in _sprites.Values) if (b != null) b.Dispose();
             foreach (Bitmap b in _spritesFlip.Values) if (b != null) b.Dispose();
             _sprites.Clear(); _spritesFlip.Clear();

@@ -82,6 +82,7 @@ namespace GameViewer.Tests
             T.Run("terrain cheat packets", WorldTests.TerrainCheat);
             T.Run("zone all spawns", ZoneThemeTests.TestAllSpawns);
             T.Run("gate travel steps", ZoneThemeTests.GateTravelSteps);
+            T.Run("gate keepers", ZoneThemeTests.GateKeepers);
             T.Run("demo gate arrival", DemoTests.GateArrival);
             T.Run("boss stage fx", BossFxTests.Stage);
             T.Run("sfx synth", SfxTests.SynthIsSane);
@@ -171,6 +172,11 @@ namespace GameViewer.Tests
             T.Run("demo: simulation", DemoTests.SimulationRuns);
             T.Run("demo: client commands", DemoTests.ClientCommandsReachTheSimulator);
             T.Run("demo: dead cannot act", DemoTests.DeadCannotAct);
+            T.Run("attendance: packets", AttendanceViewTests.Packets);
+            T.Run("attendance: world", AttendanceViewTests.WorldApplies);
+            T.Run("attendance: data", AttendanceViewTests.DataTable);
+            T.Run("attendance: window", AttendanceViewTests.Window);
+            T.Run("attendance: event configurations", AttendanceViewTests.Configurations);
             T.Run("items: packets", ItemTests.Packets);
             T.Run("items: world", ItemTests.WorldApplies);
             T.Run("items: potion pick and keys", ItemTests.PotionPick);
@@ -300,10 +306,12 @@ namespace GameViewer.Tests
             T.Run("ui: manager", UiTests.Manager);
             T.Run("ui: dialogs", UiTests.Dialogs);
             T.Run("ui: inventory", UiTests.InventoryScreen);
+            T.Run("ui: bag expand", UiTests.BagExpand);
             T.Run("ui: shop", UiTests.ShopScreen);
             T.Run("ui: shop packages", UiTests.ShopPackages);
             T.Run("ui: shop server data", UiTests.ShopServerData);
             T.Run("quest: tables", QuestTests.RealTables);
+            T.Run("quest: red diamond rewards", QuestTests.RedDiamondRewards);
             T.Run("quest: chains", QuestTests.Chains);
             T.Run("quest: client names", QuestTests.ClientNames);
             T.Run("quest: places", QuestTests.WorldPlaces);

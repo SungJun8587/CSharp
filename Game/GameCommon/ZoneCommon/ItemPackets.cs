@@ -92,7 +92,7 @@ public struct ZcItemUseResNotify : IPacket
     }
 }
 
-/// <summary>가방 전체 현황. 아이템 종류마다 (itemId, count). [헤더 4][count u8][pad 3][(itemId u32, count u32) x MaxEntries]</summary>
+/// <summary>가방 전체 현황. 아이템 종류마다 (itemId, count). [헤더 4][count u8][bagStep u8][pad 2][(itemId u32, count u32) x MaxEntries]. bagStep 은 가방 확장 단계(칸 수 = BagRules.SlotsAt)다.</summary>
 public struct ZcInventoryNotify : IPacket
 {
     public const int MaxEntries = (int)GameConsts.MaxInventorySlots;
@@ -100,6 +100,7 @@ public struct ZcInventoryNotify : IPacket
     static int IPacket.PacketSize => Size;
 
     public int Count;
+    public byte BagStep;
     public uint[] ItemIds;          // Count 개
     public uint[] Counts;           // Count 개
 
@@ -109,6 +110,7 @@ public struct ZcInventoryNotify : IPacket
         p.Slice(4, Size - 4).Clear();
         int n = Math.Min(Count, MaxEntries);
         p[4] = (byte)n;
+        p[5] = BagStep;
         for (int i = 0; i < n; ++i)
         {
             BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(8 + i * 8), ItemIds[i]);
@@ -124,6 +126,7 @@ public struct ZcInventoryNotify : IPacket
             return false;
         int n = p[4];
         v.Count = n;
+        v.BagStep = p[5];
         v.ItemIds = new uint[n];
         v.Counts = new uint[n];
         for (int i = 0; i < n; ++i)

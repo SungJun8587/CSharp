@@ -70,7 +70,7 @@ namespace GameViewer.Core.Ui
 
     public sealed class SkillBookView : UiWidget
     {
-        private const float W = 328, SlotSize = 36, ListY = 80, ListH = 262, RowH = 46, DetailY = 350, DetailH = 86;
+        private const float W = UiWindowSize.TallW - 2 * UiWindowSize.Pad, SlotSize = 36, ListY = 80, ListH = 312, RowH = 46, DetailY = 400, DetailH = 86;
         private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
         private static readonly UiTextStyle Name12 = new UiTextStyle(12, UiTheme.Text, UiAlign.Left, true);
         private static readonly UiTextStyle Info10 = new UiTextStyle(10, UiTheme.TextDim);

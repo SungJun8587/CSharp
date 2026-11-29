@@ -1,4 +1,4 @@
-{
+﻿{
   "Version": 1,
   "ZoneId": 1,
   "Width": 500,
@@ -82,8 +82,8 @@
     "tree_a": {
       "Name": "tree_a",
       "Sprite": "tree_a",
-      "Width": 8.583333,
-      "Height": 8.666667,
+      "Width": 5.493333,
+      "Height": 5.546667,
       "PivotX": 0.5,
       "PivotY": 0.95,
       "FadeWhenBehind": true,
@@ -96,18 +96,18 @@
         {
           "Type": "Circle",
           "X": 0,
-          "Y": -0.4,
+          "Y": -0.256,
           "W": 0,
           "H": 0,
-          "R": 0.85
+          "R": 0.544
         }
       ]
     },
     "tree_b": {
       "Name": "tree_b",
       "Sprite": "tree_b",
-      "Width": 9.625,
-      "Height": 9.75,
+      "Width": 6.16,
+      "Height": 6.24,
       "PivotX": 0.5,
       "PivotY": 0.95,
       "FadeWhenBehind": true,
@@ -120,10 +120,10 @@
         {
           "Type": "Circle",
           "X": 0,
-          "Y": -0.4,
+          "Y": -0.256,
           "W": 0,
           "H": 0,
-          "R": 0.95
+          "R": 0.608
         }
       ]
     },
@@ -154,8 +154,8 @@
     "pine_a": {
       "Name": "pine_a",
       "Sprite": "pine_a",
-      "Width": 3.9583333,
-      "Height": 8.875,
+      "Width": 2.533334,
+      "Height": 5.68,
       "PivotX": 0.5,
       "PivotY": 0.95,
       "FadeWhenBehind": true,
@@ -168,18 +168,18 @@
         {
           "Type": "Circle",
           "X": 0,
-          "Y": -0.3,
+          "Y": -0.192,
           "W": 0,
           "H": 0,
-          "R": 0.6
+          "R": 0.384
         }
       ]
     },
     "pine_b": {
       "Name": "pine_b",
       "Sprite": "pine_b",
-      "Width": 4.9583335,
-      "Height": 7.5,
+      "Width": 3.173334,
+      "Height": 4.8,
       "PivotX": 0.5,
       "PivotY": 0.95,
       "FadeWhenBehind": true,
@@ -192,10 +192,10 @@
         {
           "Type": "Circle",
           "X": 0,
-          "Y": -0.3,
+          "Y": -0.192,
           "W": 0,
           "H": 0,
-          "R": 0.7
+          "R": 0.448
         }
       ]
     },
@@ -319,50 +319,50 @@
         }
       ]
     },
-    "house_a": {
-      "Name": "house_a",
-      "Sprite": "house_a",
-      "Width": 16,
-      "Height": 14,
+    "house_k2": {
+      "Name": "house_k2",
+      "Sprite": "house_k2",
+      "Width": 13.791667,
+      "Height": 12.166667,
       "PivotX": 0.5,
-      "PivotY": 0.95,
-      "FadeWhenBehind": false,
+      "PivotY": 0.855,
+      "FadeWhenBehind": true,
       "ScatterWeight": 0,
       "ScatterRadius": 0,
       "ScatterScaleMin": 0.85,
       "ScatterScaleMax": 1.15,
-      "FootRadius": 4.8,
+      "FootRadius": 4.1375003,
       "Colliders": [
         {
           "Type": "Rect",
-          "X": -6.4,
-          "Y": -4.2,
-          "W": 12.8,
-          "H": 4.2,
+          "X": -5.7,
+          "Y": -3.4,
+          "W": 11.4,
+          "H": 3.4,
           "R": 0
         }
       ]
     },
-    "house_b": {
-      "Name": "house_b",
-      "Sprite": "house_b",
-      "Width": 14,
-      "Height": 13,
+    "house_k1": {
+      "Name": "house_k1",
+      "Sprite": "house_k1",
+      "Width": 13.791667,
+      "Height": 12.166667,
       "PivotX": 0.5,
-      "PivotY": 0.95,
-      "FadeWhenBehind": false,
+      "PivotY": 0.855,
+      "FadeWhenBehind": true,
       "ScatterWeight": 0,
       "ScatterRadius": 0,
       "ScatterScaleMin": 0.85,
       "ScatterScaleMax": 1.15,
-      "FootRadius": 4.2000003,
+      "FootRadius": 4.1375003,
       "Colliders": [
         {
           "Type": "Rect",
-          "X": -5.6,
-          "Y": -3.8,
-          "W": 11.2,
-          "H": 3.8,
+          "X": -5.7,
+          "Y": -3.4,
+          "W": 11.4,
+          "H": 3.4,
           "R": 0
         }
       ]
@@ -714,11 +714,83 @@
           "R": 0.45
         }
       ]
+    },
+    "house_k3": {
+      "Name": "house_k3",
+      "Sprite": "house_k3",
+      "Width": 13.75,
+      "Height": 12.208333,
+      "PivotX": 0.5,
+      "PivotY": 0.855,
+      "FadeWhenBehind": true,
+      "ScatterWeight": 0,
+      "ScatterRadius": 0,
+      "ScatterScaleMin": 0.85,
+      "ScatterScaleMax": 1.15,
+      "FootRadius": 4.125,
+      "Colliders": [
+        {
+          "Type": "Rect",
+          "X": -5.7,
+          "Y": -3.4,
+          "W": 11.4,
+          "H": 3.4,
+          "R": 0
+        }
+      ]
+    },
+    "house_k4": {
+      "Name": "house_k4",
+      "Sprite": "house_k4",
+      "Width": 13.75,
+      "Height": 12.208333,
+      "PivotX": 0.5,
+      "PivotY": 0.855,
+      "FadeWhenBehind": true,
+      "ScatterWeight": 0,
+      "ScatterRadius": 0,
+      "ScatterScaleMin": 0.85,
+      "ScatterScaleMax": 1.15,
+      "FootRadius": 4.125,
+      "Colliders": [
+        {
+          "Type": "Rect",
+          "X": -5.7,
+          "Y": -3.4,
+          "W": 11.4,
+          "H": 3.4,
+          "R": 0
+        }
+      ]
+    },
+    "house_k5": {
+      "Name": "house_k5",
+      "Sprite": "house_k5",
+      "Width": 13.791667,
+      "Height": 12.25,
+      "PivotX": 0.5,
+      "PivotY": 0.855,
+      "FadeWhenBehind": true,
+      "ScatterWeight": 0,
+      "ScatterRadius": 0,
+      "ScatterScaleMin": 0.85,
+      "ScatterScaleMax": 1.15,
+      "FootRadius": 4.1375003,
+      "Colliders": [
+        {
+          "Type": "Rect",
+          "X": -5.7,
+          "Y": -3.4,
+          "W": 11.4,
+          "H": 3.4,
+          "R": 0
+        }
+      ]
     }
   },
   "Objects": [
     {
-      "Template": "house_a",
+      "Template": "house_k1",
       "X": 66,
       "Y": 72,
       "Scale": 1,
@@ -726,7 +798,7 @@
       "Flip": false
     },
     {
-      "Template": "house_b",
+      "Template": "house_k2",
       "X": 112,
       "Y": 58,
       "Scale": 1,
@@ -734,7 +806,7 @@
       "Flip": true
     },
     {
-      "Template": "house_a",
+      "Template": "house_k3",
       "X": 60,
       "Y": 120,
       "Scale": 1,
@@ -742,7 +814,7 @@
       "Flip": false
     },
     {
-      "Template": "house_a",
+      "Template": "house_k4",
       "X": 148,
       "Y": 68,
       "Scale": 1,
@@ -750,7 +822,7 @@
       "Flip": true
     },
     {
-      "Template": "house_b",
+      "Template": "house_k5",
       "X": 72,
       "Y": 152,
       "Scale": 1,
@@ -758,12 +830,12 @@
       "Flip": false
     },
     {
-      "Template": "house_b",
+      "Template": "house_k3",
       "X": 140,
       "Y": 130,
       "Scale": 1,
       "Rotation": 0,
-      "Flip": false
+      "Flip": true
     },
     {
       "Template": "well",
@@ -1402,14 +1474,6 @@
       "X": 18.78,
       "Y": 244.16,
       "Scale": 0.98,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_b",
-      "X": 220.36,
-      "Y": 63.33,
-      "Scale": 0.88,
       "Rotation": 0,
       "Flip": false
     },
@@ -2398,14 +2462,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 214.8,
-      "Y": 63.27,
-      "Scale": 1.01,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "tree_a",
       "X": 647.93,
       "Y": 53.52,
@@ -2820,14 +2876,6 @@
       "Scale": 0.96,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_b",
-      "X": 378.29,
-      "Y": 51.85,
-      "Scale": 0.85,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_a",
@@ -3372,14 +3420,6 @@
       "Scale": 1.1,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 479.39,
-      "Y": 40.1,
-      "Scale": 1.13,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "bush_a",
@@ -4486,14 +4526,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 437.32,
-      "Y": 77.32,
-      "Scale": 0.98,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_a",
       "X": 869.1,
       "Y": 19.38,
@@ -5230,14 +5262,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 219.39,
-      "Y": 85,
-      "Scale": 0.92,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "pine_b",
       "X": 525.47,
       "Y": 55.83,
@@ -5804,14 +5828,6 @@
       "Scale": 0.91,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 399.79,
-      "Y": 55.4,
-      "Scale": 1.15,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_b",
@@ -7742,14 +7758,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_a",
-      "X": 336.82,
-      "Y": 59.75,
-      "Scale": 0.99,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "tree_a",
       "X": 704.02,
       "Y": 20.15,
@@ -8254,14 +8262,6 @@
       "Flip": false
     },
     {
-      "Template": "pine_b",
-      "X": 163.88,
-      "Y": 197.01,
-      "Scale": 1.08,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_b",
       "X": 897.8,
       "Y": 204.75,
@@ -8556,14 +8556,6 @@
       "Scale": 1.05,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_b",
-      "X": 352.64,
-      "Y": 44.47,
-      "Scale": 1.13,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "pine_a",
@@ -9598,14 +9590,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 405.67,
-      "Y": 59.45,
-      "Scale": 1,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_a",
       "X": 967.77,
       "Y": 96.62,
@@ -10326,14 +10310,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 300.48,
-      "Y": 46.2,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_b",
       "X": 285.3,
       "Y": 69.25,
@@ -10564,14 +10540,6 @@
       "Scale": 1.03,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 152.57,
-      "Y": 185.21,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "tree_a",
@@ -11206,14 +11174,6 @@
       "Flip": false
     },
     {
-      "Template": "pine_a",
-      "X": 104.29,
-      "Y": 226.99,
-      "Scale": 1.08,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_a",
       "X": 882.45,
       "Y": 83.69,
@@ -11546,14 +11506,6 @@
       "X": 706.41,
       "Y": 95.12,
       "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 292.53,
-      "Y": 66.88,
-      "Scale": 1.08,
       "Rotation": 0,
       "Flip": true
     },
@@ -12132,14 +12084,6 @@
       "Scale": 1.06,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "pine_a",
-      "X": 201.11,
-      "Y": 236.13,
-      "Scale": 1.1,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_b",
@@ -13439,14 +13383,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 442.21,
-      "Y": 59.77,
-      "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
       "X": 780.99,
       "Y": 67.87,
       "Scale": 1.01,
@@ -13684,14 +13620,6 @@
       "Scale": 0.93,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_b",
-      "X": 99.61,
-      "Y": 223.76,
-      "Scale": 1.05,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_b",
@@ -14074,14 +14002,6 @@
       "X": 731.31,
       "Y": 87.8,
       "Scale": 1.06,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_b",
-      "X": 178.22,
-      "Y": 178.68,
-      "Scale": 0.97,
       "Rotation": 0,
       "Flip": false
     },
@@ -14570,14 +14490,6 @@
       "X": 463.63,
       "Y": 248.15,
       "Scale": 1.06,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 316.08,
-      "Y": 45.24,
-      "Scale": 0.92,
       "Rotation": 0,
       "Flip": true
     },
@@ -16086,14 +15998,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 161.66,
-      "Y": 190.03,
-      "Scale": 0.89,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_a",
       "X": 191.04,
       "Y": 169.2,
@@ -17486,14 +17390,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 205.72,
-      "Y": 239.82,
-      "Scale": 1.02,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_b",
       "X": 176.46,
       "Y": 206.56,
@@ -18218,14 +18114,6 @@
       "X": 915.54,
       "Y": 109.79,
       "Scale": 1.02,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 422.98,
-      "Y": 65.65,
-      "Scale": 0.99,
       "Rotation": 0,
       "Flip": true
     },
@@ -19159,14 +19047,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 258.39,
-      "Y": 75.49,
-      "Scale": 1.07,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
       "X": 997.79,
       "Y": 176.47,
       "Scale": 1,
@@ -20036,14 +19916,6 @@
       "Scale": 1.01,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 115.88,
-      "Y": 205.29,
-      "Scale": 0.95,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "tree_b",
@@ -30566,14 +30438,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 356.07,
-      "Y": 320.98,
-      "Scale": 1.13,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_b",
       "X": 327.72,
       "Y": 736.4,
@@ -31175,14 +31039,6 @@
     },
     {
       "Template": "tree_b",
-      "X": 400.11,
-      "Y": 354.78,
-      "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_b",
       "X": 430.86,
       "Y": 604.13,
       "Scale": 0.97,
@@ -31710,14 +31566,6 @@
       "Flip": false
     },
     {
-      "Template": "pine_b",
-      "X": 293.45,
-      "Y": 661.37,
-      "Scale": 1.11,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "tree_a",
       "X": 688.06,
       "Y": 618.87,
@@ -31940,14 +31788,6 @@
       "Scale": 1.05,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 334.1,
-      "Y": 783.66,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "tree_b",
@@ -32274,14 +32114,6 @@
       "X": 206.67,
       "Y": 272.34,
       "Scale": 1.04,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "tree_c",
-      "X": 388.19,
-      "Y": 348.82,
-      "Scale": 0.93,
       "Rotation": 0,
       "Flip": true
     },
@@ -32759,14 +32591,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 438.51,
-      "Y": 384.3,
-      "Scale": 1.11,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
       "X": 1.57,
       "Y": 752.95,
       "Scale": 1.07,
@@ -33060,14 +32884,6 @@
       "Scale": 0.92,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 279.52,
-      "Y": 668.4,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_c",
@@ -33542,14 +33358,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 207.16,
-      "Y": 461.87,
-      "Scale": 1.14,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "pine_b",
       "X": 366.77,
       "Y": 522.84,
@@ -33994,14 +33802,6 @@
       "X": 345.98,
       "Y": 718.98,
       "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_a",
-      "X": 305.25,
-      "Y": 754.72,
-      "Scale": 0.85,
       "Rotation": 0,
       "Flip": false
     },
@@ -34894,14 +34694,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 318.59,
-      "Y": 729.01,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "bush_a",
       "X": 264.53,
       "Y": 683.11,
@@ -35180,14 +34972,6 @@
       "Scale": 0.93,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "pine_b",
-      "X": 521.67,
-      "Y": 502.93,
-      "Scale": 1.08,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_a",
@@ -35841,14 +35625,6 @@
       "Template": "pine_b",
       "X": 516.98,
       "Y": 375.39,
-      "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 411.9,
-      "Y": 388.09,
       "Scale": 0.9,
       "Rotation": 0,
       "Flip": false
@@ -36542,14 +36318,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 222.25,
-      "Y": 561.18,
-      "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "bush_a",
       "X": 674.89,
       "Y": 866.14,
@@ -36998,14 +36766,6 @@
       "Flip": false
     },
     {
-      "Template": "pine_b",
-      "X": 583.03,
-      "Y": 757.64,
-      "Scale": 1.14,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_c",
       "X": 950.32,
       "Y": 837.1,
@@ -37374,14 +37134,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 601,
-      "Y": 890.96,
-      "Scale": 0.85,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "pine_a",
       "X": 906.15,
       "Y": 939.82,
@@ -37500,14 +37252,6 @@
       "Scale": 0.88,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "pine_a",
-      "X": 409.41,
-      "Y": 379.74,
-      "Scale": 0.87,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "pine_b",
@@ -37894,14 +37638,6 @@
       "Flip": false
     },
     {
-      "Template": "pine_a",
-      "X": 215.45,
-      "Y": 473.56,
-      "Scale": 0.85,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_b",
       "X": 625.5,
       "Y": 306.46,
@@ -38230,14 +37966,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_c",
-      "X": 401.99,
-      "Y": 379.77,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_a",
       "X": 449.25,
       "Y": 356.93,
@@ -38414,14 +38142,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_a",
-      "X": 352.45,
-      "Y": 327.18,
-      "Scale": 0.98,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_a",
       "X": 146.09,
       "Y": 672.6,
@@ -38514,14 +38234,6 @@
       "X": 392.73,
       "Y": 343.22,
       "Scale": 1.02,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 323.37,
-      "Y": 766.94,
-      "Scale": 0.89,
       "Rotation": 0,
       "Flip": false
     },
@@ -38926,14 +38638,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 434.77,
-      "Y": 402.6,
-      "Scale": 1.11,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "bush_a",
       "X": 894.47,
       "Y": 922.31,
@@ -39116,14 +38820,6 @@
       "Scale": 1.06,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_c",
-      "X": 480.93,
-      "Y": 458.36,
-      "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "tree_b",
@@ -39465,14 +39161,6 @@
       "Template": "tree_a",
       "X": 382.18,
       "Y": 868.74,
-      "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_b",
-      "X": 397.27,
-      "Y": 374.21,
       "Scale": 0.9,
       "Rotation": 0,
       "Flip": false
@@ -39975,14 +39663,6 @@
     },
     {
       "Template": "tree_b",
-      "X": 580.62,
-      "Y": 733.15,
-      "Scale": 0.98,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_b",
       "X": 415.32,
       "Y": 939.33,
       "Scale": 1.04,
@@ -40166,14 +39846,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_a",
-      "X": 299.67,
-      "Y": 738.57,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "pine_b",
       "X": 594.62,
       "Y": 869.76,
@@ -40226,14 +39898,6 @@
       "X": 794.22,
       "Y": 571.39,
       "Scale": 1.14,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 431.48,
-      "Y": 397.41,
-      "Scale": 0.91,
       "Rotation": 0,
       "Flip": true
     },
@@ -40812,14 +40476,6 @@
       "Scale": 0.9,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 270.65,
-      "Y": 623.11,
-      "Scale": 0.97,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "tree_c",
@@ -41702,14 +41358,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_b",
-      "X": 526.5,
-      "Y": 516.75,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "bush_a",
       "X": 503.38,
       "Y": 451.8,
@@ -42082,14 +41730,6 @@
       "X": 986.51,
       "Y": 907.65,
       "Scale": 0.95,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_b",
-      "X": 253.05,
-      "Y": 631.19,
-      "Scale": 1.02,
       "Rotation": 0,
       "Flip": false
     },
@@ -42476,14 +42116,6 @@
       "Scale": 0.95,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "pine_b",
-      "X": 158.09,
-      "Y": 303.39,
-      "Scale": 0.98,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "pine_b",
@@ -42906,14 +42538,6 @@
       "X": 842.56,
       "Y": 795.77,
       "Scale": 1,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_c",
-      "X": 584.8,
-      "Y": 762.66,
-      "Scale": 0.98,
       "Rotation": 0,
       "Flip": false
     },
@@ -43799,14 +43423,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 282.79,
-      "Y": 684.25,
-      "Scale": 1.01,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_a",
       "X": 398.05,
       "Y": 556.46,
       "Scale": 1,
@@ -44150,14 +43766,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_c",
-      "X": 559.41,
-      "Y": 751.03,
-      "Scale": 1.09,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "pine_b",
       "X": 436.64,
       "Y": 358.64,
@@ -44234,14 +43842,6 @@
       "X": 250.16,
       "Y": 626.56,
       "Scale": 1.05,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "tree_b",
-      "X": 275.07,
-      "Y": 632.53,
-      "Scale": 0.96,
       "Rotation": 0,
       "Flip": true
     },
@@ -44846,14 +44446,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_b",
-      "X": 267.51,
-      "Y": 644.72,
-      "Scale": 0.89,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_b",
       "X": 342.99,
       "Y": 313.34,
@@ -45310,14 +44902,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 273.34,
-      "Y": 666.74,
-      "Scale": 1.05,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "tree_b",
       "X": 336.64,
       "Y": 536.48,
@@ -45750,14 +45334,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_b",
-      "X": 316.84,
-      "Y": 710.9,
-      "Scale": 0.91,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "pine_b",
       "X": 583,
       "Y": 924.09,
@@ -46020,14 +45596,6 @@
       "Scale": 1.12,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 225.15,
-      "Y": 579.06,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "bush_a",
@@ -46410,14 +45978,6 @@
       "X": 990.77,
       "Y": 838.28,
       "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 516.34,
-      "Y": 507.26,
-      "Scale": 0.98,
       "Rotation": 0,
       "Flip": true
     },
@@ -46922,14 +46482,6 @@
       "X": 874.96,
       "Y": 750.25,
       "Scale": 1.02,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 517.44,
-      "Y": 488.04,
-      "Scale": 1.12,
       "Rotation": 0,
       "Flip": false
     },
@@ -48034,14 +47586,6 @@
       "X": 7.93,
       "Y": 390.43,
       "Scale": 0.87,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "tree_c",
-      "X": 445.02,
-      "Y": 387.98,
-      "Scale": 0.9,
       "Rotation": 0,
       "Flip": true
     },
@@ -49159,14 +48703,6 @@
     },
     {
       "Template": "tree_b",
-      "X": 212.8,
-      "Y": 456.82,
-      "Scale": 0.92,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_b",
       "X": 332.49,
       "Y": 809.13,
       "Scale": 1.05,
@@ -49466,14 +49002,6 @@
       "X": 348.03,
       "Y": 642.74,
       "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_b",
-      "X": 232.04,
-      "Y": 578.23,
-      "Scale": 0.9,
       "Rotation": 0,
       "Flip": false
     },
@@ -49812,14 +49340,6 @@
       "Scale": 1.04,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 403.6,
-      "Y": 360.44,
-      "Scale": 1.09,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "pine_b",
@@ -52206,14 +51726,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_c",
-      "X": 176.09,
-      "Y": 414.52,
-      "Scale": 0.97,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "tree_a",
       "X": 494.53,
       "Y": 802.94,
@@ -52444,14 +51956,6 @@
       "Scale": 0.89,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 336.23,
-      "Y": 874.68,
-      "Scale": 1.12,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "bush_a",
@@ -53678,14 +53182,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 301.54,
-      "Y": 673.38,
-      "Scale": 0.87,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_a",
       "X": 41.33,
       "Y": 948.92,
@@ -53882,14 +53378,6 @@
       "X": 681.81,
       "Y": 421.95,
       "Scale": 1,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 135.92,
-      "Y": 269.57,
-      "Scale": 1.05,
       "Rotation": 0,
       "Flip": false
     },
@@ -54588,14 +54076,6 @@
       "Scale": 1.09,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 568.22,
-      "Y": 660.81,
-      "Scale": 0.92,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "bush_a",
@@ -56318,14 +55798,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 330.64,
-      "Y": 858.03,
-      "Scale": 1.09,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_a",
       "X": 364.85,
       "Y": 829.44,
@@ -57220,14 +56692,6 @@
       "Scale": 1.07,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 698.28,
-      "Y": 477.8,
-      "Scale": 0.85,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_a",
@@ -58622,14 +58086,6 @@
       "Flip": false
     },
     {
-      "Template": "tree_a",
-      "X": 602.47,
-      "Y": 487.75,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "bush_b",
       "X": 634.01,
       "Y": 959.85,
@@ -59556,14 +59012,6 @@
       "Scale": 0.91,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_c",
-      "X": 322.76,
-      "Y": 844.11,
-      "Scale": 1.04,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_a",
@@ -61068,14 +60516,6 @@
       "Scale": 0.92,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 242.62,
-      "Y": 546.7,
-      "Scale": 1.13,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "tree_c",
@@ -91742,14 +91182,6 @@
       "Flip": true
     },
     {
-      "Template": "pine_b",
-      "X": 943.8,
-      "Y": 488.04,
-      "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
       "Template": "rock_a",
       "X": 855.17,
       "Y": 486.17,
@@ -92210,14 +91642,6 @@
       "X": 863.8,
       "Y": 337.49,
       "Scale": 0.96,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_b",
-      "X": 874.49,
-      "Y": 487.42,
-      "Scale": 1.05,
       "Rotation": 0,
       "Flip": false
     },
@@ -93383,14 +92807,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 849.81,
-      "Y": 504.27,
-      "Scale": 0.86,
-      "Rotation": 0,
-      "Flip": true
-    },
-    {
-      "Template": "pine_a",
       "X": 791.43,
       "Y": 493.43,
       "Scale": 0.89,
@@ -93706,14 +93122,6 @@
       "X": 726.06,
       "Y": 311.66,
       "Scale": 0.9,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_a",
-      "X": 944.92,
-      "Y": 493.07,
-      "Scale": 0.89,
       "Rotation": 0,
       "Flip": false
     },
@@ -94231,14 +93639,6 @@
     },
     {
       "Template": "pine_a",
-      "X": 867.96,
-      "Y": 484.03,
-      "Scale": 0.89,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
-      "Template": "pine_a",
       "X": 818.54,
       "Y": 350.94,
       "Scale": 1.04,
@@ -94684,14 +94084,6 @@
       "Scale": 0.92,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "pine_a",
-      "X": 956.78,
-      "Y": 491.06,
-      "Scale": 0.93,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "rock_a",
@@ -144086,14 +143478,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 167.03,
-      "Y": 94.56,
-      "Scale": 1.12,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "tree_c",
       "X": 112.43,
       "Y": 186.7,
@@ -144364,14 +143748,6 @@
       "Scale": 0.92,
       "Rotation": 0,
       "Flip": true
-    },
-    {
-      "Template": "tree_a",
-      "X": 173.42,
-      "Y": 74.25,
-      "Scale": 1.12,
-      "Rotation": 0,
-      "Flip": false
     },
     {
       "Template": "bush_b",
@@ -144782,14 +144158,6 @@
       "Flip": true
     },
     {
-      "Template": "tree_a",
-      "X": 181.27,
-      "Y": 89.66,
-      "Scale": 1.03,
-      "Rotation": 0,
-      "Flip": false
-    },
-    {
       "Template": "flowers_a",
       "X": 125.28,
       "Y": 170.1,
@@ -145188,14 +144556,6 @@
       "Scale": 0.93,
       "Rotation": 0,
       "Flip": false
-    },
-    {
-      "Template": "tree_a",
-      "X": 185.19,
-      "Y": 94.72,
-      "Scale": 1.09,
-      "Rotation": 0,
-      "Flip": true
     },
     {
       "Template": "bush_a",

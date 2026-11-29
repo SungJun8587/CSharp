@@ -145,6 +145,30 @@ namespace GameViewer.App.Render
                 using (Pen hi = new Pen(Color.FromArgb(230, 255, 255, 220), 1f) { LineJoin = LineJoin.Round }) g.DrawPolygon(hi, arrow);
             }
 
+            // 살아 있는 효과: 내 둘레로 퍼지는 레이더 파문 + 가끔 지도를 비스듬히 훑는 빛
+            {
+                GfxState fs = g.Save();
+                using (GraphicsPath cp2 = P.RoundPath(x, y, w, h, 8f)) g.SetClip(cp2, CombineMode.Intersect);
+                if (me != null && !me.Dead)
+                {
+                    float mx, my; me.PosAt(now, out mx, out my);
+                    float pcx = x + (mx - wx0) * k, pcy = y + (my - wy0) * k;
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        float ph = ((now + i * 1100) % 2200) / 2200f, rr = 4f + 30f * ph;
+                        g.DrawEllipse(_res.Pen((int)(150 * (1f - ph)), 255, 236, 120, 1.4f), pcx - rr, pcy - rr, rr * 2f, rr * 2f);
+                    }
+                }
+                float st2 = (now % 7000) / 7000f;
+                if (st2 < 0.3f)
+                {
+                    float f = st2 / 0.3f, sw = w * 0.22f, sxp = x - sw + (w + sw * 2f) * f, al = (float)Math.Sin(f * Math.PI);
+                    PointF[] band = { new PointF(sxp, y + h), new PointF(sxp + sw, y + h), new PointF(sxp + sw + h * 0.5f, y), new PointF(sxp + h * 0.5f, y) };
+                    g.FillPolygon(_res.Brush((int)(46 * al), 200, 230, 255), band);
+                }
+                g.Restore(fs);
+            }
+
             // 글자 칩: 존 이름(왼쪽 위), 내 좌표(오른쪽 위)
             Chip(g, ZoneTheme.NameOf(s.ZoneId), x + 6f, y + 6f, false, Color.FromArgb(240, 246, 232, 186), pal.Accent);
             if (me != null)
@@ -172,6 +196,11 @@ namespace GameViewer.App.Render
         }
 
         // ------------------------------------------------------------------ 한 번만 그리는 바탕
+
+        private static void VGrad(IGfx g, RectangleF r, Color a, Color b, float angle)
+        {
+            using (LinearGradientBrush br = GfxBrush.Linear(r, a, b, angle)) g.FillRectangle(br, r.X, r.Y, r.Width, r.Height);
+        }
 
         private Bitmap BuildBase(GameData d, MapColors pal, float w, float h, float k)
         {
@@ -278,6 +307,13 @@ namespace GameViewer.App.Render
                 for (int i = 0; i < d.Gates.Count; ++i)
                     PaintGate(g, d, d.Gates[i], x, y, w, h, k);
 
+                // 가장자리 어둠(비네트)과 위쪽 유리빛: 지도가 안쪽으로 모여 보이고 판이 입체적으로 보인다
+                const float Vg = 30f;
+                VGrad(g, new RectangleF(x, y, w, Vg), Color.FromArgb(120, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 90f);
+                VGrad(g, new RectangleF(x, y + h - Vg, w, Vg), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(120, 0, 6, 14), 90f);
+                VGrad(g, new RectangleF(x, y, Vg, h), Color.FromArgb(100, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 0f);
+                VGrad(g, new RectangleF(x + w - Vg, y, Vg, h), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(100, 0, 6, 14), 0f);
+                VGrad(g, new RectangleF(x, y, w, h * 0.38f), Color.FromArgb(34, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
                 g.Restore(st);
             }
 
@@ -290,11 +326,29 @@ namespace GameViewer.App.Render
                 g.DrawPath(_res.Pen(160, 0, 0, 0, 1.2f), ip);
             using (GraphicsPath hp = P.RoundPath(x - 2.2f, y - 2.2f, w + 4.4f, h + 4.4f, 10f))
                 g.DrawPath(_res.Pen(70, 255, 246, 214, 1f), hp);
-            float[] sx = { x + 3f, x + w - 3f, x + 3f, x + w - 3f }, sy = { y + 3f, y + 3f, y + h - 3f, y + h - 3f };
-            for (int i = 0; i < 4; ++i)
+            using (GraphicsPath op2 = P.RoundPath(x - 4.2f, y - 4.2f, w + 8.4f, h + 8.4f, 12f))
+                g.DrawPath(_res.Pen(110, 214, 176, 96, 1f), op2);                                            // 바깥 가는 금선(이중 테)
+            using (GraphicsPath op3 = P.RoundPath(x - 5.4f, y - 5.4f, w + 10.8f, h + 10.8f, 13f))
+                g.DrawPath(_res.Pen(120, 0, 0, 0, 1f), op3);
+            for (int i = 0; i < 4; ++i)                                                                     // 네 모서리: 금 ㄱ자 장식 + 붉은 보석
             {
-                g.FillEllipse(_res.Brush(255, 70, 46, 14), sx[i] - 2.6f, sy[i] - 2.6f, 5.2f, 5.2f);
-                g.FillEllipse(_res.Brush(255, 244, 214, 128), sx[i] - 1.8f, sy[i] - 1.8f, 3.6f, 3.6f);
+                float dxs = (i & 1) == 0 ? 1f : -1f, dys = (i & 2) == 0 ? 1f : -1f;
+                float px = (i & 1) == 0 ? x - 3.2f : x + w + 3.2f, py = (i & 2) == 0 ? y - 3.2f : y + h + 3.2f;
+                g.DrawLine(_res.Pen(210, 36, 22, 6, 4.2f), px, py + dys * 16f, px, py);
+                g.DrawLine(_res.Pen(210, 36, 22, 6, 4.2f), px, py, px + dxs * 16f, py);
+                g.DrawLine(_res.Pen(255, 238, 204, 112, 2.2f), px, py + dys * 15f, px, py);
+                g.DrawLine(_res.Pen(255, 238, 204, 112, 2.2f), px, py, px + dxs * 15f, py);
+                g.FillEllipse(_res.Brush(255, 70, 46, 14), px - 4f, py - 4f, 8f, 8f);
+                g.FillEllipse(_res.Brush(255, 244, 214, 128), px - 3.2f, py - 3.2f, 6.4f, 6.4f);
+                g.FillEllipse(_res.Brush(255, 206, 48, 56), px - 1.9f, py - 1.9f, 3.8f, 3.8f);
+                g.FillEllipse(_res.Brush(200, 255, 255, 255), px - 1.2f, py - 1.4f, 1.3f, 1.3f);
+            }
+            float mxm = x + w / 2f, mym = y + h;                                                            // 위/아래 가운데의 금 마름모
+            foreach (float yy in new[] { y - 3.2f, y + h + 3.2f })
+            {
+                PointF[] dm = { new PointF(mxm, yy - 4.4f), new PointF(mxm + 6f, yy), new PointF(mxm, yy + 4.4f), new PointF(mxm - 6f, yy) };
+                g.FillPolygon(_res.Brush(255, 70, 46, 14), new PointF[] { new PointF(mxm, yy - 5.4f), new PointF(mxm + 7.2f, yy), new PointF(mxm, yy + 5.4f), new PointF(mxm - 7.2f, yy) });
+                g.FillPolygon(_res.Brush(255, 244, 214, 128), dm);
             }
         }
 
@@ -315,18 +369,10 @@ namespace GameViewer.App.Render
             g.DrawLine(_res.Pen(lit, 2f), gx - ax * half, gy - ay * half, gx + ax * half, gy + ay * half);
 
             // 바깥을 가리키는 화살표(가장자리에서 안쪽으로 6px 들어온 곳)
-            float bx = gx - ox * 7f, by = gy - oy * 7f;
-            PointF[] tri = new PointF[]
-            {
-                new PointF(bx + ox * 5f, by + oy * 5f),
-                new PointF(bx - ox * 2.5f + ay * 4.2f, by - oy * 2.5f + ax * 4.2f),
-                new PointF(bx - ox * 2.5f - ay * 4.2f, by - oy * 2.5f - ax * 4.2f),
-            };
-            using (Pen o = new Pen(Color.FromArgb(220, 0, 0, 0), 2.2f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, tri);
-            g.FillPolygon(_res.Brush(lit), tri);
+            MapMarks.Portal(g, _res, gx - ox * 7f, gy - oy * 7f, 8f, ay > 0.5f ? false : true, ac, lit, Environment.TickCount);         // 차원의 문 아이콘
 
             // 건너편 존 이름
-            string name = ZoneTheme.NameOf(gt.TargetZone);
+            string name = "존 " + gt.TargetZone;
             if (string.IsNullOrEmpty(name)) return;
             float tx = gx - ox * 14f, ty = gy - oy * 14f;
             StringFormat f = _center;

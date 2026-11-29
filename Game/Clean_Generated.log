@@ -1,0 +1,17 @@
+Clean_Generated 2026-11-29 15:02:21.91 
+ROOT=K:\GitHub\CSharp\Game\
+deleted file GameCommon\Generated\Block.gen.cs 
+deleted file GameCommon\Generated\Boss.gen.cs 
+deleted file GameCommon\Generated\BossAction.gen.cs 
+deleted file GameCommon\Generated\BossPhase.gen.cs 
+deleted file GameCommon\Generated\Consts.gen.cs 
+deleted file GameCommon\Generated\Enums.gen.cs 
+deleted file GameCommon\Generated\Hero.gen.cs 
+deleted file GameCommon\Generated\HeroSkill.gen.cs 
+deleted file GameCommon\Generated\Monster.gen.cs 
+deleted file GameCommon\Generated\Packets.gen.cs 
+deleted file GameCommon\Generated\ProtocolTypes.gen.cs 
+deleted file GameCommon\Generated\Skill.gen.cs 
+deleted file GameCommon\Generated\Spawn.gen.cs 
+deleted file GameCommon\Generated\Status.gen.cs 
+deleted folder GameCommon\Generated\obj 

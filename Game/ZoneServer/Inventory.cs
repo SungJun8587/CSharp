@@ -5,12 +5,15 @@ using Game.Generated;
 namespace Game.ZoneServer;
 
 /// <summary>
-/// 아이템 종류별 수량. 종류 수는 MaxInventorySlots, 한 종류의 수량은 MaxItemStack까지다.
+/// 아이템 종류별 수량. 종류 수는 Capacity(처음 BaseInventorySlots, 확장하면 늘어 MaxInventorySlots 까지), 한 종류의 수량은 MaxItemStack까지다.
 /// 존 스레드에서만 접근한다.
 /// </summary>
 public sealed class Inventory
 {
     private readonly Dictionary<uint, uint> _items = new Dictionary<uint, uint>();
+
+    /// <summary>이 가방의 칸 수(가방 확장 단계에 따라 정해진다). 이미 채운 종류는 줄지 않는다.</summary>
+    public int Capacity { get; set; } = (int)GameConsts.BaseInventorySlots;
 
     /// <summary>보유 중인 아이템 종류 수.</summary>
     public int SlotCount => _items.Count;
@@ -27,7 +30,7 @@ public sealed class Inventory
             return false;
 
         _items.TryGetValue(itemId, out uint current);
-        if (current == 0 && _items.Count >= GameConsts.MaxInventorySlots)
+        if (current == 0 && _items.Count >= Capacity)
             return false;
 
         ulong sum = (ulong)current + count;
@@ -41,10 +44,18 @@ public sealed class Inventory
 
     /// <summary>
     /// 아이템 여러 종류를 한꺼번에 넣을 수 있는지 본다(같은 아이템이 여럿이면 합쳐서 본다). 바꾸지 않는다.
-    /// 새 종류가 칸 수(MaxInventorySlots)를 넘거나 한 종류의 합이 MaxItemStack을 넘으면 false.
+    /// 새 종류가 칸 수(Capacity)를 넘거나 한 종류의 합이 MaxItemStack을 넘으면 false.
     /// </summary>
     public bool CanAddAll(IReadOnlyList<KeyValuePair<uint, uint>> items)
     {
+        if (items.Count == 1)           // 가장 흔한 경우(아이템 한 종류)는 합치는 표를 만들지 않는다
+        {
+            KeyValuePair<uint, uint> one = items[0];
+            if (one.Key == 0 || one.Value == 0)
+                return false;
+            _items.TryGetValue(one.Key, out uint have);
+            return (ulong)have + one.Value <= GameConsts.MaxItemStack && (have != 0 || _items.Count < Capacity);
+        }
         Dictionary<uint, ulong> add = new Dictionary<uint, ulong>();
         foreach (KeyValuePair<uint, uint> it in items)
         {
@@ -62,7 +73,28 @@ public sealed class Inventory
             if ((ulong)current + a.Value > GameConsts.MaxItemStack)
                 return false;
         }
-        return slots <= GameConsts.MaxInventorySlots;
+        return slots <= Capacity;
+    }
+
+    /// <summary>
+    /// 아이템 여러 종류를 한 번에 받는 우편이 가방이 비었을 때 수령할 수 있는 모양인가: 번호/수량이 0이 아니고, 같은 아이템의 합이 MaxItemStack 이하
+    /// (종류 수는 우편의 한도가 BaseInventorySlots 이하로 막는다). 이 조건을 못 지키는 우편은 가방을 비워도 영영 받을 수 없다.
+    /// </summary>
+    public static bool Claimable(IReadOnlyList<KeyValuePair<uint, uint>> items)
+    {
+        if (items.Count == 1)
+            return items[0].Key != 0 && items[0].Value != 0 && items[0].Value <= GameConsts.MaxItemStack;
+        Dictionary<uint, ulong> sums = new Dictionary<uint, ulong>();
+        foreach (KeyValuePair<uint, uint> it in items)
+        {
+            if (it.Key == 0 || it.Value == 0)
+                return false;
+            sums.TryGetValue(it.Key, out ulong have);
+            if (have + it.Value > GameConsts.MaxItemStack)
+                return false;
+            sums[it.Key] = have + it.Value;
+        }
+        return true;
     }
 
     /// <summary>아이템 여러 종류를 전부 넣거나 아무것도 넣지 않는다(CanAddAll 이 true일 때만 넣는다).</summary>
@@ -70,12 +102,18 @@ public sealed class Inventory
     {
         if (!CanAddAll(items))
             return false;
+        AddAll(items);
+        return true;
+    }
+
+    /// <summary>CanAddAll 로 이미 확인한 아이템 여러 종류를 넣는다(다시 확인하지 않는다. 확인하지 않고 부르면 한도를 넘을 수 있다).</summary>
+    public void AddAll(IReadOnlyList<KeyValuePair<uint, uint>> items)
+    {
         foreach (KeyValuePair<uint, uint> it in items)
         {
             _items.TryGetValue(it.Key, out uint current);
             _items[it.Key] = current + it.Value;
         }
-        return true;
     }
 
     /// <summary>아이템을 뺀다. 수량이 모자라면 아무것도 바꾸지 않고 false. 0이 되면 그 종류의 칸이 비워진다.</summary>

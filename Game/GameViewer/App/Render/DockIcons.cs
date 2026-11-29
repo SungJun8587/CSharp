@@ -22,7 +22,7 @@ namespace GameViewer.App.Render
         {
             switch (kind)
             {
-                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: case UiIconKind.Power: case UiIconKind.Npc: case UiIconKind.Equip: case UiIconKind.Quest: return true;
+                case UiIconKind.Bag: case UiIconKind.Book: case UiIconKind.Mail: case UiIconKind.Shop: case UiIconKind.Gear: case UiIconKind.Cheat: case UiIconKind.Power: case UiIconKind.Npc: case UiIconKind.Equip: case UiIconKind.Quest: case UiIconKind.Calendar: case UiIconKind.Achieve: case UiIconKind.Mission: return true;
                 case UiIconKind.Hero: case UiIconKind.Pet: return id == 0;
             }
             return false;
@@ -45,6 +45,9 @@ namespace GameViewer.App.Render
                 case UiIconKind.Cheat: Cheat(); break;
                 case UiIconKind.Power: Power(); break;
                 case UiIconKind.Quest: Quest(); break;
+                case UiIconKind.Calendar: Calendar(); break;
+                case UiIconKind.Achieve: Achieve(); break;
+                case UiIconKind.Mission: Mission(); break;
                 case UiIconKind.Npc: NpcPortrait(r, grade, (int)id); break;
                 case UiIconKind.Equip: EquipItem((int)id, grade); break;
             }

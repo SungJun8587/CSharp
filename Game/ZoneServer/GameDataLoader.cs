@@ -655,6 +655,45 @@ public static class GameDataLoader
     }
 
     /// <summary>
+    /// Attendance.json(출석 이벤트)과 AttendanceReward.json(날짜별 보상)을 읽는다. 모두 선택이며 없으면 이벤트 없음(출석 기능 꺼짐).
+    /// 보상은 재화 표의 유료가 아닌 재화 또는 소모품 표의 아이템이어야 하고, 이벤트의 모든 날에 보상이 있어야 한다. 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static AttendanceData? LoadAttendance(string dir, CurrencyData currencies, ConsumableData consumables)
+    {
+        AttendanceData data = new AttendanceData();
+        ReadResult evRead = ReadOptional(dir, AttendanceRow.FileName, out AttendanceTable? events, (t, e) => { });
+        ReadResult rwRead = ReadOptional(dir, AttendanceRewardRow.FileName, out AttendanceRewardTable? rewards, (t, e) => { });
+        if (evRead == ReadResult.Failed || rwRead == ReadResult.Failed)
+            return null;
+        if (evRead == ReadResult.Ok)
+        {
+            foreach (AttendanceRow r in events!.Attendance)
+                if (!Registered(data.Add(new AttendanceData.Event { Id = r.Id, Name = r.Name ?? string.Empty, Desc = r.Desc ?? string.Empty, Days = r.Days }), "attendance", r.Id))
+                    return null;
+        }
+        if (rwRead == ReadResult.Ok)
+        {
+            foreach (AttendanceRewardRow r in rewards!.AttendanceReward)
+            {
+                AttendanceData.Event? ev = data.Find(r.EventId);
+                if (ev == null)
+                {
+                    LogManager.Error("[GameData] attendance reward refers to an unknown event. eventId={0}, day={1}", r.EventId, r.Day);
+                    return null;
+                }
+                ev.Rewards.Add(new AttendanceData.Reward { Day = r.Day, CurrencyId = r.CurrencyId, ItemId = r.ItemId, Count = r.Count });
+            }
+        }
+        if (!data.Validate(currencies, consumables, GameConsts.MaxItemStack, out string error))
+        {
+            LogManager.Error("[GameData] attendance validation failed. {0}", error);
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. attendanceEvents={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>
     /// Shop.json(상점 상품)과 Package.json/PackageReward.json(패키지 상품)을 읽는다. 모두 선택이며 없으면 빈 상점을 돌려준다.
     /// 상품의 가격 재화는 재화 표에 있는 유료가 아닌 재화, 지급 아이템은 소모품 표에 있어야 한다. 패키지는 보상이 재화/소모품이고, levels 가 있으면 보상 레벨이 최대 레벨 이하여야 한다.
     /// 형식이 틀리거나 검증에 실패하면 null.

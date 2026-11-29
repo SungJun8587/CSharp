@@ -94,7 +94,7 @@ internal static class AccessoryTests
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         Program.Check("장신구 저장: 상태 패킷 왕복(낀 종류/단계와 종류별 갖고 있는 단계)", ok && got.State.AccKind == 3 && got.State.AccTier == 5 && got.State.AccOwned[3] == ((1 << 2) | (1 << 5)) && got.State.AccOwned[0] == (1 << 1) && got.State.AccOwned[1] == 0);
-        int acc = buf.Length - PlayerState.QuestBlockSize - 8;        // 장신구 블록은 맨 끝의 퀘스트 블록 바로 앞 8바이트
+        int acc = buf.Length - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize - 8;        // 장신구 블록은 퀘스트 블록과 출석 블록 바로 앞 8바이트
         byte save = buf[acc];
         buf[acc] = PlayerState.AccessoryKinds;
         Program.Check("장신구 저장: 종류 번호가 범위를 벗어나면 거부", !ZoneStateSave.TryRead(buf, out _));

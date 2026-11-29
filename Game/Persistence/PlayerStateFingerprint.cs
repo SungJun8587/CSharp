@@ -17,7 +17,8 @@ public static class PlayerStateFingerprint
     public const int Packages = 6;    // player_package (패키지 구매 기록과 받은 보상)
     public const int Mails = 7;       // player_mail (우편함: 제목/내용/받은 때/기한/받은 때/보상)
     public const int Quests = 8;      // player_quest (퀘스트: 진행 중인 것의 진행과 끝낸 것)
-    public const int SectionCount = 9;
+    public const int Attendance = 9;  // player_attendance (출석 이벤트별 누적 출석 일수와 마지막 출석한 날)
+    public const int SectionCount = 10;
 
     public const uint PlayerBit = 1u << Player;
     public const uint WalletBit = 1u << Wallet;
@@ -28,6 +29,7 @@ public static class PlayerStateFingerprint
     public const uint PackagesBit = 1u << Packages;
     public const uint MailsBit = 1u << Mails;
     public const uint QuestsBit = 1u << Quests;
+    public const uint AttendanceBit = 1u << Attendance;
 
     private static void AddText(ref Hash64 h, string s)
     {
@@ -43,7 +45,7 @@ public static class PlayerStateFingerprint
 
         Hash64 p = Hash64.Create();
         p.Add(s.HeroId); p.Add(s.HasVitals); p.Add(s.Hp); p.Add(s.Mp);
-        p.Add(s.ArrivalZone); p.Add(s.ArrivalX); p.Add(s.ArrivalY); p.Add(s.Level); p.Add(s.Exp); p.Add(s.Rank); p.Add(s.Merit);
+        p.Add(s.ArrivalZone); p.Add(s.ArrivalX); p.Add(s.ArrivalY); p.Add(s.Level); p.Add(s.Exp); p.Add(s.Rank); p.Add(s.Merit); p.Add((uint)s.BagStep);
         for (int n = 0; n < s.Equip.Length; ++n) { p.Add((uint)s.Equip[n]); p.Add((uint)s.EquipOwned[n]); }
         p.Add((uint)s.AccKind); p.Add((uint)s.AccTier);
         for (int n = 0; n < s.AccOwned.Length; ++n) p.Add((uint)s.AccOwned[n]);
@@ -102,6 +104,11 @@ public static class PlayerStateFingerprint
         q.Add(s.QuestsDone.Count);
         for (int n = 0; n < s.QuestsDone.Count; ++n) { q.Add((uint)s.QuestsDone[n].QuestId); q.Add((uint)s.QuestsDone[n].Day); }
         h[Quests] = q.Value;
+
+        Hash64 at = Hash64.Create();
+        at.Add(s.Attendance.Count);
+        for (int n = 0; n < s.Attendance.Count; ++n) { at.Add(s.Attendance[n].EventId); at.Add(s.Attendance[n].DaysDone); at.Add(s.Attendance[n].LastDay); }
+        h[Attendance] = at.Value;
 
         return h;
     }

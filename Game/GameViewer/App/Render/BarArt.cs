@@ -319,6 +319,118 @@ namespace GameViewer.App.Render
         /// <summary>물약 칸 하나(size x size). count 는 두 등급 합계, cdFrac 은 남은 재사용 대기 비율(0..1), key 는 단축키 이름.</summary>
         public const int LowStock = 5;                                    // 물약이 이 수량 이하이면 칸이 경고색으로 숨 쉰다
 
+        private static float Hs(int a, int b) { uint h = (uint)(a * 374761393) + (uint)(b * 668265263); h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 1023) / 1023f; }
+
+        /// <summary>물약 칸이 쓸 수 있는 상태일 때의 잔잔한 효과(칸 밖으로 번지지 않는다): 병 속에서 작은 방울이 올라오며, 고급 물약은 금빛 반짝이가 깜빡인다.</summary>
+        private static void PotionIdle(IGfx g, Resources res, float x, float y, float size, Color liquid, bool grand, long now)
+        {
+            GfxState st = g.Save();
+            using (GraphicsPath cp = P.RoundPath(x + 3f, y + 3f, size - 6f, size - 6f, 6f)) g.SetClip(cp, CombineMode.Intersect);
+            for (int i = 0; i < 3; ++i)                                  // 병 속 방울
+            {
+                float ph = (float)((now / (1500.0 + i * 330.0) + i * 0.37) % 1.0);
+                float bx = x + size * (0.40f + 0.10f * i) + (float)Math.Sin(ph * 9.0 + i) * 2.2f, by = y + size * 0.78f - ph * size * 0.5f, bs = 1.6f + i * 0.5f;
+                int a = (int)(170 * Math.Sin(ph * Math.PI));
+                g.FillEllipse(res.Brush(a, 235, 245, 255), bx - bs / 2f, by - bs / 2f, bs, bs);
+            }
+            g.Restore(st);
+            if (grand)                                                   // 고급: 금빛 반짝이가 두 곳에서 번갈아 깜빡인다
+                for (int i = 0; i < 2; ++i)
+                {
+                    float ph = (float)((now / 1100.0 + i * 0.5) % 1.0), a = (float)Math.Sin(ph * Math.PI);
+                    float sx = x + size * (i == 0 ? 0.78f : 0.2f), sy = y + size * (i == 0 ? 0.22f : 0.55f), ln = 2f + 4f * a;
+                    Pen pn = res.Pen((int)(230 * a), 255, 240, 170, 1.2f);
+                    g.DrawLine(pn, sx - ln, sy, sx + ln, sy); g.DrawLine(pn, sx, sy - ln, sx, sy + ln);
+                }
+        }
+
+        /// <summary>둥근 사각형(반지름 rad)의 둘레 위 한 점. d 는 위쪽 변 왼쪽 끝에서 시계 방향으로 잰 거리(둘레로 감긴다).</summary>
+        private static PointF RimPoint(float x, float y, float size, float rad, float d)
+        {
+            float a = size - 2f * rad, arc = (float)Math.PI * rad / 2f, total = 4f * a + 4f * arc;
+            d = ((d % total) + total) % total;
+            if (d < a) return new PointF(x + rad + d, y); d -= a;
+            if (d < arc) { double t = d / arc * Math.PI / 2; return new PointF(x + size - rad + (float)Math.Sin(t) * rad, y + rad - (float)Math.Cos(t) * rad); } d -= arc;
+            if (d < a) return new PointF(x + size, y + rad + d); d -= a;
+            if (d < arc) { double t = d / arc * Math.PI / 2; return new PointF(x + size - rad + (float)Math.Cos(t) * rad, y + size - rad + (float)Math.Sin(t) * rad); } d -= arc;
+            if (d < a) return new PointF(x + size - rad - d, y + size); d -= a;
+            if (d < arc) { double t = d / arc * Math.PI / 2; return new PointF(x + rad - (float)Math.Sin(t) * rad, y + size - rad + (float)Math.Cos(t) * rad); } d -= arc;
+            if (d < a) return new PointF(x, y + size - rad - d); d -= a;
+            { double t = d / arc * Math.PI / 2; return new PointF(x + rad - (float)Math.Cos(t) * rad, y + rad - (float)Math.Sin(t) * rad); }
+        }
+
+        /// <summary>자동 사용을 켠 물약 칸: 숨 쉬는 초록 테두리(칸 바로 바깥 한 겹 포함) 위로 밝은 빛줄기 둘이 2.4초에 한 바퀴 돌고, 병 위로 비스듬한 빛이 2.4초마다 한 번 훑는다. 칸 둘레 2~3 픽셀 밖으로는 번지지 않는다.</summary>
+        private static void PotionAutoGlow(IGfx g, Resources res, float x, float y, float size, long now)
+        {
+            const float Rad = 8f;
+            float br = 0.5f + 0.5f * (float)Math.Sin(now / 420.0);
+            using (GraphicsPath op = P.RoundPath(x - 1.5f, y - 1.5f, size + 3f, size + 3f, Rad + 1.5f)) g.DrawPath(res.Pen((int)(60 + 60 * br), 110, 255, 150, 2f), op);      // 바로 바깥 한 겹
+            float ins = 2.2f, sz = size - 2f * ins, rr = Rad - ins, total = 4f * (sz - 2f * rr) + 2f * (float)Math.PI * rr, head = (float)(now % 2400) / 2400f * total;
+            using (GraphicsPath bp = P.RoundPath(x + ins, y + ins, sz, sz, rr)) g.DrawPath(res.Pen((int)(120 + 70 * br), 110, 245, 150, 1.8f), bp);                  // 안쪽 초록 테
+            for (int c = 0; c < 2; ++c)
+            {
+                float hd = head + c * total / 2f;
+                for (int i = 0; i < 24; ++i)                                                      // 밝은 빛 꼬리
+                {
+                    float f = 1f - i / 24f;
+                    PointF p0 = RimPoint(x + ins, y + ins, sz, rr, hd - i * 2.2f), p1 = RimPoint(x + ins, y + ins, sz, rr, hd - (i + 1) * 2.2f);
+                    g.DrawLine(res.Pen((int)(110 * f), 120, 255, 160, 5f * f + 1.2f), p0.X, p0.Y, p1.X, p1.Y);
+                    g.DrawLine(res.Pen((int)(255 * f), 235, 255, 225, 2.4f * f + 0.6f), p0.X, p0.Y, p1.X, p1.Y);
+                }
+            }
+            float sw = (now % 2400) / 2400f;                                                      // 병 위를 훑는 비스듬한 빛(칸 안으로 자른다)
+            if (sw < 0.5f)
+            {
+                float f = sw / 0.5f, bw = size * 0.3f, sx0 = x - bw + (size + bw * 2f) * f, al = (float)Math.Sin(f * Math.PI);
+                GfxState st = g.Save();
+                using (GraphicsPath cp = P.RoundPath(x, y, size, size, Rad)) g.SetClip(cp, CombineMode.Intersect);
+                PointF[] band = { new PointF(sx0, y + size), new PointF(sx0 + bw, y + size), new PointF(sx0 + bw + size * 0.4f, y), new PointF(sx0 + size * 0.4f, y) };
+                g.FillPolygon(res.Brush((int)(90 * al), 220, 255, 230), band);
+                g.Restore(st);
+            }
+        }
+
+        /// <summary>물약을 쓴 직후(use 1 -> 0, 약 0.76초): 칸 바깥까지 번지는 물약 색 빛, 두 겹으로 퍼지는 고리, 위로 솟았다 떨어지는 물방울 12개, 십자 반짝이 4개.</summary>
+        private static void PotionBurst(IGfx g, Resources res, float x, float y, float size, Color liquid, bool grand, float use, long now)
+        {
+            float t = 1f - use, a = use, cx = x + size / 2f, cy = y + size / 2f;
+            Color hi = Color.FromArgb(Math.Min(255, liquid.R + 90), Math.Min(255, liquid.G + 90), Math.Min(255, liquid.B + 90));
+            float br = size * (0.6f + 0.4f * t);                                                  // 번지는 빛(둥근 방사형)
+            using (GraphicsPath bp = P.EllipsePath(cx, cy, br, br))
+            using (PathGradientBrush pb = new PathGradientBrush(bp))
+            {
+                pb.CenterColor = Color.FromArgb((int)(110 * a * a), liquid.R, liquid.G, liquid.B);
+                pb.SurroundColors = new Color[] { Color.FromArgb(0, liquid.R, liquid.G, liquid.B) };
+                g.FillPath(pb, bp);
+            }
+            for (int i = 0; i < 2; ++i)                                                            // 퍼지는 고리 두 겹(두 번째는 늦게 시작)
+            {
+                float tt = Math.Max(0f, Math.Min(1f, (t - i * 0.18f) / (1f - i * 0.18f)));
+                if (tt <= 0f) continue;
+                float rr = size * (0.4f + 0.5f * tt), al = (1f - tt);
+                g.DrawEllipse(res.Pen((int)(210 * al), i == 0 ? 255 : hi.R, i == 0 ? 248 : hi.G, i == 0 ? 220 : hi.B, 2.4f - 1.2f * tt), cx - rr, cy - rr, rr * 2f, rr * 2f);
+            }
+            int n = grand ? 9 : 7;
+            for (int i = 0; i < n; ++i)                                                            // 물방울: 위쪽으로 솟구쳤다가 중력으로 떨어진다
+            {
+                float ang = (-150f + 120f * Hs(i, 3) ) * (float)Math.PI / 180f, sp = size * (0.55f + 0.7f * Hs(i, 5));
+                float px = cx + (float)Math.Cos(ang) * sp * t * 0.9f, py = cy + (float)Math.Sin(ang) * sp * t * 0.9f + size * 0.6f * t * t;
+                float sz = 1.6f + 2.4f * Hs(i, 7) * (1f - t * 0.5f);
+                Color c = (i % 3 == 0) ? hi : (grand && i % 2 == 0 ? Color.FromArgb(255, 226, 120) : liquid);
+                g.FillEllipse(res.Brush((int)(190 * a), c.R, c.G, c.B), px - sz / 2f, py - sz / 2f, sz, sz);
+            }
+            for (int i = 0; i < 2; ++i)                                                            // 십자 반짝이
+            {
+                float lt = Math.Max(0f, Math.Min(1f, (t - 0.05f * i) * 1.6f)), al = (float)Math.Sin(lt * Math.PI);
+                if (al <= 0f) continue;
+                float sx = x + size * (0.15f + 0.7f * Hs(i, 11)), sy = y + size * (0.08f + 0.7f * Hs(i, 13)), ln = 3f + 6f * al;
+                Pen pn = res.Pen((int)(240 * al), 255, 250, 225, 1.4f);
+                g.DrawLine(pn, sx - ln, sy, sx + ln, sy); g.DrawLine(pn, sx, sy - ln, sx, sy + ln);
+                g.DrawLine(res.Pen((int)(150 * al), 255, 250, 225, 1f), sx - ln * 0.55f, sy - ln * 0.55f, sx + ln * 0.55f, sy + ln * 0.55f);
+                g.DrawLine(res.Pen((int)(150 * al), 255, 250, 225, 1f), sx - ln * 0.55f, sy + ln * 0.55f, sx + ln * 0.55f, sy - ln * 0.55f);
+            }
+        }
+
         public static void PotionSlot(IGfx g, Resources res, float x, float y, float size, bool hp, bool grand, uint count, float cdFrac, bool auto, string key, float pop = 0f, long cdMs = 0, float use = 0f, long now = 0, float ready = -1f, float autoTag = 0f)
         {
             if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }          // 수량이 늘면 잠깐 커졌다 돌아온다
@@ -357,11 +469,14 @@ namespace GameViewer.App.Render
             if (use > 0f)                                                // 쓴 직후: 물약 색 빛이 칸에서 번진다
                 using (GraphicsPath up = P.RoundPath(x, y, size, size, 8f))
                 {
-                    g.FillPath(res.Brush((int)(110 * use), liquid.R, liquid.G, liquid.B), up);
+                    g.FillPath(res.Brush((int)(110 * use * use), liquid.R, liquid.G, liquid.B), up);
                     float gr = size * (0.5f + 0.6f * (1f - use));
                     g.DrawEllipse(res.Pen((int)(190 * use), 255, 245, 210, 2f), x + size / 2f - gr, y + size / 2f - gr, gr * 2f, gr * 2f);
                 }
             SlotFrame(g, res, x, y, size, rim, false, pop);
+            if (has && cdFrac <= 0f) PotionIdle(g, res, x, y, size, liquid, grand, now);          // 쓸 수 있을 때: 둘레 빛이 숨 쉬고 병 속에서 방울이 오른다
+            if (auto && has) PotionAutoGlow(g, res, x, y, size, now);                               // 자동 사용 중: 테두리를 따라 빛이 돈다
+            if (use > 0f) PotionBurst(g, res, x, y, size, liquid, grand, use, now);               // 쓴 직후: 번지는 빛 + 퍼지는 고리 + 솟는 물방울과 반짝이
             if (!has)                                                    // 다 떨어짐: 붉은 테두리가 깜빡인다
                 using (GraphicsPath wp = P.RoundPath(x, y, size, size, 8f))
                     g.DrawPath(res.Pen((int)(120 + 110 * (0.5 + 0.5 * Math.Sin(now / 220.0))), 255, 80, 70, 2f), wp);

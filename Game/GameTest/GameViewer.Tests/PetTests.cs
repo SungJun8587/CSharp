@@ -408,6 +408,7 @@ namespace GameViewer.Tests
 
             view.Selected = 0; c.Clear(); m.Draw(c);
             T.Check(c.HasText("다음 레벨 전투력") && c.HasText("▲ +45") && !c.HasText("장착 시 전투력"), "equipped pet shows the next level gain");
+            AttendanceViewTests.DumpWindow(m, "pet");
             view.Selected = 1; c.Clear(); m.Draw(c);
             T.Check(c.HasText("장착 시 전투력") && c.HasText("▼ -120") && !c.HasText("다음 레벨 전투력"), "owned pet shows the equip change, negative included");
             view.Selected = 2; c.Clear(); m.Draw(c);

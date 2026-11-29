@@ -230,6 +230,19 @@ internal static class QuestZoneTests
         Tick(zone);
         Program.Check("퀘스트 존: 자리가 나면 막혔던 둘이 함께 완료한다", Done(p, 8) && Done(p, 9) && !Active(p, 8) && !Active(p, 9));
 
+        // ---- 바뀐 것이 없으면 훑기를 건너뛰고, 상태 목표가 보는 모습이 바뀌면 다시 훑는다(상태 키로 판정).
+        FieldInfo keyField = typeof(ZonePlayer).GetField("QuestStateKey", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Tick(zone); Tick(zone);
+        ulong key = (ulong)keyField.GetValue(p)!;
+        keyField.SetValue(p, 0UL);
+        Tick(zone);
+        Program.Check("퀘스트 존: 상태 키가 다르면 훑고 새 키를 적는다", key != 0 && (ulong)keyField.GetValue(p)! == key);
+        keyField.SetValue(p, 12345UL);
+        Tick(zone, 0);
+        Program.Check("퀘스트 존: 훑을 때가 되지 않았으면(주기 전) 키를 건드리지 않는다", (ulong)keyField.GetValue(p)! == 12345UL);
+        Tick(zone);
+        Program.Check("퀘스트 존: 주기가 되면 키를 바로잡는다", (ulong)keyField.GetValue(p)! == key);
+
         // ---- 건너뛰기/포기용 새 캐릭터
         const ulong S2 = 9402, C2 = 990602;
         zone.HandleRestore(new PlayerState { CharId = C2, HeroId = 1, Level = 1 });

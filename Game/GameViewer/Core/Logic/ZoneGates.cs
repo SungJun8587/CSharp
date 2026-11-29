@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using Core.Gfx;
+using GameViewer.Core.Data;
 
 namespace GameViewer.Core.Logic
 {
@@ -73,6 +74,42 @@ namespace GameViewer.Core.Logic
                 if (inward <= depth && Math.Abs(along - g.Pos) <= g.Width * 0.5f) return g;
             }
             return null;
+        }
+
+        /// <summary>문지기가 관문 가장자리에서 안쪽으로 서는 거리. 영웅이 문지기 앞(StandOff)에 서도 서버의 관문 인정 깊이(6) 안이라 도착 지점이 관문으로 정해진다.</summary>
+        public const float KeeperInset = 1.6f;
+        public const uint KeeperIdBase = 0x40000000u;
+
+        /// <summary>관문 g 앞에 서는 문지기 NPC. 표의 NPC 와 겹치지 않는 번호(KeeperIdBase + 존*16 + 순번)를 쓴다.</summary>
+        public static NpcRow Keeper(ZoneGate g, uint zoneId, int index, float minX, float minY, float maxX, float maxY)
+        {
+            float cx, cy; CenterOf(g, minX, minY, maxX, maxY, out cx, out cy);
+            switch (g.Edge) { case 'W': cx += KeeperInset; break; case 'E': cx -= KeeperInset; break; case 'N': cy += KeeperInset; break; default: cy -= KeeperInset; break; }
+            string zone = "존 " + g.TargetZone + " " + ZoneTheme.NameOf(g.TargetZone);
+            NpcRow n = new NpcRow();
+            n.Id = KeeperIdBase + zoneId * 16u + (uint)index;
+            n.ZoneId = zoneId; n.Name = "차원의 문지기"; n.Kind = "Gate"; n.TargetZone = g.TargetZone;
+            n.X = cx; n.Y = cy; n.Title = "→ " + zone;
+            n.Intro = new string[] { "이 문은 " + zone + "(으)로 이어지는 차원의 문이다. 건너는 순간 이곳의 풍경은 뒤로 사라진다." };
+            n.Ready = "건너가겠느냐?";
+            return n;
+        }
+
+        /// <summary>화면 좌표(sx, sy)에 있는 관문(문 아이콘 또는 가장자리 띠 근처). toSX/toSY 는 월드 좌표를 지도 화면 좌표로 바꾼다. inset 은 아이콘이 가장자리에서 안쪽으로 떨어진 픽셀.</summary>
+        public static ZoneGate AtScreen(IList<ZoneGate> gates, float minX, float minY, float maxX, float maxY, Func<float, float> toSX, Func<float, float> toSY, float sx, float sy, float inset, float radius)
+        {
+            if (gates == null) return null;
+            ZoneGate best = null; float bd = radius * radius;
+            for (int i = 0; i < gates.Count; ++i)
+            {
+                ZoneGate g = gates[i];
+                float wx, wy; CenterOf(g, minX, minY, maxX, maxY, out wx, out wy);
+                float px = toSX(wx), py = toSY(wy);
+                switch (g.Edge) { case 'W': px += inset; break; case 'E': px -= inset; break; case 'N': py += inset; break; default: py -= inset; break; }
+                float dx = px - sx, dy = py - sy, d = dx * dx + dy * dy;
+                if (d <= bd) { bd = d; best = g; }
+            }
+            return best;
         }
 
         /// <summary>가장자리 위 관문 중심의 월드 좌표.</summary>

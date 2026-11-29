@@ -9,14 +9,16 @@ namespace GameViewer.Core.Ui
 {
     public static class UiWindowSize
     {
-        public const float TallW = 360, TallH = 490;
-        public const float WideW = 640, WideH = 460;
+        public const float TallW = 420, TallH = 540;
+        public const float WideW = 720, WideH = 500;
         /// <summary>창 안 탭 줄 높이(탭 줄 + 간격). 탭이 있는 창은 내용이 TabH 만큼 아래에서 시작하므로 그만큼 키운다.</summary>
         public const float TabH = 34;
         /// <summary>영웅 창(일반/장비/전투력 탭): Tall 보다 탭 줄만큼 높다.</summary>
         public const float HeroExtra = 66;         // 영웅 창 일반 탭의 계급 칸 높이(+ 간격)
         public const float HeroH = TallH + TabH + HeroExtra;
         public const float DialogW = 440, DialogH = 430;
+        /// <summary>가로형 창의 오른쪽 상세 칸 x 와 폭, 단추 줄 y, 목록/상세 높이(제목줄 아래 42 에서 시작). 우편함/퀘스트가 같이 쓴다.</summary>
+        public const float SideX = 264, SideW = WideW - SideX - Pad, ListH = 404, RowY = WideH - Pad - 26;
 
         /// <summary>창 좌우/아래 안쪽 여백.</summary>
         public const float Pad = 16;

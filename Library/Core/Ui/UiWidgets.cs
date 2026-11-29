@@ -109,6 +109,8 @@ namespace Core.Ui
         public string[] Tabs;
         public int Selected;
         public Action<int> Changed;
+        /// <summary>이미 고른 탭을 다시 눌러도 Changed 를 부른다(위 탭을 누르면 서브탭을 처음으로 돌리는 식).</summary>
+        public bool NotifyOnReselect;
         /// <summary>탭마다 붙는 알림 개수(0 이면 안 보임). 예: 안 읽은 우편 수.</summary>
         public Func<int, int> Badge;
         public UiTabBar(string[] tabs, UiRect bounds, Action<int> changed) { Tabs = tabs; Bounds = bounds; Changed = changed; }
@@ -130,7 +132,7 @@ namespace Core.Ui
         }
 
         public override bool OnPointerDown(float ax, float ay, int button) { return button == 0 && TabAt(ax) >= 0; }
-        public override void OnPointerUp(float ax, float ay, int button) { if (button == 0 && AbsBounds.Contains(ax, ay)) { int i = TabAt(ax); if (i >= 0) Select(i); } }
+        public override void OnPointerUp(float ax, float ay, int button) { if (button == 0 && AbsBounds.Contains(ax, ay)) { int i = TabAt(ax); if (i >= 0) { if (i == Selected && NotifyOnReselect && Changed != null) Changed(i); else Select(i); } } }
         public override bool OnKeyDown(int vk)
         {
             if (Tabs == null) return false;

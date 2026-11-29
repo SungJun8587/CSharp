@@ -169,8 +169,9 @@ namespace Core.Ui
             if (modal != null && top != modal) return true;                   // 모달 밖 클릭은 삼킨다
             if (top == null)
             {
+                if (Dock.HandleAt(x, y, Width)) { if (button == 0) Dock.HandleDown = true; return true; }
                 int d = button == 0 ? Dock.IndexAt(x, y, Width) : -1;
-                if (d >= 0) { Dock.Down = d; return true; }
+                if (d >= 0) { Dock.Down = d; if (Dock.OnPress != null) Dock.OnPress(d); return true; }
                 if (Dock.IndexAt(x, y, Width) >= 0) return true;
                 if (modal == null && Tracker.Contains(x, y, Width))
                 {
@@ -197,7 +198,7 @@ namespace Core.Ui
             return true;
         }
         /// <summary>마우스 아래가 누를 수 있는 것(독 단추, 단추/탭/칸/목록 같은 위젯)인가. 마지막 PointerMove 기준. 화면이 손 모양 커서를 고르는 데 쓴다.</summary>
-        public bool PointerOnClickable { get { return Dock.Hover >= 0 || Tracker.HoverClickable || (Ctx.Hover != null && Ctx.Hover.Visible && Ctx.Hover.WantsHand); } }
+        public bool PointerOnClickable { get { return Dock.Hover >= 0 || Dock.HandleHover || Tracker.HoverClickable || (Ctx.Hover != null && Ctx.Hover.Visible && Ctx.Hover.WantsHand); } }
 
 
         public bool PointerMove(float x, float y)
@@ -215,8 +216,10 @@ namespace Core.Ui
             if (modal != null && top != modal) top = null;
             Ctx.Hover = top == null ? null : (top.HitTest(x, y) ?? top);
             Dock.Hover = top == null && modal == null && _drag == null ? Dock.IndexAt(x, y, Width) : -1;
+            Dock.HandleHover = top == null && modal == null && _drag == null && Dock.HandleAt(x, y, Width);
+            Dock.NoteHover(Ctx.NowMs);
             Tracker.HoverLine = top == null && modal == null && _drag == null && Dock.Hover < 0 ? Tracker.HitAt(x, y, Width) : -2;
-            return top != null || _drag != null || _capture != null || Dock.Hover >= 0 || Dock.Down >= 0 || Tracker.HoverLine != -2 || Tracker.Down != -2;
+            return top != null || _drag != null || _capture != null || Dock.Hover >= 0 || Dock.HandleHover || Dock.HandleDown || Dock.Down >= 0 || Tracker.HoverLine != -2 || Tracker.Down != -2;
         }
 
         public bool PointerUp(float x, float y, int button)
@@ -234,10 +237,16 @@ namespace Core.Ui
                 if (Modal() == null && WindowAt(x, y) == null && Tracker.HitAt(x, y, Width) == t) Tracker.Click(t);          // 누른 곳에서 떼야 눌린 것이다
                 return true;
             }
+            if (Dock.HandleDown)
+            {
+                Dock.HandleDown = false;
+                if (Modal() == null && WindowAt(x, y) == null && Dock.HandleAt(x, y, Width)) Dock.Toggle();
+                return true;
+            }
             if (Dock.Down >= 0)
             {
                 int d = Dock.Down; Dock.Down = -1;
-                if (Modal() == null && WindowAt(x, y) == null && Dock.IndexAt(x, y, Width) == d && Dock.Items[d].Click != null) Dock.Items[d].Click();
+                if (Modal() == null && WindowAt(x, y) == null && Dock.IndexAt(x, y, Width) == d && Dock.Items[d].Click != null) { Dock.NoteClick(d, Ctx.NowMs); Dock.Items[d].Click(); }
                 return true;
             }
             UiWidget cap = _capture;

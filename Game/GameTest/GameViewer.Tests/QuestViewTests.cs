@@ -123,7 +123,7 @@ namespace GameViewer.Tests
         {
             GameData d = Real();
             if (d == null) { T.Check(true, "no real GameData next to the tests: skipped"); return; }
-            T.Eq(58, d.Quests.Count, "58 quests are loaded");
+            T.Eq(63, d.Quests.Count, "63 quests are loaded");
             int tut = 0, main = 0, side = 0, daily = 0;
             foreach (QuestRow q in d.Quests)
             {
@@ -131,7 +131,7 @@ namespace GameViewer.Tests
                 T.Check(q.Objectives.Count >= 1 && q.Rewards.Count >= 1, "quest " + q.Id + " has objectives and rewards");
                 for (int i = 0; i < q.Objectives.Count; ++i) T.Check(q.Objectives[i].No == i + 1 && q.Objectives[i].Count >= 1 && q.Objectives[i].Text.Length > 0, "quest " + q.Id + " objective " + (i + 1));
             }
-            T.Check(tut == 13 && main == 15 && side == 26 && daily == 4, "13 tutorial, 15 main, 26 side, 4 daily");
+            T.Check(tut == 13 && main == 15 && side == 31 && daily == 4, "13 tutorial, 15 main, 31 side, 4 daily");
             QuestRow first = d.FindQuest(1);
             T.Check(first != null && first.Name == "죽림의 첫 인사" && first.AutoStart && first.AutoComplete && first.Skippable && !first.CanAbandon && first.Story.Length == 2, "quest 1: auto start/complete, skippable, two story pages");
             QuestRow daily1 = d.FindQuest(201);

@@ -122,7 +122,7 @@ namespace GameViewer.Tests
                     float dist = (float)Math.Sqrt((px - npc.X) * (px - npc.X) + (py - npc.Y) * (py - npc.Y));
                     if (dist <= NpcLogic.TalkRange - BossRush.ArriveSlack) { ok = true; break; }
                     float gx, gy; NpcLogic.StandPoint(npc, px, py, out gx, out gy);
-                    if (path == null) { path = pl.Find(px, py, gx, gy); pi = 0; if (path == null || path.Count == 0) break; }
+                    if (path == null) { path = pl.FindSafe(px, py, gx, gy); pi = 0; if (path == null || path.Count == 0) break; }
                     while (pi < path.Count - 1 && BossRush.WaypointSkips(px, py, path[pi].X, path[pi].Y)) ++pi;
                     bool hit; Game.ZoneCore.Vec2 r = map.ClampMove(new Game.ZoneCore.Vec2(px, py), new Game.ZoneCore.Vec2(path[pi].X, path[pi].Y), out hit);
                     ++legs;
@@ -182,7 +182,7 @@ namespace GameViewer.Tests
 
             RushStep end = RushStep.Moving; int ticks = 0;
             while (end == RushStep.Moving && ticks < 20000) { now += 16; ++ticks; s.Update(now); demo.Update(now); end = r.Update(now); }
-            T.Check(end == RushStep.Arrived || end == RushStep.NoBoss, "the rush ends with arrival or no boss (" + end + ")");
+            T.Check(end == RushStep.Arrived || end == RushStep.NoBoss || (end == RushStep.Cancelled && s.World.Self.Dead), "the rush ends with arrival or no boss (" + end + ")");          // 길에서 몬스터에 쓰러져 멈춘 것은 경로 문제가 아니다
             T.Check(!r.Active, "a finished rush is no longer active");
             if (end == RushStep.Arrived)
             {

@@ -93,6 +93,42 @@ namespace GameViewer.Core.Logic
         }
 
         /// <summary>(sx,sy) 에서 (tx,ty) 까지 경유점 목록(출발점 제외, 도착점 포함). 길이 없으면 null. 목적지가 막힌 칸이면 가장 가까운 빈 칸까지 간다.</summary>
+        /// <summary>서버가 계획한 구간을 줄였을 때(위치 보정 Blocked) 다시 짜는 길: 서버 판정과 같은 격자 대신 장애물을 1.0 키운 성긴 격자로 먼저 찾아 모퉁이에서 넉넉히 떨어진 길을 만든다. 못 찾으면 보통 계획으로 돌아간다.</summary>
+        public List<RoutePoint> FindSafe(float sx, float sy, float tx, float ty)
+        {
+            if (_fine == null) BuildFine();
+            List<RoutePoint> r = FindCore(sx, sy, tx, ty);
+            if (r != null)
+            {
+                float px = sx, py = sy; bool ok = true;
+                for (int i = 0; i < r.Count && ok; ++i) { ok = FineClearR(px, py, r[i].X, r[i].Y); px = r[i].X; py = r[i].Y; }       // 성긴 격자의 첫 구간은 시작 근처를 느슨하게 보므로 서버 격자로 다시 확인한다
+                if (ok) return r;
+            }
+            return Find(sx, sy, tx, ty);
+        }
+
+        /// <summary>같은 자리에서 위치 보정이 되풀이될 때 빠져나가는 점: 둘레 여덟 방향 1.5~4.5 떨어진 점 가운데 서버 칸 기준으로 갈 수 있고 목적지에 가장 가까운 점(skipX/skipY 방향은 이미 막힌 쪽이라 뺀다). 없으면 false.</summary>
+        public bool Detour(float sx, float sy, float tx, float ty, float skipX, float skipY, out RoutePoint p)
+        {
+            if (_fine == null) BuildFine();
+            p = new RoutePoint(sx, sy); float best = float.MaxValue; bool found = false;
+            float sl = (float)Math.Sqrt((skipX - sx) * (skipX - sx) + (skipY - sy) * (skipY - sy));
+            for (int k = 0; k < 8; ++k)
+            {
+                double a = k * Math.PI / 4.0; float ux = (float)Math.Cos(a), uy = (float)Math.Sin(a);
+                if (sl > 0.01f && ((skipX - sx) * ux + (skipY - sy) * uy) / sl > 0.7f) continue;
+                for (float r = 4.5f; r >= 1.5f; r -= 1.5f)
+                {
+                    float x = sx + ux * r, y = sy + uy * r;
+                    if (!FineFree(FX(x), FY(y)) || !FineClearR(sx, sy, x, y)) continue;
+                    float d = (x - tx) * (x - tx) + (y - ty) * (y - ty);
+                    if (d < best) { best = d; p = new RoutePoint(x, y); found = true; }
+                    break;
+                }
+            }
+            return found;
+        }
+
         public List<RoutePoint> Find(float sx, float sy, float tx, float ty)
         {
             List<RoutePoint> fine = FindFine(sx, sy, tx, ty);          // 서버와 같은 1칸 격자로 먼저 찾는다(서버가 줄이지 않는 길)
@@ -207,6 +243,16 @@ namespace GameViewer.Core.Logic
         private int FY(double y) { double v = Math.Floor(y - _minY); return (int)Math.Min(Math.Max(v, 0.0), _fh - 1); }
 
         /// <summary>서버 BlockMap.FindHit 과 같은 격자 순회. 시작 칸은 보지 않고, 칸이 막혀 있으면 그 직전에서 막힌 것이다.</summary>
+        /// <summary>FineClear 에 더해, 선을 양옆으로 아주 조금(0.04) 옮긴 두 선도 막히지 않아야 한다. 구간이 칸의 모서리를 정확히 스치면, 구간의 중간에서 다시 시작한 서버 판정과 부동소수 오차로 갈릴 수 있어서다.</summary>
+        private bool FineClearR(float x0, float y0, float x1, float y1)
+        {
+            if (!FineClear(x0, y0, x1, y1)) return false;
+            float dx = x1 - x0, dy = y1 - y0, len = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (len < 0.0001f) return true;
+            float ox = -dy / len * 0.04f, oy = dx / len * 0.04f;
+            return FineClear(x0 + ox, y0 + oy, x1 + ox, y1 + oy) && FineClear(x0 - ox, y0 - oy, x1 - ox, y1 - oy);
+        }
+
         private bool FineClear(float x0, float y0, float x1, float y1)
         {
             double dx = (double)x1 - x0, dy = (double)y1 - y0;
@@ -238,7 +284,7 @@ namespace GameViewer.Core.Logic
         {
             if (_fine == null) BuildFine();
             List<RoutePoint> res = new List<RoutePoint>();
-            if (FineClear(sx, sy, tx, ty)) { res.Add(new RoutePoint(tx, ty)); return res; }
+            if (FineClearR(sx, sy, tx, ty)) { res.Add(new RoutePoint(tx, ty)); return res; }
 
             int scx = FX(sx), scy = FY(sy);
             int gcx = FX(tx), gcy = FY(ty);
@@ -293,7 +339,7 @@ namespace GameViewer.Core.Logic
             while (i0 < cells.Count - 1)
             {
                 int j = cells.Count - 1;
-                while (j > i0 + 1 && !FineClear(px, py, cells[j].X, cells[j].Y)) --j;
+                while (j > i0 + 1 && !FineClearR(px, py, cells[j].X, cells[j].Y)) --j;
                 res.Add(cells[j]); px = cells[j].X; py = cells[j].Y; i0 = j;
             }
             return res;

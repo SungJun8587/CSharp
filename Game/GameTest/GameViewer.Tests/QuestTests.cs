@@ -74,7 +74,34 @@ namespace GameViewer.Tests
             T.Check(w.Data.Count >= 20, "quest count");
             int tut = 0, main = 0, side = 0, daily = 0;
             foreach (uint id in w.Data.Ids) { QuestData.Quest q = w.Data.Find(id); if (q.Category == QuestData.CategoryTutorial) ++tut; else if (q.Category == QuestData.CategoryMain) ++main; else if (q.Category == QuestData.CategorySide) ++side; else ++daily; }
-            T.Eq(13, tut, "tutorial quests"); T.Eq(15, main, "main quests"); T.Eq(26, side, "side quests"); T.Eq(4, daily, "daily quests");
+            T.Eq(13, tut, "tutorial quests"); T.Eq(15, main, "main quests"); T.Eq(31, side, "side quests"); T.Eq(4, daily, "daily quests");
+        }
+
+        public static void RedDiamondRewards()
+        {
+            World w = Load(); if (w == null) return;
+            const uint RedDiamond = 3, Cap = 50;
+            uint total = 0; int quests = 0;
+            foreach (uint id in w.Data.Ids)
+            {
+                QuestData.Quest q = w.Data.Find(id); bool any = false;
+                foreach (QuestData.Reward r in q.Rewards)
+                {
+                    if (!r.IsCurrency || r.CurrencyId != RedDiamond) continue;
+                    T.Check(r.Count > 0 && r.Count <= Cap, "quest " + id + " pays at most " + Cap + " red diamonds in one go");
+                    total += r.Count; any = true;
+                }
+                if (any) ++quests;
+            }
+            T.Check(quests >= 10 && total > 0, "red diamonds are spread over several quests");
+            // 죽봉(NPC 6)의 서브 퀘스트: 두 번째 땅에 닿은 뒤 381 -> 382 -> 383 한 줄이다.
+            T.Eq(108u, w.Data.Find(381).PrereqId, "bamboo keeper chain starts after reaching zone 2");
+            T.Eq(381u, w.Data.Find(382).PrereqId, "bamboo keeper step 2");
+            T.Eq(382u, w.Data.Find(383).PrereqId, "bamboo keeper step 3");
+            T.Eq(108u, w.Data.Find(391).PrereqId, "panda keeper chain starts after reaching zone 2");
+            T.Eq(391u, w.Data.Find(392).PrereqId, "panda keeper step 2");
+            for (uint id = 391; id <= 392; ++id) T.Check(w.Data.Find(id).GiverNpcId == 8 && w.Data.Find(id).TurnInNpcId == 8, "quest " + id + " is given and turned in at NPC 8");
+            for (uint id = 381; id <= 383; ++id) T.Check(w.Data.Find(id).GiverNpcId == 6 && w.Data.Find(id).TurnInNpcId == 6, "quest " + id + " is given and turned in at NPC 6");
         }
 
         public static void Chains()
@@ -226,13 +253,13 @@ namespace GameViewer.Tests
             T.Eq(1, b.AutoStart(d, 1, 100, snap, started), "one auto start");
             T.Eq(1, started.Count, "started id list"); T.Eq(1u, started[0], "started id");
             // 세기: 대상 0 = 아무 몬스터, 목표 수량에서 멈춘다. 바뀐 줄만 기록한다.
-            b.Count(d, QuestData.Kind.Kill, 77);
+            b.Count(QuestData.Kind.Kill, 77);
             T.Eq(1, b.Changes.Count, "one change"); T.Eq(1, (int)b.Find(1).Value[0], "kill 1/2");
-            b.Count(d, QuestData.Kind.Kill, 77);
+            b.Count(QuestData.Kind.Kill, 77);
             T.Eq(1, b.Changes.Count, "consecutive rises of one goal are one change"); T.Eq(2, (int)b.Changes[0].Value, "the change keeps the last value");
-            b.ClearChanges(); b.Count(d, QuestData.Kind.Kill, 77, 5);
+            b.ClearChanges(); b.Count(QuestData.Kind.Kill, 77, 5);
             T.Eq(2, (int)b.Find(1).Value[0], "kill count stops at the goal"); T.Eq(0, b.Changes.Count, "no change once the goal is full");
-            List<uint> fin = new List<uint>(); b.Finished(d, fin); T.Eq(1, fin.Count, "finished list");
+            List<uint> fin = new List<uint>(); b.Finished(fin); T.Eq(1, fin.Count, "finished list");
             T.Eq(QuestBook.Result.Ok, b.Complete(d, 1, 100), "complete 1"); T.Check(b.IsDone(d.Find(1), 100) && b.Find(1) == null, "1 is done and no longer active");
             T.Eq(QuestBook.Result.NotActive, b.Complete(d, 1, 100), "complete twice");
 
@@ -243,36 +270,36 @@ namespace GameViewer.Tests
             T.Eq(QuestBook.Result.AlreadyActive, b.Accept(d, 2, 2, 100, snap), "accept twice");
             T.Eq(QuestBook.Result.Unknown, b.Accept(d, 99, 2, 100, snap), "unknown quest");
             // 상태 목표는 지금 모습으로 채워진다(단조 증가).
-            snap.Level = 3; b.Sync(d, snap);
+            snap.Level = 3; b.Sync(snap);
             T.Eq(QuestBook.Result.Ok, b.Complete(d, 2, 100), "complete 2 after level 3");
             T.Eq(QuestBook.Result.AlreadyDone, b.Accept(d, 2, 3, 100, snap), "done quest cannot be taken again");
-            snap.Level = 2; b.Sync(d, snap);
+            snap.Level = 2; b.Sync(snap);
             // 5 는 선행(2)이 끝나 자동 시작한다. 장비 단계 2 이상을 1부위 입어야 한다.
             started.Clear(); T.Eq(1, b.AutoStart(d, 3, 100, snap, started), "5 auto starts"); T.Eq(5u, started[0], "started 5");
-            snap.EquipTiers[0] = 1; b.Sync(d, snap); T.Eq(0, (int)b.Find(5).Value[0], "tier 1 does not count");
-            snap.EquipTiers[0] = 2; b.Sync(d, snap); T.Check(QuestBook.IsFinished(d.Find(5), b.Find(5)), "tier 2 counts");
+            snap.EquipTiers[0] = 1; b.Sync(snap); T.Eq(0, (int)b.Find(5).Value[0], "tier 1 does not count");
+            snap.EquipTiers[0] = 2; b.Sync(snap); T.Check(QuestBook.IsFinished(d.Find(5), b.Find(5)), "tier 2 counts");
             // 본편은 포기할 수 없다.
             T.Eq(QuestBook.Result.NotAllowed, b.Abandon(d, 5), "main cannot be abandoned");
 
             // 목표가 둘인 서브: 대화 대상이 다르면 안 채워지고, 창은 이름으로 채운다. 포기하면 처음부터 다시 받는다.
             T.Eq(QuestBook.Result.Ok, b.Accept(d, 3, 3, 100, snap), "accept 3");
-            b.Count(d, QuestData.Kind.TalkNpc, 8); T.Eq(0, (int)b.Find(3).Value[0], "talk to the wrong npc");
-            b.Count(d, QuestData.Kind.TalkNpc, 7); T.Eq(1, (int)b.Find(3).Value[0], "talk to the npc");
+            b.Count(QuestData.Kind.TalkNpc, 8); T.Eq(0, (int)b.Find(3).Value[0], "talk to the wrong npc");
+            b.Count(QuestData.Kind.TalkNpc, 7); T.Eq(1, (int)b.Find(3).Value[0], "talk to the npc");
             T.Check(!QuestBook.IsFinished(d.Find(3), b.Find(3)), "one goal is not enough");
-            b.OpenWindow(d, "inventory"); T.Check(!QuestBook.IsFinished(d.Find(3), b.Find(3)), "another window does not count");
-            b.OpenWindow(d, "pet"); T.Check(QuestBook.IsFinished(d.Find(3), b.Find(3)), "both goals fill it");
+            b.OpenWindow("inventory"); T.Check(!QuestBook.IsFinished(d.Find(3), b.Find(3)), "another window does not count");
+            b.OpenWindow("pet"); T.Check(QuestBook.IsFinished(d.Find(3), b.Find(3)), "both goals fill it");
             T.Eq(QuestBook.Result.Ok, b.Abandon(d, 3), "abandon a side quest"); T.Check(b.Find(3) == null && !b.Done.ContainsKey(3), "abandon returns to before accept");
             T.Eq(QuestBook.Result.Ok, b.Accept(d, 3, 3, 100, snap), "accept again"); T.Eq(0, (int)b.Find(3).Value[0], "progress restarts");
 
             // 위치 목표: 다른 존이거나 원 밖이면 안 채운다.
             T.Eq(QuestBook.Result.Ok, b.Accept(d, 6, 3, 100, snap), "accept 6");
-            T.Check(b.WantsPosition(d, 1) && !b.WantsPosition(d, 2), "wants position (only in its own zone)");
-            b.Position(d, 2, 10f, 10f); b.Position(d, 1, 30f, 30f); T.Eq(0, (int)b.Find(6).Value[0], "outside the circle / other zone");
-            b.Position(d, 1, 12f, 11f); T.Check(QuestBook.IsFinished(d.Find(6), b.Find(6)), "inside the circle"); T.Check(!b.WantsPosition(d, 1), "no position goals left");
+            T.Check(b.WantsPosition(1) && !b.WantsPosition(2), "wants position (only in its own zone)");
+            b.Position(2, 10f, 10f); b.Position(1, 30f, 30f); T.Eq(0, (int)b.Find(6).Value[0], "outside the circle / other zone");
+            b.Position(1, 12f, 11f); T.Check(QuestBook.IsFinished(d.Find(6), b.Find(6)), "inside the circle"); T.Check(!b.WantsPosition(1), "no position goals left");
 
             // 일일: 날이 바뀌면 진행과 완료 기록이 사라지고 다시 받을 수 있다.
             T.Eq(QuestBook.Result.Ok, b.Accept(d, 4, 3, 100, snap), "accept daily");
-            b.Count(d, QuestData.Kind.Kill, 9); T.Eq(QuestBook.Result.Ok, b.Complete(d, 4, 100), "complete daily");
+            b.Count(QuestData.Kind.Kill, 9); T.Eq(QuestBook.Result.Ok, b.Complete(d, 4, 100), "complete daily");
             T.Eq(QuestBook.Result.AlreadyDone, b.Accept(d, 4, 3, 100, snap), "daily is done today");
             T.Eq(0, b.Rollover(d, 100), "same day changes nothing");
             T.Eq(1, b.Rollover(d, 101), "new day clears the daily record (counts it)");
@@ -307,9 +334,9 @@ namespace GameViewer.Tests
             // 한도를 넘는 개수는 읽기에서 거절한다.
             byte[] bad = (byte[])buf.Clone();
             T.Check(ZoneStateSave.TryRead(bad, out _), "baseline reads");
-            int at = bad.Length - PlayerState.QuestBlockSize; bad[at] = (byte)(PlayerState.MaxQuestActive + 1);
+            int at = bad.Length - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize; bad[at] = (byte)(PlayerState.MaxQuestActive + 1);
             T.Check(!ZoneStateSave.TryRead(bad, out _), "too many active quests are rejected");
-            // 퀘스트 블록은 상태 패킷 맨 끝이다.
+            // 퀘스트 블록은 출석 블록 바로 앞이고, 둘이 상태 패킷 맨 끝이다.
             T.Eq(PlayerState.QuestBlockSize, 4 + 16 * 20 + 128 * 4, "quest block size");
         }
 
@@ -376,6 +403,7 @@ namespace GameViewer.Tests
             T.Check(Check(Q1.Replace("Tutorial", "Epic"), O1, R1).Contains("category"), "unknown category");
             T.Check(Check(Q1, O1.Replace("OpenWindow", "Dance"), R1).StartsWith("parse"), "unknown kind");
             T.Check(Check(Q1, O1.Replace("\"pet\"", "\"nowhere\""), R1).Contains("window"), "unknown window");
+            T.Check(Check(Q1, O1.Replace("\"Text\"", "\"Count\":3,\"Text\""), R1).Contains("count must be 1"), "an OpenWindow goal counts once");
             T.Check(Check(Q1, O1.Replace("\"No\":1", "\"No\":2"), R1).Contains("numbers"), "objective numbering gap");
             T.Check(Check(Q1, O1, R1.Replace("\"CurrencyId\":1", "\"CurrencyId\":1,\"HeroExp\":true")).Contains("exactly one"), "two reward kinds");
             T.Check(Check(Q1, O1, R1.Replace("\"CurrencyId\":1,", "")).Contains("exactly one"), "no reward kind");

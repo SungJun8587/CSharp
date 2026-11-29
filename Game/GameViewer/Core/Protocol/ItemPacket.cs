@@ -70,13 +70,14 @@ namespace GameViewer.Core.Protocol
         }
     }
 
-    /// <summary>가방 전체 현황(Zone -> Client, 2042). [헤더 4][count u8][pad 3][(itemId u32, count u32) x 24]</summary>
+    /// <summary>가방 전체 현황(Zone -> Client, 2042). [헤더 4][count u8][bagStep u8][pad 2][(itemId u32, count u32) x 42]. bagStep 은 가방 확장 단계다.</summary>
     public sealed class ZcInventoryNotify
     {
         public const ushort Type = 2042;
-        public const int MaxEntries = 24;
+        public const int MaxEntries = 42;
         public const int Size = 8 + MaxEntries * 8;
 
+        public byte BagStep;
         public uint[] ItemIds = new uint[0];
         public uint[] Counts = new uint[0];
 
@@ -85,8 +86,8 @@ namespace GameViewer.Core.Protocol
             PacketReader r = new PacketReader(d, ProtocolConst.HeaderSize);
             int n = r.U8();
             if (n > MaxEntries) throw new PacketFormatException("inventory count " + n);
-            r.U8(); r.U16();
-            ZcInventoryNotify p = new ZcInventoryNotify { ItemIds = new uint[n], Counts = new uint[n] };
+            byte step = r.U8(); r.U16();
+            ZcInventoryNotify p = new ZcInventoryNotify { BagStep = step, ItemIds = new uint[n], Counts = new uint[n] };
             for (int i = 0; i < n; ++i) { p.ItemIds[i] = r.U32(); p.Counts[i] = r.U32(); }
             return p;
         }
@@ -94,7 +95,7 @@ namespace GameViewer.Core.Protocol
         public byte[] ToBytes()
         {
             PacketWriter w = new PacketWriter(Type, Size);
-            w.U8((byte)ItemIds.Length); w.U8(0); w.U16(0);
+            w.U8((byte)ItemIds.Length); w.U8(BagStep); w.U16(0);
             for (int i = 0; i < MaxEntries; ++i)
             {
                 if (i < ItemIds.Length) { w.U32(ItemIds[i]); w.U32(Counts[i]); }

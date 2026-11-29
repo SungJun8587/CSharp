@@ -24,7 +24,7 @@ public sealed partial class BattleZone
             ids[i] = items[i].Key;
             counts[i] = items[i].Value;
         }
-        SendPacket(player, new ZcInventoryNotify { Count = n, ItemIds = ids, Counts = counts });
+        SendPacket(player, new ZcInventoryNotify { Count = n, BagStep = player.BagStep, ItemIds = ids, Counts = counts });
     }
 
     private void SendItemUseResult(ZonePlayer player, ItemUseResult result, uint itemId, uint cooldownGroup = 0, uint cooldownMs = 0)

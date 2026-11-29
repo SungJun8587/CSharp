@@ -16,14 +16,48 @@ namespace Core.Ui
         public Func<bool> IsOpen;              // 열려 있으면 강조
         public Func<int> Badge;                // 0 보다 크면 우상단에 숫자(안 읽은 우편 등)
         public int Accent;                     // 단추의 포인트 색(ARGB). 0 이면 금색
+        public int Row;                        // 격자 배치(UiDock.Columns > 0)일 때 놓일 줄(0부터). 같은 줄에서는 넣은 순서대로 왼쪽부터
     }
 
     public sealed class UiDock
     {
-        public const float Size = 40, Gap = 6, Margin = 12;
+        public const float Size = 48, Gap = 6, Margin = 12;
         public readonly List<UiDockItem> Items = new List<UiDockItem>();
         public float Top = 10;                 // 화면 위에서의 거리(맨 위 줄. 재화와 도움말 칩은 이 아래에 쌓는다: HudRenderer.WalletTop)
         public bool Visible = true;
+        // ---- 격자 + 접기: Columns > 0 이면 단추를 UiDockItem.Row 줄마다 모아 한 장의 받침 판 위에 격자(줄마다 왼쪽부터, 최대 Columns 칸)로 놓는다.
+        // Collapsible 이면 오른쪽 끝에 접기/펴기 손잡이가 생기고, Toggle 하면 격자 전체가 오른쪽으로 미끄러져 사라졌다 돌아온다. 둘 다 기본은 꺼짐이라 한 줄 배치 그대로다.
+        public const float HandleW = 20, HandleGap = 8, TrayPad = 5, SlideMs = 260;
+        public bool Collapsible;
+        public int Columns;
+        public string HandleHotkey = "";                   // 손잡이 말풍선에 보일 단축키 이름(없으면 비운다)
+        public bool Collapsed { get { return _collapsed; } }
+        public void Toggle() { if (Collapsible) { _collapsed = !_collapsed; if (OnToggle != null) OnToggle(_collapsed); } }
+
+        // 소리와 효과를 붙이는 쪽(앱)이 받는 알림: 마우스가 단추에 올라감 / 누름 / 눌렀다 떼서 실행됨 / 접기·펴기
+        public Action<int> OnHover, OnPress, OnClick;
+        public Action<bool> OnToggle;
+        private readonly Dictionary<int, long> _burstAt = new Dictionary<int, long>(), _hoverAt = new Dictionary<int, long>();
+        public const long BurstMs = 460, SweepMs = 380;
+        private int _lastHover = -1;
+
+        /// <summary>마우스가 올라간 단추가 바뀌었는지 보고 알린다(UiManager 가 마우스가 움직일 때 부른다).</summary>
+        internal void NoteHover(long nowMs)
+        {
+            if (Hover != _lastHover)
+            {
+                _lastHover = Hover;
+                if (Hover >= 0) { _hoverAt[Hover] = nowMs; if (OnHover != null) OnHover(Hover); }
+            }
+        }
+
+        /// <summary>단추를 눌러 실행했다: 퍼지는 고리 효과를 시작하고 알린다.</summary>
+        internal void NoteClick(int index, long nowMs) { _burstAt[index] = nowMs; if (OnClick != null) OnClick(index); }
+        public void SetCollapsed(bool v) { if (Collapsible) _collapsed = v; }
+        /// <summary>미끄러짐 진행도 0(펴짐)..1(접힘). 목표를 향해 Draw 가 움직인다.</summary>
+        public float Slide { get { return _slide; } }
+        public bool HandleHover; internal bool HandleDown;
+        private bool _collapsed; private float _slide;
         public int Hover = -1;                 // 마우스가 올라간 단추(없으면 -1)
         internal int Down = -1;
 
@@ -55,11 +89,30 @@ namespace Core.Ui
             return it;
         }
 
+        private bool Grid() { return Columns > 0; }
+        private int RowCount() { int r = 0; for (int i = 0; i < Items.Count; ++i) r = Math.Max(r, Items[i].Row + 1); return r; }
+        private int ColOf(int i) { int c = 0; for (int k = 0; k < i; ++k) if (Items[k].Row == Items[i].Row) ++c; return c; }
+        /// <summary>단추 영역의 크기(받침 판 여백 빼고).</summary>
+        public float GridWidth() { int n = Grid() ? Columns : Items.Count; return n * Size + Math.Max(0, n - 1) * Gap; }
+        public float GridHeight() { int r = Grid() ? Math.Max(1, RowCount()) : 1; return r * Size + (r - 1) * Gap; }
+        private float RowWidth() { return GridWidth(); }
+        private float RightEdge(float sw) { return sw - Margin - (Collapsible ? HandleW + HandleGap : 0f); }
+        private float Eased() { float s = _slide; return s * s * (3f - 2f * s); }
+
+        /// <summary>펴진 상태에서 단추 줄(받침 판 포함)의 왼쪽 끝. 접기/펴기 미끄러짐과 상관없이 같은 값이라 재화 줄 같은 옆 요소가 흔들리지 않는다.</summary>
+        public float LeftEdge(float screenWidth) { return RightEdge(screenWidth) - RowWidth() - (Grid() ? TrayPad : 0f); }
+
         public UiRect RectOf(int i, float screenWidth)
         {
-            float total = Items.Count * Size + (Items.Count - 1) * Gap;
-            return new UiRect(screenWidth - Margin - total + i * (Size + Gap), Top, Size, Size);
+            int col = Grid() ? ColOf(i) : i, row = Grid() ? Items[i].Row : 0;
+            float x = RightEdge(screenWidth) - RowWidth() + col * (Size + Gap);
+            float away = Collapsible ? Eased() * (RowWidth() + Margin + HandleW + HandleGap + 2 * TrayPad) : 0f;     // 완전히 접히면 화면 밖(손잡이만 남는다)
+            return new UiRect(x + away, Top + row * (Size + Gap), Size, Size);
         }
+
+        /// <summary>접기/펴기 손잡이 자리(Collapsible 일 때만 의미 있다).</summary>
+        public UiRect HandleRect(float screenWidth) { return new UiRect(screenWidth - Margin - HandleW, Top, HandleW, GridHeight()); }
+        public bool HandleAt(float x, float y, float screenWidth) { return Visible && Collapsible && HandleRect(screenWidth).Contains(x, y); }
 
         public int IndexAt(float x, float y, float screenWidth)
         {
@@ -79,11 +132,110 @@ namespace Core.Ui
             return (aa << 24) | (ar << 16) | (ag << 8) | ab;
         }
 
+        private void DrawTrays(IUiCanvas c, float screenWidth)
+        {
+            if (!Grid() || Items.Count == 0 || _slide >= 1f) return;
+            float x = RightEdge(screenWidth) - RowWidth() + Eased() * (RowWidth() + Margin + HandleW + HandleGap + 2 * TrayPad);
+            UiRect t = new UiRect(x - TrayPad, Top - TrayPad, RowWidth() + 2 * TrayPad, GridHeight() + 2 * TrayPad);
+            int gold = unchecked((int)0xFFE2B85C), goldDim = unchecked((int)0xFF8A6A2A);
+            // 그림자와 금속 틀: 바깥은 짙은 테두리, 그 안에 금빛 테 두 겹
+            c.Fill(t.Offset(0, 4f), unchecked((int)0x48000000), 14);
+            c.Fill(t.Offset(0, 2f), unchecked((int)0x70000000), 13);
+            c.Gradient(t, unchecked((int)0xF2303A4E), unchecked((int)0xF2101520), 12);
+            c.Gradient(new UiRect(t.X + 2, t.Y + 2, t.W - 4, t.H * 0.30f), unchecked((int)0x2CFFFFFF), unchecked((int)0x02FFFFFF), 10);
+            c.Stroke(t, unchecked((int)0xFF07090E), 2f, 12);
+            c.Stroke(t.Inset(1.5f, 1.5f, 1.5f, 1.5f), gold, 1.2f, 10.5f);
+            c.Stroke(t.Inset(3.5f, 3.5f, 3.5f, 3.5f), UiTheme.WithAlpha(goldDim, 200), 1f, 8.5f);
+            // 안쪽 바닥: 푸른 슬레이트 판(위는 어둡고 아래로 갈수록 은은히 밝다) + 가는 사선 무늬 + 가장자리 그늘(비네트) + 아래쪽 푸른 빛
+            UiRect well = t.Inset(4.5f, 4.5f, 4.5f, 4.5f);
+            c.Gradient(well, unchecked((int)0xFF1B2336), unchecked((int)0xFF2C3A58), 8);
+            c.PushClip(well);
+            for (float dx = -well.H; dx < well.W; dx += 9f)
+                c.Line(well.X + dx, well.Bottom, well.X + dx + well.H, well.Y, unchecked((int)0x0CFFFFFF), 1f);
+            c.Gradient(new UiRect(well.X, well.Bottom - well.H * 0.45f, well.W, well.H * 0.45f), 0, unchecked((int)0x3E5A8CD8), 0);
+            c.Gradient(new UiRect(well.X, well.Y, well.W, 10f), unchecked((int)0x80000000), 0, 0);
+            c.Gradient(new UiRect(well.X, well.Y, 8f, well.H), unchecked((int)0x40000000), 0, 0);
+            c.Gradient(new UiRect(well.Right - 8f, well.Y, 8f, well.H), 0, unchecked((int)0x40000000), 0);
+            c.PopClip();
+            c.Stroke(well, unchecked((int)0xFF05070B), 1.2f, 8);
+            c.Stroke(well.Inset(1f, 1f, 1f, 1f), unchecked((int)0x24FFFFFF), 1f, 7);
+            // 빈 단추 자리: 단추가 없는 칸도 파인 홈으로 보여 준다(단추가 그 위에 놓인다)
+            int rowsN = Math.Max(1, RowCount());
+            for (int rr = 0; rr < rowsN; ++rr)
+                for (int cc = 0; cc < Columns; ++cc)
+                {
+                    UiRect sk = new UiRect(x + cc * (Size + Gap), Top + rr * (Size + Gap), Size, Size);
+                    c.Gradient(sk, unchecked((int)0x50060910), unchecked((int)0x28101828), 9);
+                    c.Stroke(sk, unchecked((int)0x40000000), 1.4f, 9);
+                    c.Stroke(sk.Inset(1f, 1f, 1f, 1f), unchecked((int)0x14FFFFFF), 1f, 8);
+                }
+            // 네 모서리의 금빛 장식 알과 윗변 가운데의 작은 보석
+            float st = 5.5f;
+            for (int q = 0; q < 4; ++q)
+            {
+                float qx = (q & 1) == 0 ? t.X - 1.5f : t.Right - st + 1.5f, qy = (q & 2) == 0 ? t.Y - 1.5f : t.Bottom - st + 1.5f;
+                c.Fill(new UiRect(qx, qy + 1f, st, st), unchecked((int)0x90000000), st / 2f);
+                c.Gradient(new UiRect(qx, qy, st, st), unchecked((int)0xFFFFE9A8), goldDim, st / 2f);
+                c.Stroke(new UiRect(qx, qy, st, st), unchecked((int)0xFF3A2A0C), 0.8f, st / 2f);
+            }
+            UiRect gem = new UiRect(t.CenterX - 9, t.Y - 2.5f, 18, 5);
+            c.Fill(gem.Offset(0, 1), unchecked((int)0x90000000), 2.5f);
+            c.Gradient(gem, unchecked((int)0xFFFFE9A8), goldDim, 2.5f);
+            c.Stroke(gem, unchecked((int)0xFF3A2A0C), 0.8f, 2.5f);
+        }
+
+        private void DrawHandle(IUiCanvas c, float screenWidth)
+        {
+            UiRect r = HandleRect(screenWidth);
+            float hv = HandleHover ? 1f : 0f;
+            c.Fill(r.Offset(0, 3f), unchecked((int)0x60000000), 8);
+            c.Gradient(r, Mix(unchecked((int)0xF23A4458), unchecked((int)0xF2566480), hv), Mix(unchecked((int)0xF2121722), unchecked((int)0xF2222A3A), hv), 8);
+            c.Gradient(new UiRect(r.X + 2, r.Y + 2, r.W - 4, r.H * 0.4f), unchecked((int)0x34FFFFFF), unchecked((int)0x04FFFFFF), 6);
+            c.Stroke(r, unchecked((int)0xFF07090E), 2f, 8);
+            c.Stroke(r.Inset(1.5f, 1.5f, 1.5f, 1.5f), HandleHover ? UiTheme.Gold : unchecked((int)0xFFB8924A), 1.2f, 6.5f);
+            // 가운데 둥근 금 단추(그 안에 화살표): 펴져 있으면 오른쪽(밀어 넣기), 접혀 있으면 왼쪽(꺼내기). 접혀 있을 땐 살짝 숨 쉬어 눈에 띈다.
+            float dir = _collapsed ? -1f : 1f, cx = r.CenterX, cy = r.CenterY;
+            float breath = _collapsed ? 0.5f + 0.5f * (float)Math.Sin(_lastMs / 350.0) : 0f;
+            float d = 16f; UiRect kn = new UiRect(cx - d / 2, cy - d / 2, d, d);
+            if (_collapsed) c.Fill(new UiRect(kn.X - 3, kn.Y - 3, d + 6, d + 6), UiTheme.WithAlpha(UiTheme.Gold, (int)(30 + 60 * breath)), d / 2 + 3);
+            c.Fill(kn.Offset(0, 1.5f), unchecked((int)0x90000000), d / 2);
+            c.Gradient(kn, HandleHover ? unchecked((int)0xFFFFF0B8) : unchecked((int)0xFFF0CC70), unchecked((int)0xFF9A7428), d / 2);
+            c.Stroke(kn, unchecked((int)0xFF3A2A0C), 1f, d / 2);
+            float ah = 4.6f, aw = 2.8f;
+            c.Line(cx - dir * aw + dir * 0.8f, cy - ah, cx + dir * aw + dir * 0.8f, cy, unchecked((int)0xFF2A1C06), 2.2f);
+            c.Line(cx + dir * aw + dir * 0.8f, cy, cx - dir * aw + dir * 0.8f, cy + ah, unchecked((int)0xFF2A1C06), 2.2f);
+            if (HandleHover)
+            {
+                string label = _collapsed ? "창 버튼 펴기" : "창 버튼 접기", hk = HandleHotkey ?? "";
+                float lw = UiTextMetrics.Width(label, 12), kw = hk.Length > 0 ? Math.Max(15f, UiTextMetrics.Width(hk, 9) + 9) : 0f, w = lw + 18 + (kw > 0 ? kw + 6 : 0);
+                UiRect tr = new UiRect(Math.Max(4, r.X - w - 6f), r.CenterY - 12f, w, 24);          // 손잡이 왼쪽, 손잡이 높이의 가운데
+                c.Fill(tr.Offset(0, 2), unchecked((int)0x70000000), 6);
+                c.Gradient(tr, unchecked((int)0xF2222A38), unchecked((int)0xF20C1018), 6);
+                c.Stroke(tr, UiTheme.WithAlpha(UiTheme.Gold, 150), 1, 6);
+                c.Text(label, new UiRect(tr.X + 9, tr.Y + 1, lw + 2, tr.H), new UiTextStyle(12, UiTheme.Text, UiAlign.Left));
+                if (kw > 0)
+                {
+                    UiRect kr = new UiRect(tr.Right - kw - 6, tr.Y + 5.5f, kw, 13);
+                    c.Fill(kr, unchecked((int)0xFF0A0D13), 4);
+                    c.Stroke(kr, UiTheme.WithAlpha(UiTheme.Gold, 170), 1, 4);
+                    c.Text(hk, kr, new UiTextStyle(9, UiTheme.TextTitle, UiAlign.Center, true));
+                }
+            }
+        }
+
         internal void Draw(IUiCanvas c, float screenWidth, long nowMs)
         {
             if (!Visible) return;
             float dt = _lastMs == long.MinValue ? 0f : Math.Max(0, Math.Min(100, nowMs - _lastMs)); _lastMs = nowMs;
             while (_hov.Count < Items.Count) _hov.Add(0f);
+            if (Collapsible)
+            {
+                float step = dt / SlideMs, goal = _collapsed ? 1f : 0f;
+                _slide = _slide < goal ? Math.Min(goal, _slide + step) : Math.Max(goal, _slide - step);
+                DrawTrays(c, screenWidth);
+                DrawHandle(c, screenWidth);
+                if (_slide >= 1f) return;                                    // 완전히 접힘: 단추는 화면 밖
+            }
             for (int i = 0; i < Items.Count; ++i)
             {
                 UiDockItem it = Items[i];
@@ -127,6 +279,29 @@ namespace Core.Ui
                 {
                     c.Fill(new UiRect(r.CenterX - 9, r.Y - 1.5f, 18, 4), UiTheme.WithAlpha(UiTheme.Gold, 70), 2);
                     c.Fill(new UiRect(r.CenterX - 7, r.Y - 0.5f, 14, 2.5f), UiTheme.Gold, 1.2f);
+                }
+                long hat;                                                    // 호버 시작 직후 한 번 훑고 지나가는 빛(소리와 함께)
+                if (_hoverAt.TryGetValue(i, out hat) && nowMs - hat >= 0 && nowMs - hat < SweepMs)
+                {
+                    float t = (nowMs - hat) / (float)SweepMs, sx = r.X - 8f + (r.W + 16f) * t, al = (float)Math.Sin(t * Math.PI);
+                    c.PushClip(r.Inset(2.5f, 2.5f, 2.5f, 2.5f));
+                    c.Line(sx - 6f, r.Bottom, sx + 8f, r.Y, UiTheme.WithAlpha(unchecked((int)0xFFFFFFFF), (int)(90 * al)), 7f);
+                    c.PopClip();
+                }
+                long bat;                                                    // 클릭 효과: 안쪽 번쩍임 + 퍼지는 두 겹 고리 + 튀는 불꽃
+                if (_burstAt.TryGetValue(i, out bat) && nowMs - bat >= 0 && nowMs - bat < BurstMs)
+                {
+                    float t = (nowMs - bat) / (float)BurstMs, e = 1f - (1f - t) * (1f - t), a = 1f - t;
+                    c.Fill(r.Inset(1, 1, 1, 1), UiTheme.WithAlpha(unchecked((int)0xFFFFFFFF), (int)(120 * a * a)), 8);
+                    float g1 = e * 14f, g2 = e * 24f;
+                    c.Stroke(new UiRect(r.X - g1, r.Y - g1, r.W + g1 * 2, r.H + g1 * 2), UiTheme.WithAlpha(acc, (int)(230 * a)), 2.4f * (1f - t * 0.6f), 9 + g1);
+                    c.Stroke(new UiRect(r.X - g2, r.Y - g2, r.W + g2 * 2, r.H + g2 * 2), UiTheme.WithAlpha(unchecked((int)0xFFFFE9A8), (int)(130 * a)), 1.4f, 9 + g2);
+                    for (int sp = 0; sp < 8; ++sp)                           // 모서리에서 바깥으로 튀는 불꽃 8개
+                    {
+                        double ang = sp * Math.PI / 4.0 + 0.4;
+                        float dist = 6f + e * 20f, px = r.CenterX + (float)Math.Cos(ang) * (r.W * 0.5f + dist - 6f), py = r.CenterY + (float)Math.Sin(ang) * (r.H * 0.5f + dist - 6f), sz = 3.2f * a + 0.8f;
+                        c.Fill(new UiRect(px - sz / 2f, py - sz / 2f, sz, sz), UiTheme.WithAlpha(sp % 2 == 0 ? unchecked((int)0xFFFFE9A8) : acc, (int)(255 * a)), sz / 2f);
+                    }
                 }
                 if (fl > 0f)                                                 // 반짝임: 안쪽이 환해지고 바깥으로 고리가 번진다
                 {
@@ -202,7 +377,7 @@ namespace Core.Ui
                 float w = lw + 18 + (hasKey ? kw + 6 : 0);
                 UiRect r = RectOf(Hover, screenWidth);
                 float tx = Math.Min(Math.Max(4, r.CenterX - w / 2), screenWidth - w - 4);
-                UiRect tr = new UiRect(tx, r.Bottom + 11, w, 24);
+                UiRect tr = new UiRect(tx, r.CenterY - 12f, w, 24);          // 말풍선은 아래로 뜨지 않고 그 단추 자리에 겹쳐 뜬다
                 c.Fill(tr.Offset(0, 2), unchecked((int)0x70000000), 6);
                 c.Gradient(tr, unchecked((int)0xF2222A38), unchecked((int)0xF20C1018), 6);
                 c.Gradient(new UiRect(tr.X + 1, tr.Y + 1, tr.W - 2, 2), UiTheme.WithAlpha(acc, 200), UiTheme.WithAlpha(acc, 40), 1);   // 위쪽 포인트 색 줄

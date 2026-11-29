@@ -35,7 +35,7 @@ namespace Game.Generated
 		{
 			if( this.Id < 1u ) errors.Add(where + ".Id=" + this.Id + " (허용 범위 1..)");
 			if( this.PetTier < 1u || this.PetTier > 5u ) errors.Add(where + ".PetTier=" + this.PetTier + " (허용 범위 1..5)");
-			if( this.Look < 0u || this.Look > 3u ) errors.Add(where + ".Look=" + this.Look + " (허용 범위 0..3)");
+			if( this.Look < 0u || this.Look > 6u ) errors.Add(where + ".Look=" + this.Look + " (허용 범위 0..6)");
 		}
 	}
 
