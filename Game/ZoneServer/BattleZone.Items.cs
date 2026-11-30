@@ -59,7 +59,7 @@ public sealed partial class BattleZone
             SendItemUseResult(player, ItemUseResult.Dead, itemId);
             return;
         }
-        if (item == null)
+        if (item == null || item.Teleport)          // 순간이동 캡슐은 ZcTeleportReq 로만 쓴다
         {
             SendItemUseResult(player, ItemUseResult.NotUsable, itemId);
             return;

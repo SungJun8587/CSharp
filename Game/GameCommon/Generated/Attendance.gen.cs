@@ -18,6 +18,7 @@ namespace Game.Generated
 		public string Name { get; set; } = string.Empty;
 		public string Desc { get; set; } = string.Empty;
 		public uint Days { get; set; }
+		public string Title { get; set; } = string.Empty;
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)

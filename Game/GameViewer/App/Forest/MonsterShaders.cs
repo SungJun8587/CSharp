@@ -43,6 +43,7 @@ uniform vec4 uLimb2;
 uniform vec4 uLimb3;
 uniform float uArm;
 uniform vec4 uLift;
+uniform vec4 uLiftZ;
 uniform mat4 uBody;
 uniform mat4 uHead;
 uniform mat4 uMvp;
@@ -59,7 +60,8 @@ void main()
         vec2 d = aPos.yz - L.xy;
         if (aLimb.x < 2.5) d.x *= uArm;
         float lf = aLimb.x < 1.5 ? uLift.x : (aLimb.x < 2.5 ? uLift.y : (aLimb.x < 3.5 ? uLift.z : uLift.w));
-        q.yz = mix(aPos.yz, L.xy + vec2(L.z * d.x - L.w * d.y + lf, L.w * d.x + L.z * d.y), aLimb.y);
+        float lz = aLimb.x < 1.5 ? uLiftZ.x : (aLimb.x < 2.5 ? uLiftZ.y : (aLimb.x < 3.5 ? uLiftZ.z : uLiftZ.w));
+        q.yz = mix(aPos.yz, L.xy + vec2(L.z * d.x - L.w * d.y + lf, L.w * d.x + L.z * d.y + lz), aLimb.y);
         vec2 m = vec2(L.z * aNrm.y - L.w * aNrm.z, L.w * aNrm.y + L.z * aNrm.z);
         nn = normalize(mix(aNrm, vec3(aNrm.x, m), aLimb.y));
     }

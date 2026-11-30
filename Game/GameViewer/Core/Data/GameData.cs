@@ -16,7 +16,7 @@ namespace GameViewer.Core.Data
     public sealed class SkillUnlockRow { public uint UnlockLevel = 1, PriceCurrencyId, Price, Slot; public bool IsFree { get { return Price == 0; } } }
     /// <summary>판다 단계 표(PetTier). Price 0 이면 UnlockLevel 에 이르면 자동 지급, 아니면 PriceCurrencyId 재화로 산다(1 = 골드, 3 = 레드 다이아는 존에서 사고, 2 = 블루 다이아는 결제 서버로만 산다).</summary>
     /// <summary>재화 표(Currency). 관리 도구가 있는 재화를 모두 늘어놓는 데 쓴다.</summary>
-    public sealed class CurrencyRow { public uint Id; public string Name = ""; }
+    public sealed class CurrencyRow { public uint Id, MaxAmount; public string Name = ""; }
     public sealed class PetTierRow { public uint Tier, UnlockLevel, PriceCurrencyId, Price, Attack, AttackIntervalMs, HpBonusPermille, DefenseBonusPermille; public string Name = ""; public bool IsFree { get { return Price == 0; } } }
     /// <summary>상점 상품(Shop 표). Count 개 묶음을 CurrencyId 재화 Price 에 판다. DailyLimit 이 0이 아니면 하루에 살 수 있는 묶음 수다.</summary>
     public sealed class ShopProductRow { public uint Id, ItemId, Count = 1, CurrencyId, Price, DailyLimit; }
@@ -38,7 +38,7 @@ namespace GameViewer.Core.Data
         public readonly List<ShopPackageRewardRow> Rewards = new List<ShopPackageRewardRow>();
     }
     /// <summary>소모품 효과(Consumable 표). 가방/상점의 이름과 설명을 만드는 데 쓴다.</summary>
-    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; }
+    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; public bool Teleport; }
     /// <summary>퀘스트 목표 한 줄(QuestObjective 표). 진행은 서버가 판정하고 뷰어는 글(Text)과 목표 수량(Count)만 쓴다. ZoneId 가 0이 아니면 이동 안내 지점이다.</summary>
     public sealed class QuestObjectiveRow { public uint No, TargetId, Count = 1, ZoneId; public string Kind = "", Target = "", Text = "", Tip = ""; public float X, Y, Radius; }
     /// <summary>퀘스트 보상 한 줄(QuestReward 표): 재화, 소모품, 영웅 경험치, 장비(부위 0~4 + 단계), 장신구(종류 0~5 + 단계) 중 하나.</summary>
@@ -288,7 +288,7 @@ namespace GameViewer.Core.Data
             {
                 ConsumableInfoRow r = new ConsumableInfoRow { Id = U(o, "Id") };
                 if (r.Id == 0) continue;
-                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp");
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp"); r.Teleport = MiniJson.Bool(o, "Teleport", false);
                 d.Consumables[r.Id] = r;
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Shop", true))
@@ -363,6 +363,7 @@ namespace GameViewer.Core.Data
                 CurrencyRow r = new CurrencyRow { Id = U(o, "Id") };
                 if (r.Id == 0) continue;
                 r.Name = MiniJson.Str(o, "Name", "#" + r.Id);
+                r.MaxAmount = U(o, "MaxAmount");
                 d.Currencies[r.Id] = r;
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Level", true))

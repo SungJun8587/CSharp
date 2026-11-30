@@ -98,15 +98,15 @@ namespace GameViewer.App.Forest
             catch (InvalidDataException) { return false; }
         }
 
-        /// <summary>정점 v 에 팔다리 회전(ang[0..3] x 축 둘레 rad, ang[4] 앞발 길이 배율, ang[5..8] 발 들기 높이)을 적용한 모델 좌표 위치(정점 셰이더와 같은 계산): 관절에서 멀어질수록 가중치만큼 돌아간다.</summary>
+        /// <summary>정점 v 에 팔다리 회전(ang[0..3] x 축 둘레 rad, ang[4] 앞발 길이 배율, ang[5..8] 발 들기 높이(모델 y 방향), ang[9..12] 발 들기(모델 z 방향))을 적용한 모델 좌표 위치(정점 셰이더와 같은 계산): 관절에서 멀어질수록 가중치만큼 돌아간다.</summary>
         public void LimbPoint(float x, float y, float z, int limb, float w, float[] ang, out float ox, out float oy, out float oz)
         {
             ox = x; oy = y; oz = z;
             if (limb < 0 || w <= 0f) return;
-            float a = ang[limb], c = (float)Math.Cos(a), s = (float)Math.Sin(a), lift = ang.Length > 8 ? ang[5 + limb] : 0f;
+            float a = ang[limb], c = (float)Math.Cos(a), s = (float)Math.Sin(a), lift = ang.Length > 8 ? ang[5 + limb] : 0f, liftZ = ang.Length > 12 ? ang[9 + limb] : 0f;
             float py = LimbPivot[limb * 3 + 1], pz = LimbPivot[limb * 3 + 2], dy = y - py, dz = z - pz;
             if (limb < 2 && ang.Length > 4) dy *= ang[4];                    // 앞발은 어깨에서 아래로 ang[4] 배 늘인다(PetLimbs.ArmStretch)
-            oy = y + (py + c * dy - s * dz + lift - y) * w; oz = z + (pz + s * dy + c * dz - z) * w;
+            oy = y + (py + c * dy - s * dz + lift - y) * w; oz = z + (pz + s * dy + c * dz + liftZ - z) * w;
         }
 
         void Analyze()

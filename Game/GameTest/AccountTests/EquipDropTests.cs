@@ -84,7 +84,7 @@ internal static class EquipDropTests
         if (monsters == null || equips == null) { Program.Check("장비 드롭 데이터: 로드", false); return; }
 
         EquipDropData? d = GameDataLoader.LoadEquipDrops(dir, monsters, equips);
-        Program.Check("장비 드롭 데이터: EquipDrop.json 을 읽는다", d != null && d.Count > 0);
+        Program.Check("장비 드롭 데이터: DropGroup.json 의 장비 행을 읽는다", d != null && d.Count > 0);
         if (d != null)
         {
             bool strongerBoss = true;
@@ -118,7 +118,7 @@ internal static class EquipDropTests
         {
             EquipDropData? none = GameDataLoader.LoadEquipDrops(empty, monsters, equips);
             Program.Check("장비 드롭 데이터: 파일이 없으면 장비를 떨어뜨리지 않는 빈 표", none != null && none.Count == 0 && none.Find(1) == null);
-            File.WriteAllText(Path.Combine(empty, "EquipDrop.json"), "{\"EquipDrop\":[{\"MonsterId\":1,\"Slot\":0,\"Tier\":9,\"ChancePermille\":5}]}");
+            File.WriteAllText(Path.Combine(empty, "DropGroup.json"), "{\"DropGroup\":[{\"GroupId\":1,\"Kind\":3,\"RefId\":0,\"Tier\":9,\"ChancePermille\":5,\"MinCount\":1,\"MaxCount\":1,\"Rolls\":1}]}");
             Program.Check("장비 드롭 데이터: 값이 틀린 파일은 거절(구동 중단)", GameDataLoader.LoadEquipDrops(empty, monsters, equips) == null);
         }
         finally { Directory.Delete(empty, true); }

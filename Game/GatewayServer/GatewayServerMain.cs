@@ -85,6 +85,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     public bool Start(GatewayOptions options)
     {
         _options = options;
+        _startedMs = Environment.TickCount64;
 
         // 타임아웃이 주기 이하이면 정상 존 서버도 하트비트 사이에 끊긴 것으로 보고 연결을 끊는다.
         if (options.HeartbeatTimeoutMs <= options.HeartbeatIntervalMs)
@@ -270,6 +271,9 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
         if (type >= AccountPacketType.RegisterReq && type <= AccountPacketType.CharCreateRes)
             return HandleAccountPacket(client, type, packet);
+
+        if (type == ServerListPacketType.Req)
+            return HandleServerList(client, packet);
 
         switch ((GatewayPacketType)type)
         {

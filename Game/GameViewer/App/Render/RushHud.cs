@@ -29,6 +29,13 @@ namespace GameViewer.App.Render
         private RushStep _endStep;
         private string _name = "";
         private float _lastDist, _lastProg;
+        private uint _scrolls;                  // 순간이동 캡슐 수(이동 중에만 갱신)
+
+        /// <summary>순간이동 단추 자리(배너 아래 가운데). 눌림 판정과 그리기가 같이 쓴다.</summary>
+        public static RectangleF TeleportRect(ViewState v) { return new RectangleF((v.Width - 168f) / 2f, 54f + 68f + 28f, 168f, 30f); }
+
+        /// <summary>이 이동에서 단추가 보이는가(NPC/보스로 가는 중이고 캡슐이 있다).</summary>
+        public static bool TeleportShown(ViewerSession s, BossRush r) { return TeleportScroll.Applicable(r) && s.World.ItemCount(TeleportScroll.ItemId) > 0; }
 
         public RushHud(Resources res) { _res = res; }
 
@@ -46,6 +53,7 @@ namespace GameViewer.App.Render
                 if (s.World.Self == null || s.World.Self.Dead || !s.SelfPos(now, out sx, out sy)) return;
                 _name = r.BossName.Length > 0 ? r.BossName : (r.AtSpawn ? "보스 출현 위치" : "보스");
                 _lastDist = r.Distance;
+                _scrolls = s.World.ItemCount(TeleportScroll.ItemId);
                 _lastProg = r.StartDistance > 1f ? Math.Max(0f, Math.Min(1f, 1f - r.Distance / r.StartDistance)) : 0f;
                 float pulse = 0.5f + 0.5f * (float)Math.Sin(now / 160.0);
                 float tx, ty, hx, hy;
@@ -256,6 +264,17 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 배너
 
+        private void DrawTeleportButton(IGfx g, ViewState v, long now, Func<int, int> Al)
+        {
+            RectangleF b = TeleportRect(v);
+            float glow = 0.5f + 0.5f * (float)Math.Sin(now / 300.0);
+            g.FillRectangle(_res.Brush(Al(110), 0, 0, 0), b.X + 2, b.Y + 3, b.Width, b.Height);
+            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(b.X, b.Y, b.Width, b.Height + 1f), Color.FromArgb(Al(240), 38, 78, 96), Color.FromArgb(Al(240), 14, 30, 42), LinearGradientMode.Vertical))
+                g.FillRectangle(bg, b.X, b.Y, b.Width, b.Height);
+            g.DrawRectangle(_res.Pen(Al((int)(190 + 60 * glow)), 110, 225, 235, 1.6f), b.X + 0.8f, b.Y + 0.8f, b.Width - 1.6f, b.Height - 1.6f);
+            _res.OutlinedText(g, "순간이동 ×" + _scrolls, _res.Small, Color.FromArgb(Al(255), 210, 250, 252), b.X + b.Width / 2f, b.Y + 8f, _res.Center);
+        }
+
         private void DrawBanner(IGfx g, BossRush r, ViewState v, long now, float pulse, float etaSec, bool outro)
         {
             float k;                                                                  // 나타남/사라짐: 위에서 내려오고, 결과를 보여 준 뒤 옅어진다
@@ -324,6 +343,7 @@ namespace GameViewer.App.Render
             using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(px, py, Math.Max(2f, fw), 6f), Color.FromArgb(Al(255), 255, 110, 40), Color.FromArgb(Al(255), 255, 214, 120), LinearGradientMode.Horizontal))
                 g.FillRectangle(pb, px, py, fw, 6f);
             g.FillEllipse(_res.Brush(Al((int)(110 + 100 * pulse)), 255, 240, 200), px + fw - 5f, py - 2.5f, 10f, 10f);
+            if (!r.IsPlace && _scrolls > 0) DrawTeleportButton(g, v, now, Al);
             long since = _t0 >= 0 ? now - _t0 : 0;
             int ha = (int)Math.Max(60f, 200f - since / 40f);                                                              // 처음엔 또렷하다가 옅어지는 멈춤 안내
             _res.OutlinedText(g, "아무 키 / 클릭: 멈춤", _res.Small, Color.FromArgb(Al(ha), 235, 215, 190), x + w / 2f, y + h + 13f, _res.Center);

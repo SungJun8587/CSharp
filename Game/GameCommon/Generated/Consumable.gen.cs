@@ -24,6 +24,7 @@ namespace Game.Generated
 		public uint HotStatusId { get; set; }
 		public uint HeroExp { get; set; }
 		public uint PetExp { get; set; }
+		public bool Teleport { get; set; }
 
 		/// <summary>헤더의 [min..max]를 벗어난 값을 errors에 덧붙인다.</summary>
 		public void Validate(string where, List<string> errors)

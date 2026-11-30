@@ -60,6 +60,7 @@ namespace GameViewer.Core.World
         public ZcPackageRes LastPackageRes; public int PackageSeq;          // 마지막 패키지 결과
         public uint MyCombatPowerFrom; public int CombatPowerDelta; public long CombatPowerChangedMs, CombatPowerDeltaMs;   // 전투력 변화 연출: 숫자 세어 올리기의 시작 값/시각, 누적 변화량과 마지막 변화 시각
         public ZcPowerPreviewRes LastPowerPreview; public ZcPowerInfoRes LastPowerInfo; public int PowerPreviewDirty;      // 판다 전투력 미리보기 결과와, 다시 물어야 하는 변화 번호(전투력/판다 현황이 바뀔 때마다 오른다)
+        public ZcServerInfoRes LastServerInfo; public int ServerInfoSeq;      // 마지막 서버 설정 보기 결과와 그 번호(관리 창의 서버 설정 탭)
         public ZcCombatSimRes LastCombatSim; public int CombatSimSeq;      // 마지막 전투력 시험 결과와 그 번호(관리 창의 전투력 탭)
         public byte LastAdminOp, LastAdminResult; public long LastAdminValue, LastAdminMs; public int AdminSeq;      // 마지막 관리 명령 결과(관리 창이 보여 준다). AdminSeq 는 결과를 받을 때마다 오른다
         // 우편: 서버가 알려 준 우편함 전체(MailVersion 은 통지를 받을 때마다 오른다)와 마지막 요청/보내기 결과(*Seq 는 결과를 받을 때마다 오른다)
@@ -94,6 +95,7 @@ namespace GameViewer.Core.World
         public readonly Dictionary<uint, uint> Items = new Dictionary<uint, uint>();
         public bool ItemsKnown;
         public byte BagStep;                                                    // 서버가 알려 준 가방 확장 단계(칸 수 = BagRules.SlotsAt)
+        public ZcTeleportRes LastTeleport; public int TeleportSeq;               // 마지막 순간이동 결과와 그 번호(받을 때마다 오른다)
         public ZcBagExpandRes LastBagExpand; public int BagExpandSeq;           // 마지막 가방 확장 결과와 그 번호(받을 때마다 오른다)
         private readonly Dictionary<uint, uint> _itemGroup = new Dictionary<uint, uint>();      // 아이템 ID -> 재사용 대기 그룹(사용 결과로 알게 된 것)
         private readonly Dictionary<ulong, long> _itemReadyMs = new Dictionary<ulong, long>();  // 대기 키 -> 다시 쓸 수 있는 시각
@@ -195,8 +197,8 @@ namespace GameViewer.Core.World
         public void Clear()
         {
             Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
-            Items.Clear(); BagStep = 0; LastBagExpand = null; ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
+            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            Items.Clear(); BagStep = 0; LastBagExpand = null; LastTeleport = null; ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
 
@@ -417,6 +419,7 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcShopStateNotify.Type) { OnShopState(ZcShopStateNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcShopBuyRes.Type) { OnShopBuy(ZcShopBuyRes.Parse(f.Data)); return; }
                 if (f.Type == ZcBagExpandRes.Type) { OnBagExpand(ZcBagExpandRes.Parse(f.Data)); return; }
+                if (f.Type == ZcTeleportRes.Type) { LastTeleport = ZcTeleportRes.Parse(f.Data); ++TeleportSeq; return; }
                 if (f.Type == ZcPackageRes.Type) { OnPackageRes(ZcPackageRes.Parse(f.Data)); return; }
                 if (f.Type == ZcMailNotify.Type) { ZcMailNotify mn = ZcMailNotify.Parse(f.Data); Mails.Clear(); Mails.AddRange(mn.Mails); MailNow = mn.Now; MailKnown = true; ++MailVersion; return; }
                 if (f.Type == ZcMailRes.Type) { LastMailRes = ZcMailRes.Parse(f.Data); ++MailResSeq; return; }
@@ -424,6 +427,7 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcQuestNotify.Type) { OnQuestNotify(ZcQuestNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcQuestProgress.Type) { OnQuestProgress(ZcQuestProgress.Parse(f.Data)); return; }
                 if (f.Type == ZcQuestRes.Type) { if (QuestNotices.Count >= MaxQuestNotices) QuestNotices.Dequeue(); QuestNotices.Enqueue(ZcQuestRes.Parse(f.Data)); return; }
+                if (f.Type == ZcServerInfoRes.Type) { LastServerInfo = ZcServerInfoRes.Parse(f.Data); ++ServerInfoSeq; return; }
                 if (f.Type == ZcCombatSimRes.Type) { LastCombatSim = ZcCombatSimRes.Parse(f.Data); ++CombatSimSeq; return; }
                 if (f.Type == ZcAdminRes.Type) { ZcAdminRes ar = ZcAdminRes.Parse(f.Data); LastAdminOp = ar.Op; LastAdminResult = ar.Result; LastAdminValue = ar.Value; LastAdminMs = now; ++AdminSeq; return; }
                 if (f.Type == ZcPetNotify.Type) { MyPets = ZcPetNotify.Parse(f.Data); ++PowerPreviewDirty; return; }
@@ -668,6 +672,10 @@ namespace GameViewer.Core.World
         }
 
         private static GameViewer.Core.Ui.ItemCatalog _names;
+
+        /// <summary>데이터 표로 채운 아이템 이름표를 쓰도록 바꾼다(서버 접속마다 부른다). 안 부르면 시험용 목록만 쓴다.</summary>
+        public static void UseCatalog(GameViewer.Core.Ui.ItemCatalog c) { _names = c; }
+
         private static string ItemName(uint id)
         {
             if (_names == null) _names = GameViewer.Core.Ui.ItemCatalog.Demo();

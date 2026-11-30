@@ -12,7 +12,7 @@ public sealed partial class BattleZone
 {
     public EquipData Equips { get; set; } = new EquipData();
 
-    /// <summary>몬스터별 장비 드롭표(EquipDrop.json). 비어 있으면 장비를 떨어뜨리지 않는다. 구동 전에 정한다.</summary>
+    /// <summary>몬스터별 장비 드롭표(DropGroup 표의 장비 행). 비어 있으면 장비를 떨어뜨리지 않는다. 구동 전에 정한다.</summary>
     public EquipDropData EquipDrops { get; set; } = new EquipDropData();
 
     private readonly Random _equipDropRng;

@@ -1,6 +1,6 @@
 ﻿// BattleZone.Mail.cs : 우편함(받기/읽기/지우기)과 관리 명령으로 우편 보내기.
 // 우편은 PlayerState 의 한 구역(Mails)으로 재화/가방과 함께 저장된다. 받기는 "가방 공간 검사 -> 지급 -> 받은 때 기록 -> 즉시 저장" 순서라 아이템과 우편 기록이 같이 저장된다.
-// 단품 우편은 가방에 아이템을 넣고, 패키지 우편은 그 패키지를 구매한 것과 같이 얻는다(구매 즉시 보상은 바로 받고 레벨 보상은 상점에서 받는다). 이미 가진 패키지는 건너뛴다.
+// 단품 우편은 가방에 아이템을 넣고(보상 번호에 CurrencyFlag 가 있으면 재화를 지갑에 더한다), 패키지 우편은 그 패키지를 구매한 것과 같이 얻는다(구매 즉시 보상은 바로 받고 레벨 보상은 상점에서 받는다). 이미 가진 패키지는 건너뛴다.
 // 기한이 지난 우편은 우편함을 읽거나 바꿀 때 지운다. 보내기는 AdminEnabled 가 켜져 있을 때만 하고, 받는 캐릭터는 이 존에 접속해 있어야 한다.
 using System;
 using System.Collections.Generic;
@@ -170,10 +170,26 @@ public sealed partial class BattleZone
 
         if (m.Kind == MailKind.Item)
         {
-            if (!player.Inventory.CanAddAll(m.Rewards))
+            // 보상은 아이템과 재화(번호에 CurrencyFlag)가 섞여 있다. 가방 공간을 먼저 보고(재화는 가방을 쓰지 않는다) 전부 주거나 아무것도 주지 않는다.
+            List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>(m.Rewards.Count);
+            foreach (KeyValuePair<uint, uint> r in m.Rewards)
+                if (!MailRecord.IsCurrencyKey(r.Key))
+                    items.Add(r);
+            if (items.Count != 0 && !player.Inventory.CanAddAll(items))
                 return MailResult.BagFull;
-            player.Inventory.AddAll(m.Rewards);
-            SendInventory(player);
+            if (items.Count != 0)
+            {
+                player.Inventory.AddAll(items);
+                SendInventory(player);
+            }
+            foreach (KeyValuePair<uint, uint> r in m.Rewards)
+            {
+                if (!MailRecord.IsCurrencyKey(r.Key))
+                    continue;
+                uint cid = MailRecord.CurrencyOf(r.Key), gained = AddCurrency(player, cid, r.Value);      // 보유 상한을 넘는 만큼은 버린다(몬스터 보상과 같다)
+                if (gained != 0)
+                    SendCurrency(player, cid, gained);
+            }
         }
         else
         {
@@ -266,6 +282,12 @@ public sealed partial class BattleZone
             {
                 if (_shop.FindPackage(r.Key) == null)
                     return MailSendResult.NoPackage;
+            }
+            else if (MailRecord.IsCurrencyKey(r.Key))
+            {
+                uint max = _currencies.MaxOf(MailRecord.CurrencyOf(r.Key));        // 표에 없는 재화는 0 이라 거절된다
+                if (r.Value == 0 || r.Value > max)
+                    return MailSendResult.BadArg;
             }
             else if (r.Value == 0 || r.Value > GameConsts.MaxItemStack)
                 return MailSendResult.BadArg;

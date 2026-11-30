@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-# AddKoreanPropArt.py : 장터 노점과 항아리 스프라이트 시트(배경이 밝은 회색 한 가지인 한 장짜리 그림)에서 개별 스프라이트를 잘라 Atlas.png/Atlas.json 에 덧붙인다.
+# AddKoreanPropArt.py : 항아리 스프라이트 시트(배경이 밝은 회색 한 가지인 한 장짜리 그림)에서 개별 스프라이트를 잘라 Atlas.png/Atlas.json 에 덧붙인다.
 #   python AddKoreanPropArt.py <시트.jpg> <Maps 폴더> [--preview]      (필요: numpy, pillow, scipy)
-# 이름: 노점 stall_k1..k6, 항아리 jar_k1..k9. 배경과 바닥에 구워진 그림자는 지우고(기둥 사이로 비치는 배경도 지운다), 1 월드 단위 = 24 픽셀이 되게 줄여 놓는다.
-# 사람(영웅 약 2 단위)이 서 있는 크기에 맞춘 배율이다: 노점은 가로 4~5 단위, 항아리는 1.5~2.5 단위. 좌표(x, y, 너비, 높이)로 고른다: 시트가 바뀌면 SHEET_PARTS 만 고친다.
+# 이름: 항아리 jar_k1..k9. 배경과 바닥에 구워진 그림자는 지우고(기둥 사이로 비치는 배경도 지운다), 1 월드 단위 = 24 픽셀이 되게 줄여 놓는다.
+# 사람(영웅 약 2 단위)이 서 있는 크기에 맞춘 배율이다: 항아리는 1.5~2.5 단위. 좌표(x, y, 너비, 높이)로 고른다: 시트가 바뀌면 SHEET_PARTS 만 고친다.
 import os, sys
 import numpy as np
 from PIL import Image
 from AddKoreanNatureArt import cut, append_to_atlas
 
 SHEET_PARTS = {
-    "stall_k1": (54, 20, 223, 208, "stall", 0.5),          # 초가 지붕 천 가게
-    "stall_k2": (328, 34, 172, 181, "stall", 0.5), "stall_k3": (506, 26, 155, 179, "stall", 0.5), "stall_k4": (719, 35, 166, 170, "stall", 0.5),
-    "stall_k5": (886, 34, 172, 178, "stall", 0.5), "stall_k6": (1105, 32, 220, 185, "stall", 0.5),
     "jar_k1": (64, 250, 100, 90, "prop", 0.4), "jar_k2": (196, 255, 101, 85, "prop", 0.4), "jar_k3": (331, 255, 99, 89, "prop", 0.4),
     "jar_k4": (472, 249, 112, 95, "prop", 0.4), "jar_k5": (620, 248, 133, 112, "prop", 0.4), "jar_k6": (787, 259, 71, 81, "prop", 0.4),
     "jar_k7": (900, 253, 108, 98, "prop", 0.4), "jar_k8": (1040, 259, 105, 86, "prop", 0.4), "jar_k9": (1174, 247, 157, 120, "prop", 0.4),

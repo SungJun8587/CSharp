@@ -244,18 +244,25 @@ public static class GameDataLoader
         return data;
     }
 
-    /// <summary>Drop.json을 읽는다. 파일이 없으면 드롭 없는 데이터(빈 테이블)를 돌려준다. 있는데 형식이나 몬스터 참조가 틀리면 null.</summary>
+    /// <summary>DropGroup.json(드롭 그룹표)과 Monster 표의 DropGroupId 로 몬스터별 아이템 드롭(택일 + 독립)을 만든다. 그룹이 없으면 드롭 없는 데이터(빈 테이블). 형식, 그룹 참조, 몬스터 참조가 틀리면 null.</summary>
     public static DropData? LoadDrops(string dir, MonsterData monsters)
     {
         DropData data = new DropData();
-        ReadResult read = ReadOptional(dir, DropRow.FileName, out DropTable? drops, (t, e) => t.Validate(e));
-        if (read == ReadResult.Missing)
-            return data;
-        if (read == ReadResult.Failed)
+        DropGroupSet? groups = DropGroupSet.Load(dir, out string gerror);
+        if (groups == null)
+        {
+            LogManager.Error("[GameData] drop group failed. {0}", gerror);
             return null;
-
-        foreach (DropRow r in drops!.Drop)
-            data.Add(r.MonsterId, new DropEntry { ItemId = r.ItemId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount, Rolls = r.Rolls });
+        }
+        foreach (KeyValuePair<uint, List<DropGroupRow>> m in groups.ByMonster())
+            foreach (DropGroupRow r in m.Value)
+            {
+                DropEntry entry = new DropEntry { ItemId = r.RefId, ChancePermille = r.ChancePermille, MinCount = r.MinCount, MaxCount = r.MaxCount, Rolls = r.Rolls };
+                if (r.Kind == DropGroupKind.ItemPick)
+                    data.AddPick(m.Key, entry);
+                else if (r.Kind == DropGroupKind.ItemEach)
+                    data.Add(m.Key, entry);
+            }
 
         if (!data.Validate(monsters, out string error))
         {
@@ -455,7 +462,7 @@ public static class GameDataLoader
                     ConsumableTemplate t = new ConsumableTemplate
                     {
                         ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
-                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup,
+                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup, Teleport = r.Teleport,
                     };
                     if (!Registered(data.Add(t), "consumable", r.Id))
                         return false;
@@ -542,11 +549,10 @@ public static class GameDataLoader
         return data;
     }
 
-    /// <summary>EquipDrop.json(장비 드롭표)을 읽는다. 선택이며 없으면 장비를 떨어뜨리지 않는다. 몬스터 ID가 Monster 표에 없거나 장비 칸이 Equip 표에 없으면 null.</summary>
+    /// <summary>DropGroup.json 의 장비 행(Kind 3)을 몬스터별 장비 드롭으로 만든다. 그룹이 없으면 빈 데이터(아무것도 떨어뜨리지 않음). 몬스터 ID가 Monster 표에 없거나 장비 칸이 Equip 표에 없으면 null.</summary>
     public static EquipDropData? LoadEquipDrops(string dir, MonsterData monsters, EquipData equips)
-        => LoadTierDrops<EquipDropTable, EquipDropRow, EquipDropData>(dir, EquipDropRow.FileName, new EquipDropData(), t => t.EquipDrop,
-            "EquipDrop: monsterId 1+, slot 0..4 or 255, tier 1..6, chancePermille 1..1000", r => $"monsterId={r.MonsterId}, slot={r.Slot}, tier={r.Tier}",
-            d => (d.Validate(monsters, equips, out string error), error), "equip", "equipDrops");
+        => LoadTierDrops(dir, DropGroupKind.Equip, new EquipDropData(), (m, r) => new EquipDropRow { MonsterId = m, Slot = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille },
+            "equip drop: slot 0..4 or 255, tier 1..6, chancePermille 1..1000", d => (d.Validate(monsters, equips, out string error), error), "equip", "equipDrops");
 
     /// <summary>Accessory.json(장신구표)을 읽는다. 선택이며 없거나 행이 없으면 장신구 기능이 꺼진다. 형식이 틀리거나 검증에 실패하면 null.</summary>
     public static AccessoryData? LoadAccessories(string dir)
@@ -574,33 +580,36 @@ public static class GameDataLoader
         return data;
     }
 
-    /// <summary>AccessoryDrop.json(장신구 드롭표)을 읽는다. 선택이며 없으면 장신구를 떨어뜨리지 않는다. 몬스터 ID가 Monster 표에 없거나 장신구 칸이 Accessory 표에 없으면 null.</summary>
+    /// <summary>DropGroup.json 의 장신구 행(Kind 4)을 몬스터별 장신구 드롭으로 만든다. 그룹이 없으면 빈 데이터. 몬스터 ID가 Monster 표에 없거나 장신구 칸이 Accessory 표에 없으면 null.</summary>
     public static AccessoryDropData? LoadAccessoryDrops(string dir, MonsterData monsters, AccessoryData accessories)
-        => LoadTierDrops<AccessoryDropTable, AccessoryDropRow, AccessoryDropData>(dir, AccessoryDropRow.FileName, new AccessoryDropData(), t => t.AccessoryDrop,
-            "AccessoryDrop: monsterId 1+, kind 0..5 or 255, tier 1..6, chancePermille 1..1000", r => $"monsterId={r.MonsterId}, kind={r.Kind}, tier={r.Tier}",
-            d => (d.Validate(monsters, accessories, out string error), error), "accessory", "accessoryDrops");
+        => LoadTierDrops(dir, DropGroupKind.Accessory, new AccessoryDropData(), (m, r) => new AccessoryDropRow { MonsterId = m, Kind = r.RefId, Tier = r.Tier, ChancePermille = r.ChancePermille },
+            "accessory drop: kind 0..5 or 255, tier 1..6, chancePermille 1..1000", d => (d.Validate(monsters, accessories, out string error), error), "accessory", "accessoryDrops");
 
     /// <summary>
-    /// 단계 아이템 드롭표(EquipDrop/AccessoryDrop)를 읽는다. 선택이며 파일이 없으면 빈 데이터(아무것도 떨어뜨리지 않음). 행 범위가 틀리거나 검증(몬스터/칸 참조)에 실패하면 null.
-    /// rowRule 은 행 범위 오류 문장, describe 는 틀린 행을 설명하는 문장, label/countName 은 로그 이름이다.
+    /// 드롭 그룹의 단계 아이템 행(장비/장신구)을 몬스터별 표로 만든다. 그룹이 없으면 빈 데이터. 행 범위가 틀리거나 검증(몬스터/칸 참조)에 실패하면 null.
+    /// rowRule 은 행 범위 오류 문장, label/countName 은 로그 이름이다.
     /// </summary>
-    private static TData? LoadTierDrops<TTable, TRow, TData>(string dir, string fileName, TData data, Func<TTable, List<TRow>> rowsOf, string rowRule, Func<TRow, string> describe,
+    private static TData? LoadTierDrops<TRow, TData>(string dir, uint kind, TData data, Func<uint, DropGroupRow, TRow> make, string rowRule,
         Func<TData, (bool Ok, string Error)> validate, string label, string countName)
-        where TTable : class where TRow : ITierDropRow where TData : TierDropData<TRow>
+        where TRow : ITierDropRow where TData : TierDropData<TRow>
     {
-        ReadResult read = ReadOptional(dir, fileName, out TTable? table, (t, e) => { });
-        if (read == ReadResult.Missing)
-            return data;
-        if (read == ReadResult.Failed)
-            return null;
-        foreach (TRow r in rowsOf(table!))
+        DropGroupSet? groups = DropGroupSet.Load(dir, out string gerror);
+        if (groups == null)
         {
-            if (!data.Add(r))
-            {
-                LogManager.Error("[GameData] {0}. {1}", rowRule, describe(r));
-                return null;
-            }
+            LogManager.Error("[GameData] drop group failed. {0}", gerror);
+            return null;
         }
+        foreach (KeyValuePair<uint, List<DropGroupRow>> m in groups.ByMonster())
+            foreach (DropGroupRow r in m.Value)
+            {
+                if (r.Kind != kind)
+                    continue;
+                if (!data.Add(make(m.Key, r)))
+                {
+                    LogManager.Error("[GameData] {0}. group={1}, ref={2}, tier={3}", rowRule, r.GroupId, r.RefId, r.Tier);
+                    return null;
+                }
+            }
         (bool ok, string error) = validate(data);
         if (!ok)
         {

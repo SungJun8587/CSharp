@@ -27,6 +27,10 @@ namespace GameViewer.Core.Protocol
     public sealed class MailEntry
     {
         public const uint MaxStack = 9999;      // 단품 보상 한 종류의 최대 수량(서버 GameConsts.MaxItemStack)
+        public const uint CurrencyFlag = 0x80000000u;        // 단품 우편의 보상 번호에 이 비트가 켜져 있으면 아이템이 아니라 재화다(나머지가 재화 번호, 수량이 금액). 서버 MailRecord.CurrencyFlag
+        public static bool IsCurrencyKey(uint key) { return (key & CurrencyFlag) != 0; }
+        public static uint CurrencyOf(uint key) { return key & ~CurrencyFlag; }
+        public static uint CurrencyKey(uint currencyId) { return currencyId | CurrencyFlag; }
         public const int MaxMails = 10, MaxRewards = 8, TitleBytes = 48, BodyBytes = 192, WireSize = 24 + TitleBytes + BodyBytes + MaxRewards * 8;
 
         public uint MailId;

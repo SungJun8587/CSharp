@@ -22,5 +22,6 @@
   "AuthSecret": "CHANGE_ME_token_secret_32+chars_long",
   "AuthTokenTtlSec": 43200,
   "MaxCharactersPerAccount": 5,
-  "GameDataDir": "GameData"
+  "GameDataDir": "GameData",
+  "AdminCommands": true
 }

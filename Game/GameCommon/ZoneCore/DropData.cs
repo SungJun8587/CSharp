@@ -32,6 +32,7 @@ public sealed class DropData
     public const uint MaxDropRolls = 16;
 
     private readonly Dictionary<uint, List<DropEntry>> _byMonster = new Dictionary<uint, List<DropEntry>>();
+    private readonly Dictionary<uint, List<DropEntry>> _pickByMonster = new Dictionary<uint, List<DropEntry>>();
     private readonly HashSet<uint> _items = new HashSet<uint>();
 
     /// <summary>항목 총 수.</summary>
@@ -50,6 +51,25 @@ public sealed class DropData
         ++EntryCount;
     }
 
+    /// <summary>
+    /// 택일 드롭 항목을 추가한다. 한 번의 사망에 몬스터의 택일 항목 가운데 최대 하나만 떨어진다: 1000 중 ChancePermille 구간에 맞는 항목 하나이고, 구간 합이 1000에 못 미치면 나머지는 "아무것도 안 떨어짐"이다.
+    /// Rolls 는 쓰지 않는다(1).
+    /// </summary>
+    public void AddPick(uint monsterId, DropEntry entry)
+    {
+        if (!_pickByMonster.TryGetValue(monsterId, out List<DropEntry>? list))
+        {
+            list = new List<DropEntry>(4);
+            _pickByMonster.Add(monsterId, list);
+        }
+        list.Add(entry);
+        _items.Add(entry.ItemId);
+        ++EntryCount;
+    }
+
+    /// <summary>몬스터의 택일 드롭 항목. 없으면 null.</summary>
+    public IReadOnlyList<DropEntry>? FindPick(uint monsterId) => _pickByMonster.TryGetValue(monsterId, out List<DropEntry>? l) ? l : null;
+
     /// <summary>어떤 몬스터든 이 아이템을 떨어뜨리는가(퀘스트 표가 재료 아이템을 가리킬 때 확인한다).</summary>
     public bool DropsItem(uint itemId) => _items.Contains(itemId);
 
@@ -59,6 +79,28 @@ public sealed class DropData
     /// <summary>값 범위와 몬스터 참조를 검사한다. 존재하지 않는 몬스터를 가리키는 항목은 오류다.</summary>
     public bool Validate(MonsterData? monsters, out string error)
     {
+        foreach (KeyValuePair<uint, List<DropEntry>> pick in _pickByMonster)
+        {
+            uint sum = 0;
+            foreach (DropEntry e in pick.Value)
+                sum += e.ChancePermille;
+            if (monsters == null || monsters.FindMonster(pick.Key) == null)
+            {
+                error = $"drop: unknown monster id {pick.Key}";
+                return false;
+            }
+            if (sum > 1000)
+            {
+                error = $"drop monster {pick.Key}: pick chances add up to {sum} (must be <= 1000)";
+                return false;
+            }
+            foreach (DropEntry e in pick.Value)
+                if (e.ItemId == 0 || e.ChancePermille < 1 || e.MinCount < 1 || e.MaxCount < e.MinCount || e.MaxCount > GameConsts.MaxItemStack)
+                {
+                    error = $"drop monster {pick.Key} pick item {e.ItemId}: invalid chance or counts";
+                    return false;
+                }
+        }
         foreach (KeyValuePair<uint, List<DropEntry>> pair in _byMonster)
         {
             if (monsters == null || monsters.FindMonster(pair.Key) == null)
@@ -196,10 +238,27 @@ public sealed class DropSystem
             return;
 
         IReadOnlyList<DropEntry>? entries = _data.Find(monster.Template.Id);
-        if (entries == null)
+        IReadOnlyList<DropEntry>? pick = _data.FindPick(monster.Template.Id);
+        if (entries == null && pick == null)
             return;
 
         ulong ownerId = killer != null && killer.Type == EntityType.Player ? killer.Id : 0;
+        if (pick != null)                           // 택일: 구간 하나에 걸리면 그 항목만, 합계 밖이면 없음
+        {
+            int r = _rng.Next(1000), acc = 0;
+            for (int i = 0; i < pick.Count; ++i)
+            {
+                acc += (int)pick[i].ChancePermille;
+                if (r >= acc)
+                    continue;
+                DropEntry e = pick[i];
+                uint count = e.MinCount == e.MaxCount ? e.MinCount : e.MinCount + (uint)_rng.Next((int)(e.MaxCount - e.MinCount + 1));
+                SpawnItem(e.ItemId, count, monster.Pos, ownerId);
+                break;
+            }
+        }
+        if (entries == null)
+            return;
         for (int i = 0; i < entries.Count; ++i)
         {
             DropEntry e = entries[i];

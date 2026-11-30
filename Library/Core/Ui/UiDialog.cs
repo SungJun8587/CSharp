@@ -7,20 +7,22 @@ namespace Core.Ui
 {
     public sealed class UiDialog : UiWindow
     {
-        private readonly Action _yes;
+        private readonly Action _yes, _no;
 
-        private UiDialog(string title, string message, string yesText, Action yes, bool danger, string noText)
+        private UiDialog(string title, string message, string yesText, Action yes, bool danger, string noText, Action no)
             : base("dialog", title, 340, 150)
         {
             Modal = true; Accent = danger ? unchecked((int)0xFFC8584A) : UiTheme.Accent;
-            _yes = yes;
+            _yes = yes; _no = no;
             float h = UiTextMetrics.WrappedHeight(message, 13, 300) + 8;
             SetSize(340, UiWindow.TitleH + 20 + h + 20 + 30 + 18);
             Add(new UiLabel(message, new UiRect(20, UiWindow.TitleH + 20, 300, h), new UiTextStyle(13, UiTheme.Text, UiAlign.Left, false, true)));
             float by = Bounds.H - 18 - 30;
             Add(new UiButton(yesText, new UiRect(Bounds.W / 2 - 128, by, 120, 30), Accept) { Style = danger ? UiButtonStyle.Danger : UiButtonStyle.Primary });
-            Add(new UiButton(noText, new UiRect(Bounds.W / 2 + 8, by, 120, 30), Close));
+            Add(new UiButton(noText, new UiRect(Bounds.W / 2 + 8, by, 120, 30), Decline));
         }
+
+        private void Decline() { Action n = _no; Close(); if (n != null) n(); }
 
         private void Accept() { Action y = _yes; Close(); if (y != null) y(); }
 
@@ -30,9 +32,9 @@ namespace Core.Ui
             return false;
         }
 
-        public static UiDialog Confirm(UiManager m, string title, string message, string yesText, Action onYes, bool danger = false, string noText = "취소")
+        public static UiDialog Confirm(UiManager m, string title, string message, string yesText, Action onYes, bool danger = false, string noText = "취소", Action onNo = null)
         {
-            UiDialog d = new UiDialog(title, message, yesText, onYes, danger, noText);
+            UiDialog d = new UiDialog(title, message, yesText, onYes, danger, noText, onNo);
             m.Show(d);
             return d;
         }

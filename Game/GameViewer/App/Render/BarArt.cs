@@ -431,6 +431,51 @@ namespace GameViewer.App.Render
             }
         }
 
+        /// <summary>
+        /// 순간이동 캡슐 칸: 물약 칸 옆에 놓이는 같은 모양의 칸. 보유 수량 배지가 있고, 없으면 흐리다. active(NPC/보스로 이동 중이라 지금 쓸 수 있음)이면
+        /// 청록 테두리가 숨 쉬고 칸을 누르면 쓴다. 수량이 늘면 잠깐 커지고, 쓴 직후 빛이 번진다.
+        /// </summary>
+        public static void CapsuleSlot(IGfx g, Resources res, float x, float y, float size, uint count, bool active, float pop, float use, long now, bool auto = false)
+        {
+            if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }
+            bool has = count > 0;
+            Color rim = has ? (active ? Color.FromArgb(120, 236, 232) : Color.FromArgb(104, 170, 190)) : Color.FromArgb(120, 112, 118, 130);
+            using (GraphicsPath p = P.RoundPath(x, y, size, size, 8f))
+            {
+                using (LinearGradientBrush b = GfxBrush.Linear(new RectangleF(x, y, size, size + 1f), Color.FromArgb(240, 40, 62, 82), Color.FromArgb(240, 16, 24, 36), LinearGradientMode.Vertical))
+                    g.FillPath(b, p);
+                if (has)
+                    using (GraphicsPath gp = P.EllipsePath(x + size / 2f, y + size / 2f, size * 0.5f, size * 0.5f))
+                    using (PathGradientBrush pb = new PathGradientBrush(gp))
+                    {
+                        pb.CenterColor = Color.FromArgb(active ? 96 : 50, 90, 235, 230);
+                        pb.SurroundColors = new Color[] { Color.FromArgb(0, 90, 235, 230) };
+                        GfxState gs0 = g.Save();
+                        g.SetClip(p, CombineMode.Intersect);
+                        g.FillPath(pb, gp);
+                        g.Restore(gs0);
+                    }
+            }
+            CapsuleArt.Draw(g, res, x + size / 2f, y + size / 2f - 1f, size * 0.36f, now);
+            if (!has)
+                using (GraphicsPath dp = P.RoundPath(x, y, size, size, 8f)) g.FillPath(res.Brush(140, 14, 16, 22), dp);
+            else if (!active)                                            // 지금은 쓸 수 없음(이동 중이 아님): 살짝 어둡게
+                using (GraphicsPath dp = P.RoundPath(x, y, size, size, 8f)) g.FillPath(res.Brush(70, 8, 12, 20), dp);
+            if (use > 0f)
+                using (GraphicsPath up = P.RoundPath(x, y, size, size, 8f))
+                {
+                    g.FillPath(res.Brush((int)(110 * use * use), 120, 240, 235), up);
+                    float gr = size * (0.5f + 0.6f * (1f - use));
+                    g.DrawEllipse(res.Pen((int)(190 * use), 235, 255, 250, 2f), x + size / 2f - gr, y + size / 2f - gr, gr * 2f, gr * 2f);
+                }
+            SlotFrame(g, res, x, y, size, rim, false, pop);
+            if (has && active)                                           // 쓸 수 있을 때: 테두리가 숨 쉰다
+                using (GraphicsPath wp = P.RoundPath(x, y, size, size, 8f))
+                    g.DrawPath(res.Pen((int)(90 + 120 * (0.5 + 0.5 * Math.Sin(now / 260.0))), 130, 245, 240, 2f), wp);
+            if (auto && has) PotionAutoGlow(g, res, x, y, size, now);                               // 자동 사용 설정: 물약과 같이 테두리를 따라 빛이 돈다
+            Badge(g, res, x + size - 2f, y + size - 2f, count.ToString(), has ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 170, 150, 150));
+        }
+
         public static void PotionSlot(IGfx g, Resources res, float x, float y, float size, bool hp, bool grand, uint count, float cdFrac, bool auto, string key, float pop = 0f, long cdMs = 0, float use = 0f, long now = 0, float ready = -1f, float autoTag = 0f)
         {
             if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }          // 수량이 늘면 잠깐 커졌다 돌아온다

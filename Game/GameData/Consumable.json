@@ -45,6 +45,12 @@
       "CooldownMs": 1000,
       "CooldownGroup": 3,
       "PetExp": 100
+    },
+    {
+      "Id": 1201,
+      "Name": "순간이동 캡슐",
+      "CooldownMs": 3000,
+      "Teleport": true
     }
   ]
 }

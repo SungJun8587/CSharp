@@ -7,7 +7,7 @@ using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
-    public sealed class ServerAdminSource : IUiAdminSource
+    public sealed class ServerAdminSource : IUiAdminSource, IUiServerInfoSource, IUiServerListSource
     {
         private readonly Func<ViewerSession> _session;
         public ServerAdminSource(Func<ViewerSession> session) { _session = session; }
@@ -17,6 +17,39 @@ namespace GameViewer.Core.Ui
             ViewerSession s = _session();
             return s != null && s.SendAdmin(op, set, arg, value);
         }
+
+        public bool SendServerInfo()
+        {
+            ViewerSession s = _session();
+            return s != null && s.SendServerInfo();
+        }
+
+        public ZcServerInfoRes ServerInfo(out int seq)
+        {
+            ViewerSession s = _session();
+            seq = s == null ? 0 : s.World.ServerInfoSeq;
+            return s == null ? null : s.World.LastServerInfo;
+        }
+
+        public bool SendServerList()
+        {
+            ViewerSession s = _session();
+            return s != null && s.SendServerList();
+        }
+
+        public GwServerListRes ServerList(out int seq)
+        {
+            ViewerSession s = _session();
+            seq = s == null ? 0 : s.ServerListSeq;
+            return s == null ? null : s.LastServerList;
+        }
+
+        public string ConnectedAddress
+        {
+            get { ViewerSession s = _session(); return s == null || s.Config == null ? "" : s.Config.Host + ":" + s.Config.Port; }
+        }
+
+        public uint MyZoneId { get { ViewerSession s = _session(); return s == null ? 0u : s.ZoneId; } }
 
         public bool SendCombatSim(CombatSimInput q)
         {

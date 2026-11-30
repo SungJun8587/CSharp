@@ -78,6 +78,18 @@ public sealed class MailRecord
     public const int BodyBytes = 192;       // UTF-8. 한글 64자
     public const int WireSize = 24 + TitleBytes + BodyBytes + MaxRewards * 8;      // 328
 
+    /// <summary>
+    /// 단품 우편의 보상 번호에서 이 비트가 켜져 있으면 아이템이 아니라 재화다(나머지 비트가 재화 번호, 수량이 금액). 아이템 번호는 이 값보다 훨씬 작다.
+    /// 저장 형식(번호,수량 글)과 우편 패킷(번호 u32)은 그대로다. 패키지 우편은 쓰지 않는다.
+    /// </summary>
+    public const uint CurrencyFlag = 0x80000000u;
+
+    public static bool IsCurrencyKey(uint key) => (key & CurrencyFlag) != 0;
+
+    public static uint CurrencyOf(uint key) => key & ~CurrencyFlag;
+
+    public static uint CurrencyKey(uint currencyId) => currencyId | CurrencyFlag;
+
     /// <summary>받을 수 있는 기한 종류(일). 0 은 무제한.</summary>
     public static readonly uint[] AllowedDays = { 0, 7, 10, 15, 30 };
 

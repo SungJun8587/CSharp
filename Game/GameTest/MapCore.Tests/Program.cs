@@ -12,6 +12,18 @@ namespace Game.MapCore.Tests;
 public static class Program
 {
     private static int _pass, _fail;
+    /// <summary>집과 훈련소는 장애물이다: 투명해지지 않고(FadeWhenBehind 가 없다), 충돌이 그림 전체(위쪽 끝 근처까지)를 덮어 뒤로 돌아 들어갈 수 없다.</summary>
+    private static void CheckSolidBuildings(MapFile m, string zone, string[] names)
+    {
+        foreach (string n in names)
+        {
+            ObjectTemplate t = m.Templates[n]; Collider c = t.Colliders[0];
+            float top = t.Height * t.PivotY;
+            Check(!t.FadeWhenBehind, zone + " " + n + " does not fade");
+            Check(c.Type == Collider.Rect && c.Y <= -(top - 1.5f) && c.Y + c.H >= -0.5f && c.Y + c.H <= 0f && c.W >= t.Width * 0.5f, zone + " " + n + " collider covers the whole picture (" + c.Y + " + " + c.H + " of " + top + ")");
+        }
+    }
+
     private static void Check(bool ok, string name) { if (ok) ++_pass; else { ++_fail; Console.WriteLine("  FAIL: " + name); } }
 
     private static MapFile Sample()
@@ -487,12 +499,28 @@ public static class Program
         Check(MapIo.ToJson(Zone2Map.Build()) == MapIo.ToJson(Zone2Map.Build(null, 1)), "zone 2 is deterministic");
         Check(m.Objects.Count > 3000 && m.Objects.Count < 40000, "zone 2 object count is in the intended range (" + m.Objects.Count + ")");
         foreach (MapObject o in m.Objects) if (!m.Templates.ContainsKey(o.Template)) { Check(false, "unknown template " + o.Template); break; }
-        // 존 2 식생은 시트에서 잘라 온 그림(pine_k/tree_k/bush_k/rock_k)이고, 존 1 의 나무/바위 그림(tree_a.. pine_a.. rock_a..)은 쓰지 않는다
+        // 존 2 식생은 시트에서 잘라 온 그림(pine_k/tree_u/bush_u/rock_k)이고, 존 1 의 나무/바위 그림(tree_a.. pine_a.. rock_a..)은 쓰지 않는다
         HashSet<string> used = new HashSet<string>(); foreach (MapObject o in m.Objects) used.Add(o.Template);
-        Check(used.Contains("pine_k1") && used.Contains("tree_k2") && used.Contains("rock_k2") && used.Contains("bush_k1"), "zone 2 plants its own pines, maples, rocks and shrubs");
-        Check(used.Contains("house_k3") && used.Contains("house_k5") && used.Contains("stall_k1") && used.Contains("stall_k4") && used.Contains("jar_k9") && used.Contains("jar_k5"), "zone 2 camps have market stalls and jars");
-        bool groundArt = true; foreach (TileDef d in m.TileDefs) if (!d.Sprite.StartsWith("tile_k_")) groundArt = false;
-        Check(groundArt, "zone 2 ground uses its own tile art (tile_k_*), none of zone 1's tiles");
+        int summerTrees = 0, summerBushes = 0, autumn = 0; foreach (string n in used) { if (n.StartsWith("tree_u")) ++summerTrees; if (n.StartsWith("bush_u")) ++summerBushes; if (n.StartsWith("tree_k") || n == "bush_k1" || n == "bush_k2") ++autumn; }
+        Check(used.Contains("pine_k1") && used.Contains("rock_k2") && summerTrees >= 8 && summerBushes >= 6, "zone 2 plants its own pines, summer broadleaf trees, rocks and shrubs (" + summerTrees + " tree kinds, " + summerBushes + " bush kinds)");
+        bool autumnTpl = false; foreach (string n in m.Templates.Keys) if (n.StartsWith("tree_k") || n == "bush_k1" || n == "bush_k2") autumnTpl = true;
+        Check(autumn == 0 && !autumnTpl, "zone 2 has no autumn maples or yellow shrubs (objects or templates)");
+        Check(used.Contains("house_k5") && used.Contains("shop_alchemy") && used.Contains("jar_k9") && used.Contains("jar_k5"), "zone 2 has its alchemy stall and jars");
+        Check(!used.Contains("shop_general") && !used.Contains("stall_k1"), "zone 2 keeps only its own stall type, and the old stalls are gone");
+        // 집은 이끼 지붕 집(house_k5) 두 채뿐이고, 집마다 문 앞(아래쪽 3 단위)에 NPC 가 선다: 판다 돌보미 담 (534, 502), 대나무 장인 죽봉 (289, 860)
+        List<MapObject> houses2 = new List<MapObject>(); foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_")) houses2.Add(o);
+        Check(houses2.Count == 2 && houses2[0].Template == "house_k5" && houses2[1].Template == "house_k5", "zone 2 has exactly two houses of the moss-roof kind (" + houses2.Count + ")");
+        bool front2 = false, front2b = false; foreach (MapObject o in houses2) { if (Math.Abs(o.X - 534f) < 1f && Math.Abs(502f - o.Y - 3f) < 0.5f) front2 = true; if (Math.Abs(o.X - 289f) < 1f && Math.Abs(860f - o.Y - 3f) < 0.5f) front2b = true; }
+        Check(front2 && front2b, "each zone 2 house has its NPC standing in front, below its anchor");
+        CheckSolidBuildings(m, "zone 2", new[] { "house_k5", "training_camp" });
+        // 야전 훈련교관(70, 526) 뒤에 훈련소가 서고, 그 바닥은 흙이며, 그림 자리에는 다른 소품이 없다
+        MapObject? camp = null; foreach (MapObject o in m.Objects) if (o.Template == "training_camp") camp = o;
+        Check(camp != null && Math.Abs(camp.X - 70f) < 2f && camp.Y < 526f && 526f - camp.Y < 2f, "zone 2 training camp anchor is just north of the field instructor, so the instructor is drawn in front of it");
+        Check(camp != null && m.TileAt((int)(camp.X / m.TileSize), (int)((camp.Y - 5f) / m.TileSize)) == (ushort)3, "zone 2 training camp floor is dirt");
+        int campClutter = 0; foreach (MapObject o in m.Objects) if (o != camp && camp != null && Math.Abs(o.X - camp.X) < 12.5f && o.Y > camp.Y - 18.5f && o.Y < camp.Y + 2f) ++campClutter;
+        Check(campClutter == 0, "nothing else is placed on the training camp picture (" + campClutter + ")");
+        bool groundArt = true; foreach (TileDef d in m.TileDefs) if (!d.Sprite.StartsWith("tile_u_") && d.Sprite != "tile_k_water" && d.Sprite != "tile_k_bridge") groundArt = false;
+        Check(groundArt, "zone 2 ground uses the summer tile art (tile_u_*; water and bridge keep tile_k_*), none of zone 1's tiles");
         Check(!used.Contains("tree_a") && !used.Contains("tree_b") && !used.Contains("tree_c") && !used.Contains("pine_a") && !used.Contains("pine_b") && !used.Contains("rock_a") && !used.Contains("rock_b") && !used.Contains("rock_c") && !used.Contains("bush_a") && !used.Contains("bush_b"), "zone 2 leaves zone 1's tree/rock sprites alone");
         int[] counts = new int[9]; foreach (ushort t in m.Tiles) if (t < counts.Length) ++counts[t];
         for (int id = 1; id <= 8; ++id) Check(counts[id] > 30, "zone 2 tile " + m.FindTileDef((ushort)id)?.Name + " is used (" + counts[id] + ")");
@@ -549,6 +577,26 @@ public static class Program
         // 스프라이트 이름이 모든 타일/템플릿에 있다(아틀라스가 같은 이름을 갖는다)
         foreach (TileDef d in m.TileDefs) Check(d.Sprite.StartsWith("tile_"), "tile " + d.Name + " names a sprite");
         foreach (ObjectTemplate t in m.Templates.Values) Check(t.Sprite.Length > 0, "template " + t.Name + " names a sprite");
+
+        // 집은 이끼 지붕 집(house_k5) 두 채뿐이고, 집마다 문 앞(아래쪽 3.4 단위)에 NPC 가 선다: 죽림 노인 하오 (150, 65.4), 대나무 숲지기 린 (606, 219)
+        List<MapObject> houses1 = new List<MapObject>(); foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_")) houses1.Add(o);
+        Check(houses1.Count == 2 && houses1[0].Template == "house_k5" && houses1[1].Template == "house_k5", "zone 1 has exactly two houses of the moss-roof kind (" + houses1.Count + ")");
+        bool front1 = false, front1b = false; foreach (MapObject o in houses1) { if (Math.Abs(o.X - 150f) < 1f && Math.Abs(65.4f - o.Y - 3.4f) < 0.5f) front1 = true; if (Math.Abs(o.X - 606f) < 1f && Math.Abs(219f - o.Y - 3.4f) < 0.5f) front1b = true; }
+        Check(front1 && front1b, "each zone 1 house has its NPC standing in front, below its anchor");
+        CheckSolidBuildings(m, "zone 1", new[] { "house_k5", "training_yard" });
+
+        // 존 1 은 봄 그림(tile_s_*, tree_s*, bush_s*)을 쓰고, 예전 둥근 나무/소나무/덤불/바위/바닥 그림은 템플릿에도 타일에도 없다
+        HashSet<string> used1 = new HashSet<string>(); foreach (MapObject o in m.Objects) used1.Add(o.Template);
+        string[] oldArt = { "tree_a", "tree_b", "tree_c", "pine_a", "pine_b", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c" };
+        int pineKinds = 0, pineCount = 0; foreach (string n in used1) if (n.StartsWith("pine_k")) ++pineKinds; foreach (MapObject o in m.Objects) if (o.Template.StartsWith("pine_k")) ++pineCount;
+        Check(pineKinds >= 5 && pineCount > 300 && pineCount * 4 < m.Objects.Count, "zone 1 mixes pines into its forests (" + pineKinds + " kinds, " + pineCount + " of " + m.Objects.Count + " objects)");
+        bool oldGone = true; foreach (string n in oldArt) if (m.Templates.ContainsKey(n) || used1.Contains(n)) oldGone = false;
+        foreach (TileDef d in m.TileDefs) if (d.Sprite == "tile_grass" || d.Sprite == "tile_meadow" || d.Sprite == "tile_forest" || d.Sprite == "tile_dirt" || d.Sprite == "tile_stone" || d.Sprite == "tile_sand" || d.Sprite == "tile_water" || d.Sprite == "tile_bridge") oldGone = false;
+        Check(oldGone, "zone 1 no longer uses the old round trees, pines, bushes, rocks and ground tiles");
+        Check(used1.Contains("tree_s1") && used1.Contains("tree_s3") && used1.Contains("tree_s6") && used1.Contains("bush_s1") && used1.Contains("bush_s6") && used1.Contains("rock_k1"), "zone 1 plants its spring trees (leafy and blossom), flowering shrubs and rocks");
+        Check(m.FindTileDef((ushort)1)?.Sprite == "tile_s_grass" && m.FindTileDef((ushort)9)?.Sprite == "tile_s_petal", "zone 1 ground uses the spring tiles");
+        int petal = 0; foreach (ushort t in m.Tiles) if (t == 9) ++petal;
+        Check(petal > 1000, "petal floor covers parts of the northern forest (" + petal + ")");
 
         BlockMap bm = BuildBlockMap(m);
         Vec2 start = new Vec2(Zone1Map.VillageX, Zone1Map.VillageY);
@@ -614,6 +662,9 @@ public static class Program
         string data = Path.Combine(Path.GetTempPath(), "mapcore_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(data);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "World_sample.xlsx"), Path.Combine(data, "World.xlsx"));
         Check(Zone1Map.Install(data, out err, out MapFile? installed) && installed != null, "zone 1 installs (" + err + ")");
+        MapObject? yard = null; bool oldHouse = false; foreach (MapObject o in installed!.Objects) { if (o.Template == "training_yard") yard = o; if (o.Template == "house_k3" && o.X == 60f && o.Y == 120f) oldHouse = true; }
+        Check(yard != null && Math.Abs(yard.X - 60f) < 2f && yard.Y < 124.5f && 124.5f - yard.Y < 2f && !oldHouse, "zone 1 training yard replaces the house and its anchor is just north of the instructor, so the instructor is drawn in front of it");
+        Check(yard != null && installed.TileAt((int)(yard.X / installed.TileSize), (int)((yard.Y - 5f) / installed.TileSize)) == (ushort)3, "zone 1 training yard floor is dirt");
         Check(File.Exists(Path.Combine(data, "Maps", "zone1.map.json")) && MapIo.Load(Path.Combine(data, "Maps", "zone1.map.json"), out err) != null, "the map file is saved and loads back");
         List<object?[]> rows = XlsxRows.ReadRows(Path.Combine(data, "World.xlsx"), "Block", out err)!;
         int zone1Rows = 0, zone7Rows = 0; foreach (object?[] r in rows) { if (r.Length > 0 && r[0] is double z) { if (z == 1) ++zone1Rows; if (z == 7) ++zone7Rows; } }

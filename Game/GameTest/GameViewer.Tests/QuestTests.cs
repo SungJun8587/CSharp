@@ -56,7 +56,7 @@ namespace GameViewer.Tests
                 w.Currencies.AddCurrency(new CurrencyData.Currency { Id = e.GetProperty("Id").GetUInt32(), Name = e.GetProperty("Name").GetString(), MaxAmount = e.GetProperty("MaxAmount").GetUInt32(), Paid = e.TryGetProperty("Paid", out JsonElement p) && p.GetBoolean() });
             foreach (JsonElement e in Rows(dir, "Consumable.json"))
                 w.Consumables.Add(new ConsumableTemplate { ItemId = e.GetProperty("Id").GetUInt32(), Name = e.GetProperty("Name").GetString(), HeroExp = e.TryGetProperty("HeroExp", out JsonElement h) ? h.GetUInt32() : 0u });
-            HashSet<uint> items = Ids(dir, "Consumable.json", "Id"); items.UnionWith(Ids(dir, "Drop.json", "ItemId")); items.UnionWith(Ids(dir, "PetFood.json", "ItemId"));
+            HashSet<uint> items = Ids(dir, "Consumable.json", "Id"); items.UnionWith(Ids(dir, "DropGroup.json", "RefId")); items.UnionWith(Ids(dir, "PetFood.json", "ItemId"));
             HashSet<uint> monsters = Ids(dir, "Monster.json", "Id"), skills = Ids(dir, "Skill.json", "Id"), npcs = Ids(dir, "Npc.json", "Id"), zones = Ids(dir, "ZoneRule.json", "ZoneId");
             uint maxRank = 0; foreach (uint r in Ids(dir, "Rank.json", "Rank")) maxRank = Math.Max(maxRank, r);
             w.Levels = Rows(dir, "Level.json"); w.Spawns = Rows(dir, "Spawn.json"); w.Npcs = Rows(dir, "Npc.json");

@@ -51,7 +51,8 @@ namespace GameViewer.Core.Ui
                 if (r.MpHeal > 0) parts.Add("마나를 " + r.MpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
                 if (r.HeroExp > 0) parts.Add("영웅이 경험치 " + r.HeroExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
                 if (r.PetExp > 0) parts.Add("장착한 판다가 경험치 " + r.PetExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
-                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
+                if (r.Teleport) parts.Add("NPC나 보스에게 자동으로 가는 도중에 쓰면, 그 곁으로 곧바로 순간이동한다.");
+                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0 || r.Teleport) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
             }
         }
 
@@ -339,8 +340,17 @@ namespace GameViewer.Core.Ui
         public bool IsCurrency; public uint Id; public uint Count;      // IsCurrency 면 Id 는 재화 ID
     }
 
+    /// <summary>우편 상세의 보상 목록 한 줄. Kind: 0 구역 제목(Text), 1 보상(아이템/재화), 2 패키지 이름(Text). Level 이 0 보다 크면 그 레벨에 받는 보상이다.</summary>
+    public sealed class UiMailRow
+    {
+        public const int Section = 0, Reward = 1, Package = 2;
+        public int Kind; public string Text = ""; public bool IsCurrency; public uint Id, Count, Level; public string Name = "";
+    }
+
     public sealed class UiMail
     {
+        public string Message;                                          // 보낸 사람이 쓴 글(보상 목록은 빼고). null 이면 Body 를 쓴다
+        public readonly List<UiMailRow> Rows = new List<UiMailRow>();   // 상세 보상 목록(비어 있으면 Items 로 만든다)
         public uint Id; public string Sender = ""; public string Title = ""; public string Body = ""; public string SentText = "";
         public int DaysLeft = 30;                                       // 남은 일수. 음수면 기한 없음
         public bool Read, Claimed;

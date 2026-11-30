@@ -80,7 +80,21 @@ namespace GameViewer.Tests
             MailEntry gone = Sample(1); gone.ExpireAt = now - 5;
             T.Check(ServerMailBackend.Convert(lastDay, now, data).DaysLeft == 0 && ServerMailBackend.Convert(never, now, data).DaysLeft == -1 && ServerMailBackend.Convert(gone, now, data).DaysLeft == 0, "days left: under a day is 0, unlimited is -1");
             UiMail p = ServerMailBackend.Convert(Sample(1, MailKind.Package), now, data);
-            T.Check(p.HasPackage && p.Items.Count == 2 && p.Items[0].Id == 1001 && p.Items[0].Count == 30 && p.Items[1].IsCurrency && p.Items[1].Id == 3 && p.Body.Contains("[패키지] 모험가 시작 패키지, 영웅 성장 패키지") && p.Body.Contains("불편을 드려") && p.Claimable, "package mail shows its immediate rewards and names");
+            T.Check(p.HasPackage && p.Items.Count == 2 && p.Items[0].Id == 1001 && p.Items[0].Count == 30 && p.Items[1].IsCurrency && p.Items[1].Id == 3 && p.Body.Contains("[패키지] 모험가 시작 패키지") && p.Body.Contains("[패키지] 영웅 성장 패키지") && p.Body.Contains("불편을 드려") && p.Claimable, "package mail shows its immediate rewards and names");
+            T.Check(p.Body.Contains("받으면 바로 지급:") && p.Body.Contains("· 아이템 1001 x30") && p.Body.Contains("· 레드 다이아 10") && p.Body.Contains("레벨 보상(상점에서 받음):") && p.Body.Contains("· Lv 5  아이템 1101 x2") && p.Body.Contains("· Lv 5  아이템 1101 x2") == p.Body.Contains("Lv 5"), "package mail lists immediate and level rewards in detail");
+            ItemCatalog cat = ItemCatalog.Demo();
+            UiMail named = ServerMailBackend.Convert(Sample(1, MailKind.Package), now, data, cat);
+            T.Check(named.Body.Contains("· 체력 물약 x30"), "reward names come from the catalog when one is given");
+            MailEntry cm = Sample(1); cm.Rewards.Clear();
+            cm.Rewards.Add(new KeyValuePair<uint, uint>(1001, 5)); cm.Rewards.Add(new KeyValuePair<uint, uint>(MailEntry.CurrencyKey(1), 250000)); cm.Rewards.Add(new KeyValuePair<uint, uint>(MailEntry.CurrencyKey(3), 30));
+            UiMail cu = ServerMailBackend.Convert(cm, now, data, cat);
+            T.Check(cu.Items.Count == 3 && !cu.Items[0].IsCurrency && cu.Items[1].IsCurrency && cu.Items[1].Id == 1 && cu.Items[1].Count == 250000 && cu.Items[2].IsCurrency && cu.Items[2].Id == 3, "currency rewards become currency slots");
+            T.Check(cu.Body.Contains("[보상 목록]") && cu.Body.Contains("· 체력 물약 x5") && cu.Body.Contains("· 골드 250,000") && cu.Body.Contains("· 레드 다이아 30"), "item mail lists every reward by name");
+            // 드랍 알림/지면 아이템 이름: 데이터 표의 아이템(예: 텔레포트 캡슐 1201)도 이름이 나온다
+            ItemCatalog shared = ItemCatalog.Demo(); shared.Add(new ItemInfo { Id = 1201, Name = "텔레포트 캡슐", Kind = ItemKind.Consumable });
+            GameViewer.Core.World.WorldModel.UseCatalog(shared);
+            T.Check(GameViewer.Core.World.WorldModel.ItemInfoOf(1201) != null && GameViewer.Core.World.WorldModel.ItemInfoOf(1201).Name == "텔레포트 캡슐", "shared catalog names data-table items");
+            GameViewer.Core.World.WorldModel.UseCatalog(null);
             MailEntry only = Sample(1, MailKind.Package); only.Rewards.Clear(); only.Rewards.Add(new KeyValuePair<uint, uint>(2, 1));
             UiMail g = ServerMailBackend.Convert(only, now, data);
             T.Check(g.Items.Count == 0 && g.HasItems && g.Claimable, "a package without immediate rewards is still claimable");

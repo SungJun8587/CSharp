@@ -1,6 +1,6 @@
 ﻿//***************************************************************************
 // PetIcons.cs : Assets/petticons/pet_<단계>.png(160px)를 읽어 두는 캐시. 없으면 null (GdiUiCanvas 가 코드로 그린 판다 얼굴로 대신 그린다).
-// 단계는 PetTier.json 의 Tier(1~5). 그림은 Tools/render_pet_icons.py 가 만든다.
+// 단계는 PetTier.json 의 Tier(1~5). 그림은 그려 온 단계 카드 5장(별 1~5개)에서 Tools/make_pet_icons_from_art.py 가 만든다.
 //***************************************************************************
 using System;
 using System.Collections.Generic;

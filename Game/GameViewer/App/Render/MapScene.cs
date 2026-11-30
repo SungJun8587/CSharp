@@ -291,7 +291,9 @@ namespace GameViewer.App.Render
             if (!NoShadow(t.Sprite))                                                              // 발밑 + 오른쪽 아래로 드리우는 그림자: 영웅/나무와 같은 색, 방향(존 분위기와 시간대를 따른다)
             {
                 float half = Math.Max(foot * 1.15f, (p[1].X - p[0].X) * 0.2f);
-                ShadowStyle.Object(g, _res, sx, sy, half, Math.Min((p[2].Y - p[0].Y) * 0.28f, half * 2.4f), 46f);
+                float shy = sy;
+                if (!t.FadeWhenBehind) shy = Math.Min(sy, Math.Max(p[2].Y, p[3].Y) - 0.46f * half);                   // 바위/덤불/소품: 그림자의 아랫단이 그림 밑동보다 조금만 나오게 올린다(밑동 아래로 크게 삐져나오면 물체가 떠 보인다)
+                ShadowStyle.Object(g, _res, sx, shy, half, Math.Min((p[2].Y - p[0].Y) * 0.28f, half * 2.4f), 46f);
             }
 
             Bitmap sp = Sprite(t.Sprite, o.Flip);

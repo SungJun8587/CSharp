@@ -1,0 +1,944 @@
+{
+  "DropGroup": [
+    {
+      "GroupId": 1,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 240,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 1,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 1,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 1,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 1,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 1,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 1,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 2,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 2,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 2,
+      "RefId": 1004,
+      "Tier": 0,
+      "ChancePermille": 250,
+      "MinCount": 1,
+      "MaxCount": 2,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 3,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 3,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 160,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 4,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 4,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 5,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 48,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 18,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 18,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 5,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 6,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 6,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 3,
+      "ChancePermille": 9,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 6,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 3,
+      "ChancePermille": 4,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 1,
+      "RefId": 1003,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 7,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 7,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 12,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 1,
+      "RefId": 1001,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 1,
+      "RefId": 1002,
+      "Tier": 0,
+      "ChancePermille": 80,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 1,
+      "RefId": 1005,
+      "Tier": 0,
+      "ChancePermille": 100,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 8,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 48,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 18,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 1,
+      "ChancePermille": 18,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 8,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 6,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 2,
+      "RefId": 2001,
+      "Tier": 0,
+      "ChancePermille": 1000,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 1000,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 5
+    },
+    {
+      "GroupId": 9,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 500,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 9,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 3,
+      "ChancePermille": 180,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 4,
+      "ChancePermille": 48,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 2,
+      "ChancePermille": 90,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 9,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 3,
+      "ChancePermille": 24,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 10,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 10,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 1000,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 5
+    },
+    {
+      "GroupId": 10,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 500,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 10,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 4,
+      "ChancePermille": 210,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 10,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 5,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 10,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 3,
+      "ChancePermille": 90,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 10,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 4,
+      "ChancePermille": 24,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 11,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 11,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 1000,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 5
+    },
+    {
+      "GroupId": 11,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 500,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 11,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 4,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 11,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 5,
+      "ChancePermille": 72,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 11,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 4,
+      "ChancePermille": 120,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 11,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 5,
+      "ChancePermille": 30,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 12,
+      "Kind": 1,
+      "RefId": 1201,
+      "Tier": 0,
+      "ChancePermille": 300,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 12,
+      "Kind": 2,
+      "RefId": 5001,
+      "Tier": 0,
+      "ChancePermille": 1000,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 5
+    },
+    {
+      "GroupId": 12,
+      "Kind": 2,
+      "RefId": 5002,
+      "Tier": 0,
+      "ChancePermille": 500,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 2
+    },
+    {
+      "GroupId": 12,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 5,
+      "ChancePermille": 240,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 12,
+      "Kind": 3,
+      "RefId": 255,
+      "Tier": 6,
+      "ChancePermille": 36,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 12,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 5,
+      "ChancePermille": 120,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    },
+    {
+      "GroupId": 12,
+      "Kind": 4,
+      "RefId": 255,
+      "Tier": 6,
+      "ChancePermille": 24,
+      "MinCount": 1,
+      "MaxCount": 1,
+      "Rolls": 1
+    }
+  ]
+}

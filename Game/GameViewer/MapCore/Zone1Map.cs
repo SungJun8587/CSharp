@@ -5,7 +5,7 @@
 //   도로(흙길, 폭 약 6.4)  A 마을 -> 북쪽 관문 / B 마을 -> 중앙 교차로 -> 동쪽 관문 / C 교차로 -> 보스 공터 /
 //                          D 보스 공터 -> 남쪽 강의 다리 -> 남쪽 땅 / E 마을 -> 서쪽 호수 둑 / F 호수 -> 남서쪽 다리 -> 남서쪽 땅
 //   강: 남쪽을 가로지르며 물은 걸을 수 없고 도로가 지나는 곳만 다리(걸을 수 있는 타일)다.
-//   지형: 북쪽은 짙은 숲, 마을 서쪽은 꽃 핀 초원, 동쪽은 바위 고원, 남쪽은 강 건너 거친 땅, 호수와 연못에는 모래 둑.
+//   지형: 북쪽은 꽃잎이 흩날리는 봄 숲, 마을 서쪽은 꽃 핀 초원, 동쪽은 바위 고원, 남쪽은 강 건너 거친 땅, 호수와 연못에는 모래 둑. 그림은 모두 봄 느낌(AddSpringArt.py).
 //   스폰: 마을에서 멀어질수록 센 몬스터(슬라임 1 -> 닭 25 -> 비둘기 26 -> 박쥐 3 -> 두꺼비 2), 중앙의 보스 공터에 왕 슬라임(101).
 //         관문 도착 지점(북 (500,14), 동 (986,500)) 둘레는 비워 둔다.
 using System;
@@ -23,7 +23,7 @@ public static class Zone1Map
     public const float RoadHalf = 3.2f;
     public const float BambooX = 610f, BambooY = 215f, BambooRx = 100f, BambooRy = 56f;         // 북쪽 숲과 평원이 만나는 곳의 대나무 숲(판다 먹이터). 둘레는 울퉁불퉁하다
 
-    internal const ushort Grass = 1, Meadow = 2, Dirt = 3, Stone = 4, Sand = 5, Water = 6, Bridge = 7, Forest = 8;
+    internal const ushort Grass = 1, Meadow = 2, Dirt = 3, Stone = 4, Sand = 5, Water = 6, Bridge = 7, Forest = 8, Blossom = 9;
 
     internal static List<(float X, float Y)> Smooth((float X, float Y)[] p, int sub = 14)
     {
@@ -74,9 +74,13 @@ public static class Zone1Map
     internal static Collider Circle(float x, float y, float r) { return new Collider { Type = Collider.Circle, X = x, Y = y, R = r }; }
     internal static Collider Rect(float x, float y, float w, float h) { return new Collider { Type = Collider.Rect, X = x, Y = y, W = w, H = h }; }
 
-    /// <summary>존 1 에서 둥근 나무(tree_a/b)와 소나무(pine_a/b)를 줄이는 배율(처음 크기의 0.64배: 5분의 1씩 두 번 줄임).</summary>
-    internal const float Zone1TreeScale = 0.64f;
-    private static readonly string[] ScaledTrees = { "tree_a", "tree_b", "pine_a", "pine_b" };
+    /// <summary>존 1 의 봄 나무(큰 나무 6종, 연두 잎/분홍 꽃)와 덤불(꽃 핀 덤불 7종), 바위(존 2 와 같은 rock_k 그림). AddSpringArt.py 가 Atlas 에 넣은 그림이고 크기는 그림에서 읽는다.</summary>
+    internal static readonly string[] SpringTrees = { "tree_s1", "tree_s2", "tree_s3", "tree_s4", "tree_s5", "tree_s6" };
+    internal static readonly string[] SpringBushes = { "bush_s1", "bush_s2", "bush_s3", "bush_s4", "bush_s5", "bush_s6", "bush_s7" };
+    internal static readonly string[] SpringRocks = { "rock_k1", "rock_k2", "rock_k3", "rock_k4" };
+    /// <summary>봄에도 푸른 소나무(존 2 와 같은 pine_k1..7). 봄 나무 사이에 군데군데 섞는다(가중치를 낮춰 나무 넷 중 하나쯤).</summary>
+    internal static readonly string[] SpringPines = { "pine_k1", "pine_k2", "pine_k3", "pine_k4", "pine_k5", "pine_k6", "pine_k7" };
+    private static readonly string[] Wooded = { "tree_s1", "tree_s2", "tree_s3", "tree_s4", "tree_s5", "tree_s6", "pine_k1", "pine_k2", "pine_k3", "pine_k4", "pine_k5", "pine_k6", "pine_k7", "bush_s1", "bush_s2", "bush_s6", "bush_s7" };       // 숲과 군락에 섞는 것
 
     /// <summary>템플릿의 그림 크기와 충돌 모양을 k 배로 줄인다(숲 채우기 간격 ScatterRadius 는 그대로 둔다).</summary>
     internal static void Shrink(ObjectTemplate t, float k)
@@ -85,24 +89,70 @@ public static class Zone1Map
         foreach (Collider c in t.Colliders) { c.X *= k; c.Y *= k; c.W *= k; c.H *= k; c.R *= k; }
     }
 
-    internal static void AddTemplates(MapFile m, AtlasFile? a, float treeScale = 1f)
+    /// <summary>상점 가판 그림(shop_produce/alchemy/general/armory/tavern/cloth)의 가로/세로는 아틀라스 그림 크기(24픽셀 = 1단위)에서 읽는다. 아래쪽 가로 띠(너비 0.8배, 깊이 3 단위)가 충돌이다.</summary>
+    internal const float ShopFootDepth = 3.0f;
+
+    internal static void AddShop(MapFile m, AtlasFile? a, string name)
+    {
+        ObjectTemplate t = Tpl(name, a, 10f, 9.2f, 0.93f, 0, 0, true);
+        t.Colliders.Add(Rect(-t.Width * 0.4f, -ShopFootDepth, t.Width * 0.8f, ShopFootDepth));
+        m.Templates[name] = t;
+    }
+
+    /// <summary>존 1 의 집(이끼 지붕 목조집 house_k5) 두 채: 마을 광장 북동쪽 길가(마을 빈터 안쪽)의 죽림 노인 하오의 집, 대나무 숲 쉼터 북쪽의 대나무 숲지기 린의 집. 놓는 점은 집 아래쪽 가운데이고,
+    /// NPC 는 집 문 앞 (놓는 점 + (0, 3.4))에 선다(NPC 하오 (150, 65.4), 린 (606, 219)). 월드는 y 순서로 그려서 NPC 의 y 가 집보다 커야 NPC 가 집에 가려지지 않는다.</summary>
+    internal static readonly (float X, float Y, bool Flip)[] Houses = { (150f, 62f, false), (606f, 215.6f, true) };
+
+    /// <summary>훈련교관 뒤의 훈련소(training_yard 존 1, training_camp 존 2): 건물과 마당이 한 장인 그림이다(가로 약 24 단위). 그림 속 바닥은 흙/돌이라 아래 타일도 흙(StampDirt)으로 깔고,
+    /// 충돌은 그림 전체(건물과 마당 모두 장애물)이고 투명해지지 않는다. 훈련교관은 그림 앞 가장자리 바로 밖에 선다. 놓는 점은 그림 아래쪽 가운데이고, 교관은 그림 앞(남쪽) 가장자리에 서야 한다: 월드는 y 순서로 그려서 교관의 y 가 놓는 점보다 작으면 그림이 교관을 덮는다(TrainingX/Y = 교관 위치 + (-0.4, -0.6)).</summary>
+    internal const float TrainingX = 59.6f, TrainingY = 123.9f, TrainW = 25f, TrainH = 18.5f;
+
+    internal static void AddTraining(MapFile m, AtlasFile? a, string name)
+    {
+        ObjectTemplate t = Tpl(name, a, 24f, 17.3f, 0.95f, 0, 0, false);
+        float top = t.Height * t.PivotY - 0.5f;
+        t.Colliders.Add(Rect(-t.Width * 0.48f, -top, t.Width * 0.96f, top - 0.3f));
+        m.Templates[name] = t;
+    }
+
+    /// <summary>집/훈련소 그림은 풀밭 위에 두지 않는다: 그림 바닥의 둥근 마름모(3제곱 타원: 가운데 (cx, cy), 반폭 a, 반높이 b, 한 타일 여유)를 흙 타일로 깐다. 물/다리/돌/모래 타일은 건드리지 않는다.</summary>
+    internal static void StampDirtShape(MapFile m, float cx, float cy, float a, float b)
+    {
+        float ts = m.TileSize;
+        for (int y = 0; y < m.Height; ++y)
+            for (int x = 0; x < m.Width; ++x)
+            {
+                float wx = (x + 0.5f) * ts, wy = (y + 0.5f) * ts;
+                float ux = Math.Abs(wx - cx) / (a + ts), uy = Math.Abs(wy - cy) / (b + ts);
+                if (ux * ux * ux + uy * uy * uy >= 1f) continue;
+                ushort cur = m.Tiles[y * m.Width + x];
+                if (cur == Water || cur == Bridge || cur == Stone || cur == Sand) continue;
+                m.Tiles[y * m.Width + x] = Dirt;
+            }
+    }
+
+    /// <summary>훈련소 그림(가로 약 24, 바닥 가운데가 놓는 점보다 4.9 위)과 마을 집(house_*, 몸체 아래 가로 약 13)이 서는 자리를 흙으로 깐다.</summary>
+    internal static void StampDirt(MapFile m, float px, float py) { StampDirtShape(m, px, py - 4.9f, 12.4f, 6.2f); }
+
+    internal static void StampHouses(MapFile m)
+    {
+        foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_")) StampDirtShape(m, o.X, o.Y - 0.8f, 8f, 3.2f);
+    }
+
+    /// <summary>훈련소 그림이 덮는 사각형(식생과 소품을 놓지 않는 곳).</summary>
+    internal static bool InTraining(float x, float y, float px, float py) { return Math.Abs(x - px) < TrainW * 0.5f && y > py - TrainH && y < py + 2f; }
+
+    /// <summary>집의 충돌: 그림 전체(놓는 점에서 위로 10 단위, 가로 12.8)다. 집은 장애물이라 뒤로 돌아 들어갈 수 없고, 그래서 투명해지지 않는다.</summary>
+    internal static Collider HouseBody { get { return Rect(-6.4f, -10f, 12.8f, 10f); } }
+
+    internal static void AddTemplates(MapFile m, AtlasFile? a)
     {
         void Add(ObjectTemplate t) { m.Templates[t.Name] = t; }
-        Add(Tpl("tree_a", a, 8.6f, 8.7f, 0.95f, 5, 2.9f, true, Circle(0, -0.4f, 0.85f)));
-        Add(Tpl("tree_b", a, 9.6f, 9.75f, 0.95f, 4, 3.2f, true, Circle(0, -0.4f, 0.95f)));
-        Add(Tpl("tree_c", a, 7.6f, 7.6f, 0.95f, 2, 2.7f, true, Circle(0, -0.4f, 0.8f)));
-        Add(Tpl("pine_a", a, 4f, 8.9f, 0.95f, 4, 2.0f, true, Circle(0, -0.3f, 0.6f)));
-        Add(Tpl("pine_b", a, 5f, 7.5f, 0.95f, 3, 2.1f, true, Circle(0, -0.3f, 0.7f)));
-        Add(Tpl("bush_a", a, 4, 2.75f, 0.9f, 3, 1.5f, false, Circle(0, -0.5f, 1.2f)));
-        Add(Tpl("bush_b", a, 3.5f, 2.5f, 0.9f, 1.5f, 1.3f, false, Circle(0, -0.5f, 1.0f)));
-        Add(Tpl("rock_a", a, 4.75f, 4.55f, 0.92f, 2, 2.3f, false, Circle(0, -1.0f, 1.9f)));
-        Add(Tpl("rock_b", a, 4.6f, 4.25f, 0.92f, 1.5f, 2.2f, false, Circle(0, -0.95f, 1.8f)));
-        Add(Tpl("rock_c", a, 4.8f, 4.6f, 0.92f, 0.4f, 2.3f, false, Circle(0, -1.0f, 1.9f)));      // 금 광석이 박힌 바위(드물게)
-        Add(Tpl("house_k1", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 목조 기와집(붉은 지붕): 몸체 아래쪽 사각형이 충돌이고 지붕 뒤로 가면 투명해진다
-        Add(Tpl("house_k2", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 같은 집(푸른 지붕)
-        Add(Tpl("house_k3", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 오른쪽에 있는 집(갈색 지붕)
-        Add(Tpl("house_k4", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 오른쪽에 있는 집(푸른 지붕)
-        Add(Tpl("house_k5", a, 13.8f, 12.2f, 0.855f, 0, 0, true, Rect(-5.7f, -3.4f, 11.4f, 3.4f)));     // 굴뚝이 왼쪽에 있는 집(이끼 낀 녹색 지붕)
+        Add(Tpl("house_k1", a, 13.8f, 12.2f, 0.855f, 0, 0, false, HouseBody));     // 목조 기와집(붉은 지붕): 몸체와 지붕 전체가 충돌이고, 투명해지지 않는다
+        Add(Tpl("house_k2", a, 13.8f, 12.2f, 0.855f, 0, 0, false, HouseBody));     // 같은 집(푸른 지붕)
+        Add(Tpl("house_k3", a, 13.8f, 12.2f, 0.855f, 0, 0, false, HouseBody));     // 굴뚝이 오른쪽에 있는 집(갈색 지붕)
+        Add(Tpl("house_k4", a, 13.8f, 12.2f, 0.855f, 0, 0, false, HouseBody));     // 굴뚝이 오른쪽에 있는 집(푸른 지붕)
+        Add(Tpl("house_k5", a, 13.8f, 12.2f, 0.855f, 0, 0, false, HouseBody));     // 굴뚝이 왼쪽에 있는 집(이끼 낀 녹색 지붕)
         Add(Tpl("crate", a, 2, 2, 0.9f, 0, 0, false, Rect(-0.9f, -1.5f, 1.8f, 1.5f)));
         Add(Tpl("well", a, 3, 3.5f, 0.93f, 0, 0, false, Circle(0, -0.9f, 1.2f)));
         Add(Tpl("sign", a, 2, 3, 0.95f, 0, 0, false, Circle(0, -0.25f, 0.3f)));
@@ -117,7 +167,35 @@ public static class Zone1Map
         Add(Tpl("barrel", a, 1.67f, 2.33f, 0.92f, 0, 0, false, Circle(0, -0.4f, 0.55f)));
         Add(Tpl("lamp", a, 1.5f, 4.58f, 0.95f, 0, 0, false, Circle(0, -0.25f, 0.3f)));
         Add(Tpl("campfire", a, 2.5f, 2.25f, 0.85f, 0, 0, false, Circle(0, -0.5f, 0.8f)));
-        if (treeScale != 1f) foreach (string n in ScaledTrees) if (m.Templates.TryGetValue(n, out ObjectTemplate? st)) Shrink(st, treeScale);
+    }
+
+    /// <summary>존 1 의 봄 식생 템플릿. 큰 나무는 줄기 밑동만 충돌이고 잎 뒤로 가면 투명해진다. 덤불은 걸리는 것(꽃 핀 둥근 덤불)과 걸을 수 있는 것(낮은 무더기)이 있다.</summary>
+    internal static void AddSpringTemplates(MapFile m, AtlasFile? a)
+    {
+        void Add(ObjectTemplate t) { m.Templates[t.Name] = t; }
+        Add(Tpl("tree_s1", a, 6.0f, 6.1f, 0.95f, 4, 2.9f, true, Circle(0, -0.4f, 0.8f)));
+        Add(Tpl("tree_s2", a, 6.7f, 7.0f, 0.95f, 4, 3.0f, true, Circle(0, -0.4f, 0.85f)));
+        Add(Tpl("tree_s3", a, 7.2f, 7.6f, 0.95f, 2.5f, 3.2f, true, Circle(0, -0.4f, 0.9f)));          // 분홍 꽃이 핀 큰 나무
+        Add(Tpl("tree_s4", a, 5.7f, 6.4f, 0.95f, 3, 2.8f, true, Circle(0, -0.4f, 0.75f)));
+        Add(Tpl("tree_s5", a, 7.0f, 7.4f, 0.95f, 4, 3.1f, true, Circle(0, -0.4f, 0.9f)));
+        Add(Tpl("tree_s6", a, 6.5f, 6.8f, 0.95f, 2.5f, 3.0f, true, Circle(0, -0.4f, 0.85f)));         // 벚꽃 나무
+        (string N, float W, float H, float Wt, float R, float C)[] pines =
+        {
+            ("pine_k1", 8.7f, 8.7f, 1.2f, 2.8f, 0.9f), ("pine_k2", 8.3f, 8.2f, 1.2f, 2.7f, 0.8f), ("pine_k3", 4.6f, 6.9f, 1f, 1.9f, 0.55f), ("pine_k4", 8.5f, 7.4f, 1.2f, 2.7f, 0.8f),
+            ("pine_k5", 7.4f, 7.5f, 1f, 2.5f, 0.75f), ("pine_k6", 6.1f, 6.9f, 1f, 2.2f, 0.65f), ("pine_k7", 7.0f, 7.3f, 1f, 2.4f, 0.7f),
+        };
+        foreach (var p in pines) Add(Tpl(p.N, a, p.W, p.H, 0.97f, p.Wt, p.R, true, Circle(0, -0.4f, p.C)));
+        Add(Tpl("bush_s1", a, 3.9f, 3.3f, 0.9f, 3, 1.5f, false, Circle(0, -0.5f, 1.1f)));
+        Add(Tpl("bush_s2", a, 3.7f, 3.0f, 0.9f, 3, 1.4f, false, Circle(0, -0.5f, 1.0f)));
+        Add(Tpl("bush_s3", a, 4.5f, 3.0f, 0.9f, 2, 1.4f, false));                                      // 낮은 풀 무더기(걸을 수 있다)
+        Add(Tpl("bush_s4", a, 2.8f, 2.2f, 0.9f, 2, 1.1f, false, Circle(0, -0.4f, 0.6f)));
+        Add(Tpl("bush_s5", a, 3.1f, 2.3f, 0.9f, 2, 1.2f, false, Circle(0, -0.4f, 0.7f)));
+        Add(Tpl("bush_s6", a, 5.1f, 4.2f, 0.9f, 2.5f, 1.8f, false, Circle(0, -0.6f, 1.4f)));
+        Add(Tpl("bush_s7", a, 4.7f, 5.0f, 0.9f, 1.5f, 1.8f, false, Circle(0, -0.6f, 1.3f)));
+        Add(Tpl("rock_k1", a, 3.8f, 3.7f, 0.94f, 3, 1.8f, false, Circle(0, -0.8f, 1.4f)));
+        Add(Tpl("rock_k2", a, 5.0f, 5.0f, 0.94f, 2, 2.3f, false, Circle(0, -1.0f, 1.9f)));
+        Add(Tpl("rock_k3", a, 5.3f, 3.2f, 0.94f, 2, 2.0f, false, Circle(0, -0.7f, 1.7f)));
+        Add(Tpl("rock_k4", a, 7.1f, 5.5f, 0.94f, 0.5f, 3.0f, false, Circle(0, -1.5f, 2.8f)));          // 큰 바위(드물게)
     }
 
     internal static void AddBambooTemplates(MapFile m, AtlasFile? a)
@@ -126,6 +204,11 @@ public static class Zone1Map
         Add(Tpl("bamboo_a", a, 10.8f, 10.8f, 0.94f, 3, 2.6f, true, Circle(0, -0.4f, 0.7f)));           // AddBambooArt.py 가 Atlas 에 덧붙인 그림: 줄기가 가늘어 충돌은 작다
         Add(Tpl("bamboo_b", a, 9f, 10f, 0.94f, 2.5f, 2.4f, true, Circle(0, -0.4f, 0.6f)));
         Add(Tpl("bamboo_c", a, 5.3f, 6.6f, 0.94f, 1.5f, 1.7f, true, Circle(0, -0.3f, 0.45f)));
+    }
+
+    internal static string[] Join(params string[][] parts)
+    {
+        List<string> r = new List<string>(); foreach (string[] p in parts) r.AddRange(p); return r.ToArray();
     }
 
     private static bool InBamboo(float x, float y, float ts, int seed)
@@ -150,7 +233,7 @@ public static class Zone1Map
         float cx0 = BambooX, cy0 = BambooY + 3f;
         Func<float, float, float> trailDist = (x, y) => Math.Min(DistTo(trail, x, y), (float)Math.Sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0)) - (BambooClearingR - TrailHalf));
         m.Objects.RemoveAll(o => o.Template.StartsWith("bamboo_"));
-        string[] cleared = { "tree_a", "tree_b", "tree_c", "pine_a", "pine_b", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "stump", "log", "flowers_a", "flowers_b" };
+        string[] cleared = Join(SpringTrees, SpringPines, SpringBushes, SpringRocks, new[] { "stump", "log", "flowers_a", "flowers_b" });
         m.Objects.RemoveAll(o => Array.IndexOf(cleared, o.Template) >= 0 && (InBamboo(o.X, o.Y, ts, seed) || trailDist(o.X, o.Y) < TrailHalf + 2.2f));       // 오솔길 위와 옆의 나무도 치운다
         m.Objects.RemoveAll(o => (o.Template == "tuft" || o.Template == "mushrooms") && trailDist(o.X, o.Y) < TrailHalf);       // 길 위의 풀/버섯
         float x0 = BambooX - BambooRx * 1.3f, x1 = BambooX + BambooRx * 1.3f, y0 = BambooY - BambooRy * 1.3f, y1 = BambooY + BambooRy * 1.3f;
@@ -158,7 +241,7 @@ public static class Zone1Map
             for (int x = Math.Max(0, (int)(x0 / ts)); x <= Math.Min(W - 1, (int)(x1 / ts)); ++x)
             {
                 ushort cur = m.Tiles[y * W + x];
-                if ((cur == Grass || cur == Meadow) && InBamboo((x + 0.5f) * ts, (y + 0.5f) * ts, ts, seed)) m.Tiles[y * W + x] = Forest;
+                if ((cur == Grass || cur == Meadow || cur == Blossom) && InBamboo((x + 0.5f) * ts, (y + 0.5f) * ts, ts, seed)) m.Tiles[y * W + x] = Forest;
             }
         float tx0 = Math.Min(BambooTrail[0].X, x0) - 8f, ty0 = Math.Min(BambooTrail[0].Y, y0) - 8f, tx1 = Math.Max(BambooTrail[BambooTrail.Length - 1].X, x1) + 8f, ty1 = Math.Max(BambooTrail[0].Y, y1) + 8f;
         for (int y = Math.Max(0, (int)(ty0 / ts)); y <= Math.Min(H - 1, (int)(ty1 / ts)); ++y)                    // 길 바닥(흙): 물과 다리는 건드리지 않는다
@@ -168,7 +251,7 @@ public static class Zone1Map
                 if (trailDist((x + 0.5f) * ts, (y + 0.5f) * ts) < TrailHalf) m.Tiles[y * W + x] = Dirt;
             }
         List<(float X, float Y)> keep = new List<(float, float)>();
-        foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_") || o.Template == "crate" || o.Template == "sign" || o.Template == "lamp" || o.Template == "barrel" || o.Template == "campfire" || o.Template == "well" || o.Template == "fence_h") keep.Add((o.X, o.Y));
+        foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_") || o.Template == "crate" || o.Template == "sign" || o.Template == "lamp" || o.Template == "barrel" || o.Template == "campfire" || o.Template == "well" || o.Template == "fence_h" || o.Template.StartsWith("shop_")) keep.Add((o.X, o.Y));
         m.Regions.RemoveAll(r => r.Name == BambooRegionName);
         m.Regions.Add(new MapRegion { Name = BambooRegionName, Icon = "bamboo", Desc = "판다가 좋아하는 대나무 숲. 오솔길을 따라 걸어 보세요.", X = BambooX, Y = BambooY, Rx = BambooRx, Ry = BambooRy });
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = x0, MinY = y0, MaxX = x1, MaxY = y1, Density = 4f, Seed = seed * 11 + 31,
@@ -182,7 +265,7 @@ public static class Zone1Map
                 for (int dy = -2; dy <= 2; ++dy) for (int dx = -2; dx <= 2; ++dx)                                // 길/물/돌 타일 둘레(약 4 단위)는 비운다
                 {
                     ushort t = m.TileAt(cx + dx, cy + dy);
-                    if (t != Grass && t != Meadow && t != Forest) return true;
+                    if (t != Grass && t != Meadow && t != Forest && t != Blossom) return true;
                 }
                 foreach ((float X, float Y) k in keep) if (Math.Abs(k.X - x) < 9f && Math.Abs(k.Y - y) < 8f) return true;
                 foreach (SpawnArea sp in m.Spawns) if ((x - sp.X) * (x - sp.X) + (y - sp.Y) * (y - sp.Y) < sp.Radius * sp.Radius * 0.72f) return true;
@@ -220,15 +303,19 @@ public static class Zone1Map
     {
         const int W = 500, H = 500; const float ts = 2f;
         MapFile m = MapFile.Create(ZoneId, W, H, ts, Grass);
-        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_grass", Color = 0x4a8a3c, Priority = 4 });
-        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_meadow", Color = 0x72a24e, Priority = 5 });
-        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_dirt", Color = 0x8e704a, Priority = 2 });
-        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_stone", Color = 0x70737a, Priority = 3 });
-        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_sand", Color = 0xcdb77f, Priority = 1 });
-        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_water", Color = 0x2f78b0, Blocked = true, Priority = 0 });
-        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_bridge", Color = 0x8a6238, Priority = 9, Blend = false });
-        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_forest", Color = 0x2c5a34, Priority = 3 });
-        AddTemplates(m, atlas, Zone1TreeScale);
+        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_s_grass", Color = 0xaab550, Priority = 4 });
+        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_s_meadow", Color = 0x909854, Priority = 5 });
+        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_s_dirt", Color = 0xc8a771, Priority = 2 });
+        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_s_stone", Color = 0x8e875f, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_k_sand", Color = 0xb59a6e, Priority = 1 });
+        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_k_water", Color = 0x325d62, Blocked = true, Priority = 0 });
+        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_k_bridge", Color = 0x5d4d3d, Priority = 9, Blend = false });
+        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_s_forest", Color = 0x60662e, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Blossom, Name = "petal floor", Sprite = "tile_s_petal", Color = 0x4a5e37, Priority = 3 });
+        AddTemplates(m, atlas);
+        AddSpringTemplates(m, atlas);
+        AddTraining(m, atlas, "training_yard");
+        AddShop(m, atlas, "shop_general");                                                                  // 잡화 상인 도의 가판(NPC 뒤)
         AddBambooTemplates(m, atlas);
 
         // ---- 도로, 강, 호수
@@ -258,7 +345,7 @@ public static class Zone1Map
                 float high = Math.Clamp(1f - Ellipse(wx, wy, 830f, 370f, 190f, 150f), 0f, 1f) * 2f + (n - 0.5f) * 0.8f;
                 float south = Math.Clamp((wy - 800f) / 120f, 0f, 1f) + (n2 - 0.5f) * 0.5f;
                 if (high > 0.55f) t = n2 > 0.55f ? Dirt : Stone;
-                else if (north > 0.5f || south > 0.62f) t = Forest;
+                else if (north > 0.5f || south > 0.62f) t = MapNoise.ValueNoise(x + 90, y + 40, 14, seed + 5) > 0.52f ? Blossom : Forest;       // 숲 바닥 군데군데 꽃잎이 깔린 바닥
                 else if (west > 0.38f || (Ellipse(wx, wy, 100f, 100f, 170f, 150f) < 1f && n > 0.45f) || (MapNoise.ValueNoise(x + 300, y + 120, 12, seed + 3) > 0.72f && wy > 240f)) t = Meadow;
 
                 float dvil = (float)Math.Sqrt((wx - VillageX) * (wx - VillageX) + (wy - VillageY) * (wy - VillageY));
@@ -291,18 +378,24 @@ public static class Zone1Map
             }
         }
 
+        StampDirt(m, TrainingX, TrainingY);                                                                  // 훈련교관 뒤 훈련소 바닥은 흙
+
         // ---- 마을과 소품
         void Obj(string tpl, float x, float y, float rot = 0f, bool flip = false) { m.Objects.Add(new MapObject { Template = tpl, X = x, Y = y, Rotation = rot, Flip = flip }); }
-        Obj("house_k1", 66, 72); Obj("house_k2", 112, 58, 0, true); Obj("house_k3", 60, 120); Obj("house_k4", 148, 68, 0, true); Obj("house_k5", 72, 152); Obj("house_k3", 140, 130, 0, true);
+        Obj("training_yard", TrainingX, TrainingY);
+        foreach ((float X, float Y, bool Flip) h in Houses) Obj("house_k5", h.X, h.Y, 0, h.Flip);                  // 집은 두 채뿐이고, 집마다 그 앞에 NPC 가 선다(Houses 설명)
+        Obj("shop_general", 140, 132.4f);                                                                     // 잡화 상인 도(140, 134.5) 바로 뒤
+        StampHouses(m);                                                                                       // 마을 집은 흙 위에 선다
+        StampDirtShape(m, 140f, 131.6f, 6.5f, 3.2f);                                                         // 잡화 상인 가판(건물이 그림에 들어 있다)도 흙 위에 선다
         Obj("well", 116, 86); Obj("sign", 124, 108); Obj("sign", 556, 556);
         Obj("crate", 72, 82); Obj("crate", 74.5f, 85f, 8f); Obj("crate", 158, 158); Obj("crate", 530, 566); Obj("crate", 585, 570, -10f); Obj("crate", 588, 632);
-        for (int i = 0; i < 9; ++i) { double a = i * Math.PI * 2 / 9; Obj(i % 2 == 0 ? "rock_a" : "rock_b", 500f + (float)Math.Cos(a) * 15f, 300f + (float)Math.Sin(a) * 15f); }       // 고인돌 둥근 터(중앙 북쪽)
-        for (int i = 0; i < 6; ++i) { double a = i * Math.PI * 2 / 6 + 0.4; Obj("rock_b", 760f + (float)Math.Cos(a) * 11f, 640f + (float)Math.Sin(a) * 9f); }        // 남동쪽 작은 돌무리
+        for (int i = 0; i < 9; ++i) { double a = i * Math.PI * 2 / 9; Obj(i % 2 == 0 ? "rock_k1" : "rock_k2", 500f + (float)Math.Cos(a) * 15f, 300f + (float)Math.Sin(a) * 15f); }       // 고인돌 둥근 터(중앙 북쪽)
+        for (int i = 0; i < 6; ++i) { double a = i * Math.PI * 2 / 6 + 0.4; Obj("rock_k1", 760f + (float)Math.Cos(a) * 11f, 640f + (float)Math.Sin(a) * 9f); }        // 남동쪽 작은 돌무리
         Obj("sign", 478, 312); Obj("crate", 130, 540); Obj("crate", 133, 543f, 12f); Obj("sign", 150, 552);                                                          // 호수 낚시터
-        Obj("rock_a", 518, 636); Obj("rock_b", 604, 604); Obj("rock_a", 528, 574); Obj("rock_b", 594, 646);
+        Obj("rock_k2", 518, 636); Obj("rock_k1", 604, 604); Obj("rock_k3", 528, 574); Obj("rock_k1", 594, 646);
 
         for (int i = 0; i < 4; ++i) { double a = (150 + i * 60) * Math.PI / 180; Obj("lamp", VillageX + (float)Math.Cos(a) * 17f, VillageY + (float)Math.Sin(a) * 17f); }   // 광장 가로등(길 방향은 피한다)
-        foreach ((float X, float Y) h in new[] { (66f, 72f), (112f, 58f), (60f, 120f), (148f, 68f), (72f, 152f), (140f, 130f) }) Obj("barrel", h.X + 8.4f, h.Y + 0.5f);       // 집 옆 통
+        foreach ((float X, float Y, bool Flip) h in Houses) Obj("barrel", h.X + (h.Flip ? -8.4f : 8.4f), h.Y + 0.5f);       // 집 옆 통
         Obj("fence_h", 36, 142); Obj("fence_h", 41.5f, 142); Obj("fence_h", 36, 131.5f); Obj("flowers_a", 38, 136); Obj("flowers_b", 42, 138);                        // 서쪽 텃밭 울타리
         // 야영지: 모닥불 둘레에 통나무와 통. 길과 물에서 떨어진 곳에만 놓는다.
         foreach ((float X, float Y) c in new[] { (208f, 262f), (705f, 706f), (383f, 596f), (850f, 650f), (300f, 350f) })
@@ -322,13 +415,13 @@ public static class Zone1Map
             foreach (var r in roads) if (DistTo(r, x, y) < RoadHalf + 2.2f) return true;                               // 길가는 비운다
             if (Near(x, y, VillageX, VillageY, 100f) || Near(x, y, BossX, BossY, BossClearing * 1.2f + 3f)) return true;      // 마을 빈터, 보스 공터
             if (Near(x, y, 500f, 14f, 26f) || Near(x, y, 986f, 500f, 26f)) return true;  // 관문 도착 지점
+            if (InTraining(x, y, TrainingX, TrainingY)) return true;                      // 훈련소 그림 자리
             foreach ((float X, float Y) k in keep) if (Math.Abs(k.X - x) < 9f && Math.Abs(k.Y - y) < 8f) return true; // 집/상자 둘레
             foreach (var sp in SpawnPlan) if (Near(x, y, sp.X, sp.Y, sp.R * 0.85f)) return true;                       // 스폰 중심은 비운다
             return false;
         };
-        string[] trees = { "tree_a", "tree_b", "tree_c", "pine_a", "pine_b", "bush_a", "bush_b" };
         // 북쪽 숲: 짙게
-        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 1000, MaxY = 250, Density = 1.25f, Seed = seed * 11 + 1, Reject = reject, Only = new[] { "tree_a", "tree_b", "pine_a", "pine_b", "bush_a" } }));
+        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 1000, MaxY = 250, Density = 1.25f, Seed = seed * 11 + 1, Reject = reject, Only = Wooded }));
         // 가장자리 띠: 갇힌 느낌의 숲 울타리(관문 도착 지점은 reject 가 비운다)
         for (int side = 0; side < 4; ++side)
         {
@@ -339,21 +432,21 @@ public static class Zone1Map
                 2 => new FillRules { MinX = 26, MinY = 974, MaxX = 974, MaxY = 1000 },
                 _ => new FillRules { MinX = 26, MinY = 0, MaxX = 974, MaxY = 24 },
             };
-            edge.Density = 1.9f; edge.Seed = seed * 11 + 2 + side; edge.Reject = reject; edge.Only = new[] { "tree_a", "tree_b", "pine_a", "pine_b", "bush_a" };
+            edge.Density = 1.9f; edge.Seed = seed * 11 + 2 + side; edge.Reject = reject; edge.Only = Wooded;
             m.Objects.AddRange(ForestFill.Fill(m, edge));
         }
         // 중앙 평원/남쪽: 큰 숲 군락(촘촘) + 군락 사이의 빈터(꽃과 덤불, 나무 드문드문). 군락은 큰 잡음(셀 22칸)이 높은 곳이다.
         Func<float, float, float> groveAt = (x, y) => MapNoise.ValueNoise((int)(x / ts), (int)(y / ts), 22, seed + 21) + 0.18f * (MapNoise.ValueNoise((int)(x / ts), (int)(y / ts), 7, seed + 22) - 0.5f);
         Func<float, float, bool> plateau = (x, y) => x > 700 && x < 980 && y > 230 && y < 520;
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 250, MaxX = 1000, MaxY = 1000, Density = 1.2f, Seed = seed * 11 + 7,
-            Reject = (x, y) => reject(x, y) || plateau(x, y) || groveAt(x, y) < 0.72f, Only = new[] { "tree_a", "tree_b", "tree_c", "pine_a", "pine_b", "bush_a" } }));
+            Reject = (x, y) => reject(x, y) || plateau(x, y) || groveAt(x, y) < 0.72f, Only = Wooded }));
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 250, MaxX = 1000, MaxY = 1000, Density = 0.22f, Seed = seed * 11 + 13,
-            Reject = (x, y) => reject(x, y) || plateau(x, y) || groveAt(x, y) >= 0.72f, Only = new[] { "tree_a", "tree_c", "bush_a", "bush_b" } }));           // 빈터의 외딴 나무와 덤불
+            Reject = (x, y) => reject(x, y) || plateau(x, y) || groveAt(x, y) >= 0.72f, Only = new[] { "tree_s1", "tree_s4", "tree_s6", "pine_k3", "pine_k5", "bush_s1", "bush_s2", "bush_s3", "bush_s4", "bush_s5" } }));           // 빈터의 외딴 나무와 덤불
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 250, MaxX = 1000, MaxY = 1000, Density = 0.5f, Seed = seed * 11 + 14,
             Reject = (x, y) => reject(x, y) || plateau(x, y) || groveAt(x, y) >= 0.66f, Only = new[] { "flowers_a", "flowers_b" } }));                          // 빈터의 꽃
 
-        // 동쪽 고원: 바위와 소나무
-        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 700, MinY = 230, MaxX = 980, MaxY = 520, Density = 0.7f, Seed = seed * 11 + 8, Reject = reject, Only = new[] { "rock_a", "rock_b", "rock_c", "pine_a", "pine_b" } }));
+        // 동쪽 고원: 바위와 나무 몇 그루
+        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 700, MinY = 230, MaxX = 980, MaxY = 520, Density = 0.7f, Seed = seed * 11 + 8, Reject = reject, Only = new[] { "rock_k1", "rock_k2", "rock_k3", "rock_k4", "tree_s2", "tree_s5" } }));
         // 서쪽 초원: 꽃(걸리지 않는 장식)
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 20, MinY = 20, MaxX = 340, MaxY = 560, Density = 1.2f, Seed = seed * 11 + 9, Reject = (x, y) => reject(x, y) || m.TileAt((int)(x / ts), (int)(y / ts)) != Meadow, Only = new[] { "flowers_a", "flowers_b" }, Spacing = 1.6f }));
 
@@ -368,7 +461,7 @@ public static class Zone1Map
         // 마을 둘레: 집들 사이를 덤불, 꽃, 나무 몇 그루로 채워 휑하지 않게(길과 집 둘레는 비운다)
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 200, MaxY = 200, Density = 0.55f, Seed = seed * 11 + 12,
             Reject = (x, y) => { if (!Near(x, y, VillageX, VillageY, 96f) || Near(x, y, VillageX, VillageY, 30f)) return true; foreach (var r in roads) if (DistTo(r, x, y) < RoadHalf + 2.2f) return true; foreach ((float X, float Y) k in keep) if (Math.Abs(k.X - x) < 11f && Math.Abs(k.Y - y) < 9f) return true; return false; },
-            Only = new[] { "bush_a", "bush_b", "flowers_a", "flowers_b", "tree_c", "tree_a" } }));
+            Only = new[] { "bush_s1", "bush_s2", "bush_s4", "bush_s5", "bush_s6", "flowers_a", "flowers_b", "tree_s3", "tree_s6" } }));
 
         AddBambooGrove(m, seed);
 

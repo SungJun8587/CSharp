@@ -4,13 +4,11 @@ out=K:\GitHub\CSharp\Game\GameData
 cs=K:\GitHub\CSharp\Game\GameCommon\Generated
 ns=Game.Generated
 --
-src=Attendance.xlsx=639315267179154657/7521;Definitions.xlsx=639315265455033018/10504;Equip.xlsx=639313537455771222/12048;Hero.xlsx=639312749614802409/22357;Monster.xlsx=639313592278601317/22310;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;Quest.xlsx=639315266970453542/26965;World.xlsx=639315289230268456/663720;
+src=Attendance.xlsx=639315380711942527/8261;Definitions.xlsx=639315265455033018/10504;Equip.xlsx=639316195724798216/8240;Hero.xlsx=639316195724887531/22417;Monster.xlsx=639316195724712099/20580;Package.xlsx=639312682445140390/7041;Packet.xlsx=639312682447482529/22483;Pet.xlsx=639312702379441317/8002;Quest.xlsx=639316242579076502/26979;World.xlsx=639316237400918287/719046;
 K:\GitHub\CSharp\Game\GameData\Attendance.json
 K:\GitHub\CSharp\Game\GameData\AttendanceReward.json
 K:\GitHub\CSharp\Game\GameData\Equip.json
-K:\GitHub\CSharp\Game\GameData\EquipDrop.json
 K:\GitHub\CSharp\Game\GameData\Accessory.json
-K:\GitHub\CSharp\Game\GameData\AccessoryDrop.json
 K:\GitHub\CSharp\Game\GameData\Hero.json
 K:\GitHub\CSharp\Game\GameData\Skill.json
 K:\GitHub\CSharp\Game\GameData\Status.json
@@ -25,7 +23,7 @@ K:\GitHub\CSharp\Game\GameData\Monster.json
 K:\GitHub\CSharp\Game\GameData\Boss.json
 K:\GitHub\CSharp\Game\GameData\BossPhase.json
 K:\GitHub\CSharp\Game\GameData\BossAction.json
-K:\GitHub\CSharp\Game\GameData\Drop.json
+K:\GitHub\CSharp\Game\GameData\DropGroup.json
 K:\GitHub\CSharp\Game\GameData\MonsterExp.json
 K:\GitHub\CSharp\Game\GameData\MonsterCurrency.json
 K:\GitHub\CSharp\Game\GameData\Package.json
@@ -45,9 +43,7 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\Consts.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Attendance.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\AttendanceReward.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Equip.gen.cs
-K:\GitHub\CSharp\Game\GameCommon\Generated\EquipDrop.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Accessory.gen.cs
-K:\GitHub\CSharp\Game\GameCommon\Generated\AccessoryDrop.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Hero.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Skill.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Status.gen.cs
@@ -62,7 +58,7 @@ K:\GitHub\CSharp\Game\GameCommon\Generated\Monster.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Boss.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\BossPhase.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\BossAction.gen.cs
-K:\GitHub\CSharp\Game\GameCommon\Generated\Drop.gen.cs
+K:\GitHub\CSharp\Game\GameCommon\Generated\DropGroup.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\MonsterExp.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\MonsterCurrency.gen.cs
 K:\GitHub\CSharp\Game\GameCommon\Generated\Package.gen.cs

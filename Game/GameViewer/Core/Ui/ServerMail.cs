@@ -23,6 +23,7 @@ namespace GameViewer.Core.Ui
         private const int ReplyTimeoutMs = 8000;        // 서버가 요청을 버리면(요청 제한 등) 답이 없으므로 이 시간 뒤 포기한다
 
         public ServerMailBackend(UiMailbox box, Func<ViewerSession> session) { _box = box; _session = session; }
+        public ItemCatalog Catalog;      // 보상 이름을 찾는 카탈로그(없으면 소모품 표를 쓴다)
 
         private static bool Live(ViewerSession s) { return s != null && s.State == SessionState.InZone; }
 
@@ -91,11 +92,14 @@ namespace GameViewer.Core.Ui
         {
             _box.Mails.Clear();
             foreach (MailEntry e in w.Mails)
-                _box.Mails.Add(Convert(e, w.MailNow, data));
+                _box.Mails.Add(Convert(e, w.MailNow, data, Catalog));
             _box.Notify();
         }
 
-        public static UiMail Convert(MailEntry e, uint now, GameData data)
+        public static UiMail Convert(MailEntry e, uint now, GameData data) { return Convert(e, now, data, null); }
+
+        /// <summary>우편 한 통을 화면 모델로 바꾼다. 본문 끝에 보상 목록을 상세히(이름/수량, 패키지는 설명/즉시 보상/레벨 보상) 덧붙인다. cat 은 아이템 이름을 찾는 데 쓴다(없어도 된다).</summary>
+        public static UiMail Convert(MailEntry e, uint now, GameData data, ItemCatalog cat)
         {
             UiMail m = new UiMail
             {
@@ -103,24 +107,75 @@ namespace GameViewer.Core.Ui
                 SentText = DateTimeOffset.FromUnixTimeSeconds(e.ReceivedAt).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
                 DaysLeft = e.ExpireAt == 0 ? -1 : e.ExpireAt <= now ? 0 : (int)Math.Min(int.MaxValue, (e.ExpireAt - now) / 86400),
             };
+            m.Message = e.Body;
+            StringBuilder d = new StringBuilder();
             if (e.Kind == MailKind.Item)
             {
-                foreach (KeyValuePair<uint, uint> r in e.Rewards) m.Items.Add(new UiMailItem { Id = r.Key, Count = r.Value });
+                d.Append("[보상 목록]");
+                foreach (KeyValuePair<uint, uint> r in e.Rewards)
+                {
+                    bool cur = MailEntry.IsCurrencyKey(r.Key);
+                    uint id = cur ? MailEntry.CurrencyOf(r.Key) : r.Key;
+                    m.Items.Add(new UiMailItem { IsCurrency = cur, Id = id, Count = r.Value });
+                    m.Rows.Add(new UiMailRow { Kind = UiMailRow.Reward, IsCurrency = cur, Id = id, Count = r.Value, Name = NameOf(cur, id, cat, data) });
+                    d.Append("\n· ").Append(RewardText(cur, id, r.Value, cat, data));
+                }
+                m.Body = Join(m.Body, d.ToString());
                 return m;
             }
             m.HasPackage = true;
-            StringBuilder names = new StringBuilder();
             foreach (KeyValuePair<uint, uint> r in e.Rewards)
             {
                 ShopPackageRow pk = data == null ? null : data.ShopPackages.Find(x => x.Id == r.Key);
-                if (names.Length > 0) names.Append(", ");
-                names.Append(pk != null ? pk.Name : "패키지 " + r.Key);
+                if (d.Length > 0) d.Append("\n\n");
+                d.Append("[패키지] ").Append(pk != null ? pk.Name : "패키지 " + r.Key);
                 if (pk == null) continue;
+                if (pk.Desc.Length > 0) { d.Append('\n').Append(pk.Desc); m.Message = (m.Message.Length > 0 ? m.Message + "\n\n" : "") + pk.Desc; }
+                m.Rows.Add(new UiMailRow { Kind = UiMailRow.Package, Text = pk.Name });
+                bool head = false;
                 foreach (ShopPackageRewardRow w in pk.Rewards)
-                    if (w.Level == 0) m.Items.Add(new UiMailItem { IsCurrency = w.IsCurrency, Id = w.IsCurrency ? w.CurrencyId : w.ItemId, Count = w.Count });
+                {
+                    if (w.Level != 0) continue;
+                    m.Items.Add(new UiMailItem { IsCurrency = w.IsCurrency, Id = w.IsCurrency ? w.CurrencyId : w.ItemId, Count = w.Count });
+                    if (!head) { d.Append("\n받으면 바로 지급:"); head = true; m.Rows.Add(new UiMailRow { Kind = UiMailRow.Section, Text = "받으면 바로 지급" }); }
+                    m.Rows.Add(new UiMailRow { Kind = UiMailRow.Reward, IsCurrency = w.IsCurrency, Id = w.IsCurrency ? w.CurrencyId : w.ItemId, Count = w.Count, Name = NameOf(w.IsCurrency, w.IsCurrency ? w.CurrencyId : w.ItemId, cat, data) });
+                    d.Append("\n· ").Append(RewardText(w.IsCurrency, w.IsCurrency ? w.CurrencyId : w.ItemId, w.Count, cat, data));
+                }
+                head = false;
+                foreach (ShopPackageRewardRow w in pk.Rewards)
+                {
+                    if (w.Level == 0) continue;
+                    if (!head) { d.Append("\n레벨 보상(상점에서 받음):"); head = true; m.Rows.Add(new UiMailRow { Kind = UiMailRow.Section, Text = "레벨 보상 · 상점에서 받음" }); }
+                    m.Rows.Add(new UiMailRow { Kind = UiMailRow.Reward, Level = w.Level, IsCurrency = w.IsCurrency, Id = w.IsCurrency ? w.CurrencyId : w.ItemId, Count = w.Count, Name = NameOf(w.IsCurrency, w.IsCurrency ? w.CurrencyId : w.ItemId, cat, data) });
+                    d.Append("\n· Lv ").Append(w.Level.ToString(CultureInfo.InvariantCulture)).Append("  ").Append(RewardText(w.IsCurrency, w.IsCurrency ? w.CurrencyId : w.ItemId, w.Count, cat, data));
+                }
             }
-            m.Body = (m.Body.Length > 0 ? m.Body + "\n\n" : "") + "[패키지] " + names + "\n받으면 이 패키지를 얻습니다. 레벨 보상은 상점에서 받습니다.";
+            m.Body = Join(m.Body, d.ToString());
             return m;
+        }
+
+        private static string Join(string body, string detail) { return body.Length > 0 ? body + "\n\n" + detail : detail; }
+
+        /// <summary>보상 이름(재화는 재화 이름, 아이템은 카탈로그 -> 소모품 표 -> "아이템 번호" 순).</summary>
+        public static string NameOf(bool currency, uint id, ItemCatalog cat, GameData data)
+        {
+            if (currency) return UiWallet.Name(id);
+            ItemInfo i = cat == null ? null : cat.Get(id);
+            if (i != null) return i.Name;
+            ConsumableInfoRow c = null;
+            if (data != null && data.Consumables.TryGetValue(id, out c)) return c.Name;
+            return "아이템 " + id.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string RewardText(bool currency, uint id, uint count, ItemCatalog cat, GameData data)
+        {
+            string n = count.ToString("N0", CultureInfo.InvariantCulture);
+            if (currency) return UiWallet.Name(id) + " " + n;
+            ItemInfo i = cat == null ? null : cat.Get(id);
+            ConsumableInfoRow c = null;
+            if (i == null && data != null) data.Consumables.TryGetValue(id, out c);
+            string name = i != null ? i.Name : c != null ? c.Name : "아이템 " + id.ToString(CultureInfo.InvariantCulture);
+            return name + " x" + n;
         }
     }
 }

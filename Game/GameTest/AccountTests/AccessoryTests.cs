@@ -185,7 +185,7 @@ internal static class AccessoryTests
         Program.Check("장신구 데이터: 보너스 적용은 uint 를 넘지 않는다", AccessoryData.Boost(uint.MaxValue, 1000, ref carry) == uint.MaxValue);
 
         AccessoryDropData d = GameDataLoader.LoadAccessoryDrops(dir, monsters, acc)!;
-        Program.Check("장신구 드롭 데이터: AccessoryDrop.json 을 읽는다", d != null && d.Count > 0);
+        Program.Check("장신구 드롭 데이터: DropGroup.json 의 장신구 행을 읽는다", d != null && d.Count > 0);
         if (d != null)
         {
             IReadOnlyList<AccessoryDropRow>? small = d.Find(1), boss = d.Find(122);
@@ -222,7 +222,7 @@ internal static class AccessoryTests
             Program.Check("장신구 데이터: 값이 틀린 파일은 거절(구동 중단)", GameDataLoader.LoadAccessories(empty) == null);
             File.WriteAllText(Path.Combine(empty, "Accessory.json"), "{\"Accessory\":[]}");
             Program.Check("장신구 데이터: 행이 없는 파일은 기능 꺼짐", GameDataLoader.LoadAccessories(empty) is { Enabled: false });
-            File.WriteAllText(Path.Combine(empty, "AccessoryDrop.json"), "{\"AccessoryDrop\":[{\"MonsterId\":1,\"Kind\":0,\"Tier\":9,\"ChancePermille\":5}]}");
+            File.WriteAllText(Path.Combine(empty, "DropGroup.json"), "{\"DropGroup\":[{\"GroupId\":1,\"Kind\":4,\"RefId\":0,\"Tier\":9,\"ChancePermille\":5,\"MinCount\":1,\"MaxCount\":1,\"Rolls\":1}]}");
             Program.Check("장신구 드롭 데이터: 값이 틀린 파일은 거절", GameDataLoader.LoadAccessoryDrops(empty, monsters, acc) == null);
         }
         finally { Directory.Delete(empty, true); }

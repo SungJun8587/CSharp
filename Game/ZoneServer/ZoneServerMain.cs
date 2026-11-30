@@ -239,6 +239,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             zone.EntryMinLevel = zoneRule != null ? zoneRule.MinLevel : 0;
             zone.GuardEnabled = options.RequestGuardEnabled;
             zone.AdminEnabled = options.AdminCommands;
+            zone.RuntimeInfo = new ZoneRuntimeInfo
+            {
+                ServerName = options.ServerName, ZoneKind = (byte)options.Kind, TickIntervalMs = options.TickIntervalMs, MonsterThinkIntervalMs = options.MonsterThinkIntervalMs,
+                MaxMonsterCount = options.MaxMonsterCount, RespawnDelayMs = options.RespawnDelayMs, RespawnInvulnMs = options.RespawnInvulnMs, MetricsIntervalMs = options.MetricsIntervalMs,
+                MinX = options.MinX, MinY = options.MinY, MaxX = options.MaxX, MaxY = options.MaxY, CellSize = options.CellSize, SpawnX = options.SpawnX, SpawnY = options.SpawnY,
+            };
             if (zone.AdminEnabled)
                 LogManager.Warning("[ZoneServer] AdminCommands 가 켜져 있습니다: 접속한 누구나 재화/아이템/레벨을 바꿀 수 있습니다. 운영 서버에서는 꺼야 합니다.");
             zone.SetRules(allowPvp, allowDuel);

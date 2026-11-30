@@ -21,6 +21,7 @@ namespace GameViewer.App.Render
                 BarArt.Bottle(g, _res, cx - r * 0.72f, cy - r * 1.0f, r * 1.44f, r * 1.8f, liquid, grand, hp);
                 return;
             }
+            if (CapsuleArt.Is(id)) { CapsuleArt.Draw(g, _res, cx, cy, r * 1.0f, Environment.TickCount); return; }      // 순간이동 캡슐
             if (id == 1004) { ItemArt.Scroll(g, _res, cx, cy, r * 1.0f, Environment.TickCount); return; }      // 귀환 주문서
             Color gcol = Color.FromArgb(255, (global::Core.Ui.UiTheme.Grade(grade) >> 16) & 255, (global::Core.Ui.UiTheme.Grade(grade) >> 8) & 255, global::Core.Ui.UiTheme.Grade(grade) & 255);
             if (info != null && info.Kind == GameViewer.Core.Ui.ItemKind.Equip) { ItemArt.Sword(g, _res, cx, cy, r * 1.0f, Environment.TickCount); return; }      // 장비: 검

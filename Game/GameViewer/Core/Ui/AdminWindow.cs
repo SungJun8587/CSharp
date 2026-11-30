@@ -29,6 +29,28 @@ namespace GameViewer.Core.Ui
         ZcCombatSimRes CombatSim(out int seq);
     }
 
+    /// <summary>서버 설정 탭이 읽는 창구(선택): 접속한 서버의 설정과 상태를 요청하고 마지막 결과를 읽는다. IUiAdminSource 를 구현한 클래스가 함께 구현하면 탭이 쓰고, 아니면 "받을 수 없음" 으로 보인다.</summary>
+    public interface IUiServerInfoSource
+    {
+        /// <summary>서버 설정 보기를 요청한다(읽기 전용). 보낼 수 없으면(접속 중이 아님) false.</summary>
+        bool SendServerInfo();
+        /// <summary>마지막 서버 설정 결과(없으면 null)와 그 번호(새 결과가 올 때마다 늘어난다).</summary>
+        ZcServerInfoRes ServerInfo(out int seq);
+    }
+
+    /// <summary>서버 설정 탭의 서버 고르기가 읽는 창구(선택): Gateway 의 설정/상태와 연결된 존 서버의 주소/상태. 구현하지 않으면 접속한 존 하나만 보인다.</summary>
+    public interface IUiServerListSource
+    {
+        /// <summary>서버 목록을 요청한다(읽기 전용). 보낼 수 없으면(접속 중이 아님) false.</summary>
+        bool SendServerList();
+        /// <summary>마지막 서버 목록 결과(없으면 null)와 그 번호(새 결과가 올 때마다 늘어난다).</summary>
+        GwServerListRes ServerList(out int seq);
+        /// <summary>클라이언트가 접속한 Gateway 주소("host:port"). 모르면 빈 글.</summary>
+        string ConnectedAddress { get; }
+        /// <summary>지금 들어가 있는(들어가려는) 존 번호.</summary>
+        uint MyZoneId { get; }
+    }
+
     /// <summary>
     /// 숫자 입력 칸: 값 + 증감 단추 줄. 값 칸을 누르면 키보드로 직접 입력할 수 있다(숫자, 지우기, Enter/Tab 확정, Esc 취소, 음수가 허용되면 − 키).
     /// 글 입력 위젯이 없어서 키를 직접 받는다: 입력하는 동안은 모든 키를 이 칸이 삼켜서 게임 단축키(스킬 숫자 키 등)가 나가지 않는다.
@@ -310,7 +332,7 @@ namespace GameViewer.Core.Ui
     /// <summary>관리 창이 늘어놓을 재화/판다 목록. 데이터 표에서 만들고, 표가 없으면 기본값(재화 3종, 판다 5단계, 레벨 30)을 쓴다.</summary>
     public sealed class AdminCatalog
     {
-        public sealed class Entry { public uint Id; public string Name = ""; }
+        public sealed class Entry { public uint Id; public string Name = ""; public uint Max; }      // Max: 재화의 보유 상한(0 이면 모름)
         public readonly List<Entry> Currencies = new List<Entry>();
         public readonly List<Entry> PetTiers = new List<Entry>();
         public sealed class ItemEntry { public uint Id; public string Name = ""; public ItemKind Kind; }
@@ -349,7 +371,7 @@ namespace GameViewer.Core.Ui
             foreach (ItemInfo i in ItemCatalog.Demo().All) c.Items.Add(new ItemEntry { Id = i.Id, Name = i.Name, Kind = i.Kind });
             c.Items.Sort(delegate (ItemEntry a, ItemEntry b) { return a.Id.CompareTo(b.Id); });
             c.Packages.Add(new Entry { Id = 1, Name = "모험가 시작 패키지" }); c.Packages.Add(new Entry { Id = 2, Name = "영웅 성장 패키지" }); c.Packages.Add(new Entry { Id = 3, Name = "판다 육성 패키지" });
-            c.Currencies.Add(new Entry { Id = 1, Name = "골드" }); c.Currencies.Add(new Entry { Id = 2, Name = "블루 다이아" }); c.Currencies.Add(new Entry { Id = 3, Name = "레드 다이아" });
+            c.Currencies.Add(new Entry { Id = 1, Name = "골드", Max = 999999999 }); c.Currencies.Add(new Entry { Id = 2, Name = "블루 다이아", Max = 999999 }); c.Currencies.Add(new Entry { Id = 3, Name = "레드 다이아", Max = 999999 });
             string[] pets = { "아기 판다", "초록 판다", "푸른 판다", "보라 판다", "황금 판다" };
             for (int i = 0; i < pets.Length; ++i) c.PetTiers.Add(new Entry { Id = (uint)(i + 1), Name = pets[i] });
             return c;
@@ -373,7 +395,7 @@ namespace GameViewer.Core.Ui
         {
             AdminCatalog c = Default();
             if (d == null) return c;
-            if (d.Currencies.Count > 0) { c.Currencies.Clear(); foreach (CurrencyRow r in d.Currencies.Values) c.Currencies.Add(new Entry { Id = r.Id, Name = r.Name }); }
+            if (d.Currencies.Count > 0) { c.Currencies.Clear(); foreach (CurrencyRow r in d.Currencies.Values) c.Currencies.Add(new Entry { Id = r.Id, Name = r.Name, Max = r.MaxAmount }); }
             if (d.PetTiers.Count > 0) { c.PetTiers.Clear(); foreach (PetTierRow r in d.PetTiers.Values) c.PetTiers.Add(new Entry { Id = r.Tier, Name = r.Name }); }
             AddItems(c, d);
             if (d.ShopPackages.Count > 0) { c.Packages.Clear(); foreach (ShopPackageRow r in d.ShopPackages) c.Packages.Add(new Entry { Id = r.Id, Name = r.Name }); }
@@ -433,7 +455,7 @@ namespace GameViewer.Core.Ui
         public const float WinW = PageW + 32f, WinH = 590f + Dy;
         private const float MailPageY = 76f, MailPageH = 416f, ItemPageH = 380f;
         private const float MailAmountY = MailPageY + 138f;  // 우편 탭: 보상 고르기 상자 바로 아래, 담은 보상 바로 위
-        private static readonly string[] TabNames = { "영웅", "재화", "아이템", "판다", "기타", "우편", "시험" };
+        private static readonly string[] TabNames = { "영웅", "재화", "아이템", "판다", "기타", "우편", "시험", "서버 설정" };
         private readonly IUiAdminSource _src;
         private readonly AdminCatalog _cat;
         private readonly UiPanel[] _pages = new UiPanel[TabNames.Length];
@@ -491,7 +513,7 @@ namespace GameViewer.Core.Ui
             _tabs = Add(new UiTabBar(TabNames, new UiRect(16, 38, PageW, 28), delegate (int i) { ShowPage(i); }));
             for (int i = 0; i < _pages.Length; ++i)
             {
-                _pages[i] = Add(new UiPanel(new UiRect(16, 76, PageW, i == MailPage ? MailPageH : i == SimPage ? MailPageH + Dy : i == ItemPage ? ItemPageH : 330)) { Fill = 0, Border = 0 });
+                _pages[i] = Add(new UiPanel(new UiRect(16, 76, PageW, i == MailPage ? MailPageH : i == SimPage ? MailPageH + Dy : i == ItemPage ? ItemPageH : i == ServerPage ? 400f : 330)) { Fill = 0, Border = 0 });
                 _pages[i].Visible = i == 0;
             }
             _amount = Add(new UiNumberField("값 / 수량", new UiRect(16, AmountY, PageW, 52), 0, 2000000000L, 100, new long[] { -1000, -100, -10, 10, 100, 1000, 10000 }));
@@ -657,8 +679,11 @@ namespace GameViewer.Core.Ui
             _eqTier.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
             Add(_eqTier.Popup);
             BuildSimPage();
+            BuildServerPage();
             _simBox.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
             Add(_simBox.Popup);
+            _srvBox.Popup.Bounds = new UiRect(0, 0, Bounds.W, Bounds.H);
+            Add(_srvBox.Popup);
             ShowPage(_tabs.Selected);                     // 맨 마지막에 한 번: 탭별 단추([적용] [더하기] [지정] [추가])의 보임/숨김과 값/수량 칸 자리를 맞춘다
         }
 
@@ -709,6 +734,7 @@ namespace GameViewer.Core.Ui
         {
             for (int k = 0; k < _pages.Length; ++k) _pages[k].Visible = k == i;
             if (i == SimPage) OnSimOpen();
+            if (i == ServerPage && _srvHead != null) RequestServerInfo(true);
             if (_equipPanel != null) _equipPanel.Visible = EquipMode;
             _heroSelect.Popup.Visible = false; _rankSelect.Popup.Visible = false; _petSelect.Popup.Visible = false; _itemSelect.Popup.Visible = false; _mailTitle.Popup.Visible = false; _mailPick.Popup.Visible = false; _mailDay.Popup.Visible = false; _simBox.Popup.Visible = false; _eqTier.Popup.Visible = false;
             ApplyAmountRules();
@@ -726,7 +752,7 @@ namespace GameViewer.Core.Ui
         private void ApplyAmountRules()
         {
             bool eq = EquipMode;
-            bool hero = OnHeroPage, pet = _pages[PetPage].Visible, cur = _pages[1].Visible, item = _pages[ItemPage].Visible && !eq, mail = _pages[MailPage].Visible, sim = _pages[SimPage].Visible || eq;
+            bool hero = OnHeroPage, pet = _pages[PetPage].Visible, cur = _pages[1].Visible, item = _pages[ItemPage].Visible && !eq, mail = _pages[MailPage].Visible, sim = _pages[SimPage].Visible || _pages[ServerPage].Visible || eq;
             if (_equipPanel != null) _equipPanel.Visible = eq;
             bool merit = hero && _heroSel == 4, rankMode = hero && _heroSel == 3;
             _amount.ReserveRight = (hero && !merit) || pet || mail ? 100 : (cur || item || merit ? 180 : 0);
@@ -767,7 +793,10 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < _mailKindTiles.Count; ++i) _mailKindTiles[i].Selected = (i == 0) == (kind == MailKind.Item);
             _mailPick.Items.Clear(); _mailPickIds.Clear();
             if (kind == MailKind.Item)
+            {
                 foreach (AdminCatalog.ItemEntry e in _cat.Items) { _mailPickIds.Add(e.Id); _mailPick.Items.Add(e.Id.ToString(CultureInfo.InvariantCulture) + "   " + e.Name); }
+                foreach (AdminCatalog.Entry e in _cat.Currencies) { _mailPickIds.Add(MailEntry.CurrencyKey(e.Id)); _mailPick.Items.Add("[재화]   " + e.Name); }       // 골드, 다이아도 단품 보상으로 같이 담을 수 있다(아이템 뒤)
+            }
             else
                 foreach (AdminCatalog.Entry e in _cat.Packages) { _mailPickIds.Add(e.Id); _mailPick.Items.Add(e.Id.ToString(CultureInfo.InvariantCulture) + "   " + e.Name); }
             _mailPick.Selected = -1;
@@ -786,8 +815,9 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < _mailRewards.Count; ++i)
             {
                 uint id = _mailRewards[i].Key;
-                left.Add(id.ToString(CultureInfo.InvariantCulture) + "   " + MailRewardName(id));
-                right.Add(_mailKind == MailKind.Item ? _mailRewards[i].Value.ToString("N0", CultureInfo.InvariantCulture) + "개" : "");
+                bool cur = _mailKind == MailKind.Item && MailEntry.IsCurrencyKey(id);
+                left.Add(cur ? "[재화]   " + MailRewardName(id) : id.ToString(CultureInfo.InvariantCulture) + "   " + MailRewardName(id));
+                right.Add(_mailKind == MailKind.Item ? _mailRewards[i].Value.ToString("N0", CultureInfo.InvariantCulture) + (cur ? "" : "개") : "");
             }
             _mailList.Fill(left, right);
             _mailDel.Enabled = _mailList.SelectedCount != 0;
@@ -796,9 +826,18 @@ namespace GameViewer.Core.Ui
         /// <summary>담은 보상의 이름(고르기 목록에 있는 번호만. 없으면 "(알 수 없음)").</summary>
         private string MailRewardName(uint id)
         {
-            if (_mailKind == MailKind.Item) { foreach (AdminCatalog.ItemEntry e in _cat.Items) if (e.Id == id) return e.Name; }
+            if (_mailKind == MailKind.Item && MailEntry.IsCurrencyKey(id)) { foreach (AdminCatalog.Entry e in _cat.Currencies) if (e.Id == MailEntry.CurrencyOf(id)) return e.Name; }
+            else if (_mailKind == MailKind.Item) { foreach (AdminCatalog.ItemEntry e in _cat.Items) if (e.Id == id) return e.Name; }
             else foreach (AdminCatalog.Entry e in _cat.Packages) if (e.Id == id) return e.Name;
             return "(알 수 없음)";
+        }
+
+        /// <summary>단품 보상 한 종류의 최대 수량: 아이템은 9,999개, 재화는 그 재화의 보유 상한(모르면 골드 상한).</summary>
+        private long MailRewardMax(uint key)
+        {
+            if (!MailEntry.IsCurrencyKey(key)) return MailEntry.MaxStack;
+            foreach (AdminCatalog.Entry e in _cat.Currencies) if (e.Id == MailEntry.CurrencyOf(key) && e.Max != 0) return e.Max;
+            return 999999999L;
         }
 
         /// <summary>목록에서 고른 보상들을 뺀다.</summary>
@@ -827,9 +866,10 @@ namespace GameViewer.Core.Ui
             {
                 long q = _amount.Value;
                 if (q < 1) { _note = "수량은 1 이상이어야 합니다."; return; }
-                if (at >= 0) _mailRewards[at] = new KeyValuePair<uint, uint>(id, (uint)Math.Min((long)MailEntry.MaxStack, _mailRewards[at].Value + q));
+                long cap = MailRewardMax(id);                                        // 아이템은 9,999개, 재화는 그 재화의 보유 상한
+                if (at >= 0) _mailRewards[at] = new KeyValuePair<uint, uint>(id, (uint)Math.Min(cap, _mailRewards[at].Value + q));
                 else if (_mailRewards.Count >= MailEntry.MaxRewards) { _note = "보상은 8개까지 담을 수 있습니다."; return; }
-                else _mailRewards.Add(new KeyValuePair<uint, uint>(id, (uint)Math.Min((long)MailEntry.MaxStack, q)));
+                else _mailRewards.Add(new KeyValuePair<uint, uint>(id, (uint)Math.Min(cap, q)));
             }
             _note = "";
             RefreshMail();
@@ -1047,8 +1087,200 @@ namespace GameViewer.Core.Ui
             }
         }
 
+        // ---- 서버 설정 탭: 접속한 Gateway 와 거기에 연결된 존 서버들의 주소/상태를 고르고, 접속한 존 서버의 설정(zoneserver_config.json)과 지금 상태는 읽기 전용으로 자세히 보인다 ----
+        private UiLabel _srvHead, _srvNote;
+        private UiSelectBox _srvBox;
+        private ZcServerInfoRes _srv;
+        private GwServerListRes _lst;
+        private int _srvSeen, _lstSeen;
+        private bool _srvSent, _srvDirty = true, _srvPicked;
+        private long _srvAskMs = long.MinValue;
+        private uint _srvKey;                                           // 고른 서버: 0 = Gateway, 그 밖은 존 번호
+        private readonly List<uint> _srvKeys = new List<uint>();        // 고르기 상자 항목마다의 키
+        private readonly List<string[]> _srvLeft = new List<string[]>(), _srvRight = new List<string[]>();     // {이름, 값} 줄(왼쪽/오른쪽 열)
+        private const int ServerRows = 11;
+        public const long ServerRefreshMs = 2000;                       // 서버 설정 탭을 보는 동안 상태(인원, 몬스터 수, 가동 시간)를 다시 받는 간격
+
+        private void BuildServerPage()
+        {
+            UiPanel p = _pages[ServerPage];
+            _srvBox = new UiSelectBox(new UiRect(0, 0, PageW - 128, 28)) { Placeholder = "서버를 기다리는 중", MaxRows = 8 };
+            _srvBox.Changed = delegate (int i) { if (i >= 0 && i < _srvKeys.Count) { _srvKey = _srvKeys[i]; _srvPicked = true; _srvDirty = true; } };
+            p.Add(_srvBox);
+            p.Add(new UiButton("새로 고침", new UiRect(PageW - 120, 2, 120, 24), delegate { RequestServerInfo(true); }));
+            _srvHead = new UiLabel("", new UiRect(0, 34, PageW, 20), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, false, true));
+            _srvHead.TextFn = delegate { return ServerHead(); };
+            p.Add(_srvHead);
+            float y0 = 60f, pitch = 26f, half = PageW / 2f;
+            for (int i = 0; i < ServerRows; ++i) { AddServerRow(p, 0f, y0 + i * pitch, half - 8f, i, true); AddServerRow(p, half + 8f, y0 + i * pitch, half - 8f, i, false); }
+            _srvNote = new UiLabel("", new UiRect(0, y0 + ServerRows * pitch + 4f, PageW, 34), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, false, true));
+            _srvNote.TextFn = delegate { return ServerNote(); };
+            p.Add(_srvNote);
+            BuildServerRows();
+        }
+
+        private void AddServerRow(UiPanel p, float x, float y, float w, int i, bool left)
+        {
+            UiLabel n = new UiLabel("", new UiRect(x, y, 112, 24), new UiTextStyle(12, UiTheme.TextDim));
+            n.TextFn = delegate { return ServerRowText(left, i, 0); };
+            p.Add(n);
+            UiLabel v = new UiLabel("", new UiRect(x + 112, y, w - 112, 24), new UiTextStyle(13, UiTheme.Text, UiAlign.Left, true));
+            v.TextFn = delegate { return ServerRowText(left, i, 1); };
+            p.Add(v);
+        }
+
+        private string ServerRowText(bool left, int i, int k) { List<string[]> l = left ? _srvLeft : _srvRight; return i < l.Count ? l[i][k] : ""; }
+
+        private static void Row(List<string[]> l, string name, string value) { l.Add(new[] { name, value }); }
+        private static string OnOff(bool on) { return on ? "켜짐" : "꺼짐"; }
+        private static string F0(float v) { return v.ToString("0.#", CultureInfo.InvariantCulture); }
+        private static string ZoneKindName(byte k) { return k == 1 ? "필드" : k == 2 ? "마을" : k == 3 ? "던전" : k.ToString(CultureInfo.InvariantCulture); }
+        private static string ServerTime(ulong unix) { return unix == 0 ? "-" : new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(unix).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture); }
+        private static string Addr(string ip, uint port) { return string.IsNullOrEmpty(ip) ? "-" : ip + ":" + port.ToString(CultureInfo.InvariantCulture); }
+        private static string Ms(uint us) { return (us / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " ms"; }
+
+        /// <summary>가동 시간 글: 1일 2시간 3분 4초(앞의 0 단위는 생략).</summary>
+        public static string Uptime(uint sec)
+        {
+            uint d = sec / 86400, h = sec / 3600 % 24, m = sec / 60 % 60, s = sec % 60;
+            string t = d > 0 ? d + "일 " + h + "시간 " + m + "분 " + s + "초" : h > 0 ? h + "시간 " + m + "분 " + s + "초" : m > 0 ? m + "분 " + s + "초" : s + "초";
+            return t;
+        }
+
+        private GwServerListRes ListOk { get { return _lst != null && _lst.Ok ? _lst : null; } }
+        private ZcServerInfoRes ZoneOk { get { return _srv != null && _srv.Ok ? _srv : null; } }
+
+        /// <summary>지금 들어가 있는 존 번호: 서버 목록 창구가 알면 그 값, 아니면 존 서버가 알려 준 번호.</summary>
+        private uint MyZone
+        {
+            get
+            {
+                IUiServerListSource ls = _src as IUiServerListSource;
+                if (ls != null && ls.MyZoneId != 0) return ls.MyZoneId;
+                return ZoneOk != null ? ZoneOk.ZoneId : 0;
+            }
+        }
+
+        /// <summary>고르기 상자의 항목과 고른 서버를 최신 결과에 맞춘다. 사용자가 고른 적이 없으면 접속한 존을 고른다.</summary>
+        private void RebuildServerItems()
+        {
+            GwServerListRes L = ListOk; ZcServerInfoRes Z = ZoneOk;
+            IUiServerListSource ls = _src as IUiServerListSource;
+            uint mine = MyZone;
+            _srvKeys.Clear(); _srvBox.Items.Clear();
+            if (L != null)
+            {
+                string addr = ls != null ? ls.ConnectedAddress : "";
+                _srvKeys.Add(0); _srvBox.Items.Add("게이트웨이   " + (string.IsNullOrEmpty(addr) ? Addr(L.ClientIp, L.ClientPort) : addr));
+                foreach (GwServerListEntry z in L.Zones)
+                {
+                    _srvKeys.Add(z.ZoneId);
+                    _srvBox.Items.Add("존 " + z.ZoneId + "   " + z.Name + "   (" + ZoneKindName(z.Kind) + ")   " + Addr(z.Ip, z.Port) + (z.ZoneId == mine ? "   ◀ 접속 중" : ""));
+                }
+            }
+            else if (Z != null) { _srvKeys.Add(Z.ZoneId); _srvBox.Items.Add("존 " + Z.ZoneId + "   " + Z.Name + "   (" + ZoneKindName(Z.Kind) + ")   ◀ 접속 중"); }
+            int idx = _srvPicked ? _srvKeys.IndexOf(_srvKey) : -1;
+            if (idx < 0) idx = _srvKeys.IndexOf(mine);
+            if (idx < 0 && _srvKeys.Count > 0) idx = 0;
+            _srvBox.Selected = idx;
+            _srvKey = idx >= 0 ? _srvKeys[idx] : 0;
+            _srvBox.Placeholder = _lst == null && _srv == null ? "서버를 기다리는 중" : "서버 정보를 받을 수 없습니다";
+        }
+
+        /// <summary>고른 서버의 {이름, 값} 줄을 만든다. 받은 것이 없으면 접속한 존의 줄 이름만 "-" 값으로 보인다.</summary>
+        private void BuildServerRows()
+        {
+            _srvLeft.Clear(); _srvRight.Clear();
+            GwServerListRes L = ListOk; ZcServerInfoRes Z = ZoneOk;
+            if (L != null && _srvKey == 0)
+            {
+                IUiServerListSource ls = _src as IUiServerListSource;
+                string conn = ls != null ? ls.ConnectedAddress : "";
+                Row(_srvLeft, "서버", L.Name); Row(_srvLeft, "접속한 주소", string.IsNullOrEmpty(conn) ? "-" : conn);
+                Row(_srvLeft, "클라이언트 포트", Addr(L.ClientIp, L.ClientPort)); Row(_srvLeft, "존 서버 포트", Addr(L.ZoneIp, L.ZonePort));
+                Row(_srvLeft, "접속 클라이언트", L.Clients + " / " + L.MaxClients); Row(_srvLeft, "연결된 존 서버", L.ZoneSessions + " / " + L.MaxZoneSessions);
+                Row(_srvLeft, "가동 시간", Uptime(L.UptimeSec)); Row(_srvLeft, "서버 시각(UTC)", ServerTime(L.ServerUnix));
+                Row(_srvRight, "계정 인증", OnOff(L.Has(GwServerListRes.FlagAccountAuth))); Row(_srvRight, "존 서버 인증", OnOff(L.Has(GwServerListRes.FlagZoneAuth)));
+                Row(_srvRight, "하트비트 제한", L.HeartbeatTimeoutMs + " ms"); Row(_srvRight, "클라 초당 패킷", L.ClientMaxPacketsPerSec == 0 ? "제한 없음" : L.ClientMaxPacketsPerSec.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            uint key = L == null && Z != null ? Z.ZoneId : _srvKey;
+            GwServerListEntry e = L != null && key != 0 ? L.Zone(key) : null;
+            ZcServerInfoRes d = Z != null && Z.ZoneId == key ? Z : null;
+            if (d != null || e == null)
+            {
+                // 접속한 존: 설정과 지금 상태 전부. 받은 것이 없으면 이름만 보인다.
+                Row(_srvLeft, "서버 이름", d != null ? d.Name : "-"); Row(_srvLeft, "존", d != null ? d.ZoneId + "  (" + ZoneKindName(d.Kind) + ")" : "-");
+                if (e != null) Row(_srvLeft, "주소", Addr(e.Ip, e.Port));
+                Row(_srvLeft, "접속 인원", d != null ? d.Players + " / " + (d.Capacity == 0 ? "제한 없음" : d.Capacity.ToString(CultureInfo.InvariantCulture)) : "-");
+                Row(_srvLeft, "몬스터 수", d != null ? d.Monsters + " / 최대 " + d.MaxMonsters : "-"); Row(_srvLeft, "가동 시간", d != null ? Uptime(d.UptimeSec) : "-");
+                Row(_srvLeft, "서버 시각(UTC)", d != null ? ServerTime(d.ServerUnix) : "-");
+                Row(_srvLeft, "입장 최소 레벨", d != null ? (d.EntryMinLevel == 0 ? "제한 없음" : d.EntryMinLevel.ToString(CultureInfo.InvariantCulture)) : "-");
+                Row(_srvLeft, "영역", d != null ? F0(d.MinX) + "," + F0(d.MinY) + " ~ " + F0(d.MaxX) + "," + F0(d.MaxY) : "-");
+                Row(_srvLeft, "시작 위치", d != null ? F0(d.SpawnX) + ", " + F0(d.SpawnY) : "-");
+                Row(_srvRight, "틱 간격", d != null ? d.TickMs + " ms" : "-"); Row(_srvRight, "몬스터 판단 간격", d != null ? d.MonsterThinkMs + " ms" : "-");
+                Row(_srvRight, "AOI 칸 크기", d != null ? F0(d.CellSize) : "-"); Row(_srvRight, "부활 대기", d != null ? d.RespawnDelayMs + " ms" : "-");
+                Row(_srvRight, "부활 무적", d != null ? d.RespawnInvulnMs + " ms" : "-");
+                Row(_srvRight, "메트릭 주기", d != null ? (d.MetricsMs == 0 ? "남기지 않음" : d.MetricsMs + " ms") : "-");
+                Row(_srvRight, "자유 PvP", d != null ? OnOff(d.Has(ZcServerInfoRes.FlagPvp)) : "-"); Row(_srvRight, "결투 신청", d != null ? OnOff(d.Has(ZcServerInfoRes.FlagDuel)) : "-");
+                Row(_srvRight, "요청 빈도 제한", d != null ? OnOff(d.Has(ZcServerInfoRes.FlagGuard)) : "-"); Row(_srvRight, "관리 명령", d != null ? OnOff(d.Has(ZcServerInfoRes.FlagAdmin)) : "-");
+                return;
+            }
+            // 다른 존(또는 설정을 못 받은 접속 존): Gateway 가 아는 것만
+            Row(_srvLeft, "서버 이름", e.Name); Row(_srvLeft, "존", e.ZoneId + "  (" + ZoneKindName(e.Kind) + ")"); Row(_srvLeft, "주소", Addr(e.Ip, e.Port));
+            Row(_srvLeft, "접속 인원", e.Active + " / " + (e.Capacity == 0 ? "제한 없음" : e.Capacity.ToString(CultureInfo.InvariantCulture))); Row(_srvLeft, "보고 인원", e.Reported.ToString(CultureInfo.InvariantCulture));
+            Row(_srvRight, "마지막 틱", Ms(e.LastTickUs)); Row(_srvRight, "최대 틱", Ms(e.MaxTickUs));
+            Row(_srvRight, "하트비트", (e.HeartbeatAgeMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "초 전");
+        }
+
+        private string ServerHead()
+        {
+            IUiServerInfoSource src = _src as IUiServerInfoSource;
+            if (src == null) return "이 창구는 서버 설정을 받을 수 없습니다";
+            GwServerListRes L = ListOk; ZcServerInfoRes Z = ZoneOk;
+            if (_srv == null && _lst == null) return _srvSent ? "서버에 물어보는 중…" : "서버에 연결되어 있지 않습니다";
+            if (L == null && Z == null) return "이 서버는 관리 명령이 꺼져 있어 설정을 보여 주지 않습니다 (AdminCommands)";
+            if (L != null && _srvKey == 0) return "게이트웨이  (연결된 존 서버 " + L.ZoneSessions + "곳)";
+            if (Z != null && Z.ZoneId == (L == null ? Z.ZoneId : _srvKey)) return "접속한 서버: " + Z.Name + "  (존 " + Z.ZoneId + ")";
+            GwServerListEntry e = L != null ? L.Zone(_srvKey) : null;
+            return e != null ? "존 " + e.ZoneId + "  " + e.Name + (e.ZoneId == MyZone ? "  (접속 중, 설정은 관리 명령이 꺼져 있어 숨김)" : "  (Gateway 가 아는 정보만)") : "";
+        }
+
+        private string ServerNote()
+        {
+            string a = "서버의 관리 명령(AdminCommands)이 켜져 있어야 볼 수 있습니다(Gateway 목록은 Gateway 설정, 존 설정은 존 서버 설정). 비밀값(AuthSecret)은 보내지 않습니다.";
+            if (ListOk == null) return a;
+            return a + "\n존 서버 주소는 Gateway 가 본 연결 주소(포트는 존 서버가 연결한 쪽 포트)입니다. 다른 존의 설정은 그 존에 들어가야 볼 수 있습니다.";
+        }
+
+        /// <summary>서버 설정을 다음 프레임에 바로 다시 요청하게 한다(탭을 열 때, [새로 고침]).</summary>
+        private void RequestServerInfo(bool now) { _srvAskMs = long.MinValue; }
+
+        /// <summary>서버 설정 탭의 매 프레임 일: 새 결과를 받고, 보는 동안 2 초마다 다시 요청한다.</summary>
+        public void ServerTick(long now)
+        {
+            IUiServerInfoSource src = _src as IUiServerInfoSource;
+            if (src == null) return;
+            IUiServerListSource ls = _src as IUiServerListSource;
+            int seq; ZcServerInfoRes r = src.ServerInfo(out seq);
+            if (seq != _srvSeen) { _srvSeen = seq; _srv = r; _srvDirty = true; }
+            if (ls != null) { int q; GwServerListRes l = ls.ServerList(out q); if (q != _lstSeen) { _lstSeen = q; _lst = l; _srvDirty = true; } }
+            if (_srvAskMs == long.MinValue || now - _srvAskMs >= ServerRefreshMs)
+            {
+                bool a = src.SendServerInfo(), b = ls != null && ls.SendServerList();
+                _srvSent = a || b; _srvAskMs = now;
+            }
+            if (_srvDirty) { _srvDirty = false; RebuildServerItems(); BuildServerRows(); }
+        }
+
+        /// <summary>서버 설정 탭 시험용 접근: 마지막으로 받은 서버 설정/목록(없으면 null), 머리 글, 고르기 상자.</summary>
+        public ZcServerInfoRes ServerInfoShown { get { return _srv; } }
+        public GwServerListRes ServerListShown { get { return _lst; } }
+        public string ServerHeadText { get { return ServerHead(); } }
+        public UiSelectBox ServerSelect { get { return _srvBox; } }
+
         // ---- 전투력 탭: 입력(레벨/판다/계급/스킬 수/가중치)을 고르고 값을 바꾸면 서버가 계산 과정을 돌려준다(읽기 전용) ----
-        private const int ItemPage = 2, PetPage = 3, OtherPage = 4, MailPage = 5, SimPage = 6;      // 탭 순서(TabNames)와 같다. 장비는 따로 탭이 없고 아이템 탭의 "장비" 분류가 쓴다
+        private const int ItemPage = 2, PetPage = 3, OtherPage = 4, MailPage = 5, SimPage = 6, ServerPage = 7;      // 탭 순서(TabNames)와 같다. 장비는 따로 탭이 없고 아이템 탭의 "장비" 분류가 쓴다
         private int _eqSlotSel;
         private int _eqItem;                                                       // 가방에서 고른 장비의 단계(0 = 고르지 않음)
         private UiSelectBox _eqTier;
@@ -1468,6 +1700,7 @@ namespace GameViewer.Core.Ui
         public override void OnUpdate(UiContext ctx)
         {
             base.OnUpdate(ctx);
+            if (_pages != null && _srvHead != null && _pages[ServerPage].Visible) ServerTick(ctx.NowMs);
             if (_pages == null || _simField == null || !_pages[SimPage].Visible) return;
             SimTick(ctx.NowMs);
         }

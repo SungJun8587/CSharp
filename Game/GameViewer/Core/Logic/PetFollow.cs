@@ -214,7 +214,7 @@ namespace GameViewer.Core.Logic
                 _modeT += dt;                                                                    // 네 발로 한참 걷다가 잠깐 엉덩이로 걷고, 다시 네 발로: 길이는 매번 조금씩 다르다
                 float hr = ((_modeN * 2654435761u) >> 8 & 0xFFFF) / 65535f, dur = _scoot ? 2.2f + 1.6f * hr : 5f + 4f * hr;
                 if (_modeT > dur) { _scoot = !_scoot; _modeT = 0f; ++_modeN; }
-                _ph += step / (_style > 0.5f ? PetLimbs.WaddleStrideLen : PetLimbs.StrideLen) * TwoPi;
+                _ph += step / (_style > 0.5f ? PetLimbs.WaddleStrideLen : PetLimbs.StrideLen(speed)) * TwoPi;
                 float ph = _ph, wob = (float)Math.Sin(ph);                                       // 몸의 흔들림도 발걸음에 맞춘다: 발과 몸이 따로 놀지 않게
                 l.Roll = (0.07f + 0.06f * _style) * wob; l.Hop = (0.05f - 0.01f * _style) * Math.Abs(wob); l.Pitch = 0.06f; l.Nod = 0.05f * wob; l.Moving = true;
             }

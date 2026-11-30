@@ -655,7 +655,7 @@ namespace GameViewer.Tests
 
             Click(m, list.AbsBounds.X + 30, list.AbsBounds.Y + 20);
             T.Check(box.Mails[0].Read && box.Unread == 2, "opening a mail marks it read");
-            T.Check(w.ClaimButton.Visible && w.ClaimButton.Enabled && w.Attach.Visible, "mail with attachments shows the claim UI");
+            T.Check(w.ClaimButton.Visible && w.ClaimButton.Enabled && w.Rewards.Visible && w.RewardRows.Count == 3, "mail with attachments shows the claim UI");
             uint pot = bag.CountOf(1003); ulong gold = wal.Get(1), dia = wal.Get(2);
             ClickW(m, w.ClaimButton);
             T.Check(bag.CountOf(1003) == pot + 5 && wal.Get(1) == gold + 5000 && wal.Get(2) == dia + 30, "claim gives items and currencies");
@@ -687,6 +687,38 @@ namespace GameViewer.Tests
             int s0 = list.Selected; m.KeyDown(40);
             T.Check(list.Selected == Math.Min(s0 + 1, box.Mails.Count - 1), "arrow down moves the mail selection (" + s0 + " -> " + list.Selected + ")");
             Dump(m, "mail");
+        }
+
+        /// <summary>상세 보상 목록: 패키지(즉시/레벨 보상)와 재화가 섞인 단품 우편이 구역 제목/Lv 표시/재화 줄로 나온다.</summary>
+        public static void MailDetailScreen()
+        {
+            Core.Data.GameData data = new Core.Data.GameData();
+            Core.Data.ShopPackageRow pk = new Core.Data.ShopPackageRow { Id = 2, Name = "영웅 성장 패키지", Desc = "구매하면 영웅이 레벨 5, 10, 15... 50에 이를 때마다 보상을 받을 수 있습니다. 이미 지난 레벨의 보상은 구매 직후 바로 받을 수 있습니다." };
+            pk.Rewards.Add(new Core.Data.ShopPackageRewardRow { No = 1, ItemId = 1001, Count = 30 });
+            pk.Rewards.Add(new Core.Data.ShopPackageRewardRow { No = 2, CurrencyId = 3, Count = 10 });
+            pk.Rewards.Add(new Core.Data.ShopPackageRewardRow { No = 3, Level = 5, ItemId = 1003, Count = 2 });
+            pk.Rewards.Add(new Core.Data.ShopPackageRewardRow { No = 4, Level = 10, CurrencyId = 3, Count = 30 });
+            pk.Rewards.Add(new Core.Data.ShopPackageRewardRow { No = 5, Level = 15, ItemId = 1005, Count = 5 });
+            data.ShopPackages.Add(pk);
+            UiMailbox box = new UiMailbox();
+            Core.Protocol.MailEntry pe = new Core.Protocol.MailEntry { MailId = 1, Kind = Core.Protocol.MailKind.Package, ReceivedAt = 1_800_000_000, ExpireAt = 1_800_000_000 + 29 * 86400, Title = "[시험] 테스트 우편", Body = "관리 도구에서 보낸 시험 우편입니다." };
+            pe.Rewards.Add(new KeyValuePair<uint, uint>(2, 1));
+            Core.Protocol.MailEntry ie = new Core.Protocol.MailEntry { MailId = 2, Kind = Core.Protocol.MailKind.Item, ReceivedAt = 1_800_000_000, ExpireAt = 1_800_000_000 + 2 * 86400, Title = "점검 보상", Body = "서버 점검 보상입니다.\n불편을 드려 죄송합니다." };
+            ie.Rewards.Add(new KeyValuePair<uint, uint>(1003, 5)); ie.Rewards.Add(new KeyValuePair<uint, uint>(Core.Protocol.MailEntry.CurrencyKey(1), 250000)); ie.Rewards.Add(new KeyValuePair<uint, uint>(Core.Protocol.MailEntry.CurrencyKey(3), 30)); ie.Rewards.Add(new KeyValuePair<uint, uint>(2002, 1));
+            box.Mails.Add(ServerMailBackend.Convert(pe, 1_800_000_100, data, Cat)); box.Mails.Add(ServerMailBackend.Convert(ie, 1_800_000_100, data, Cat));
+            UiManager m = NewManager();
+            MailWindow w = (MailWindow)m.Show(new MailWindow(box, Cat, new LocalMailBackend(box, DemoBag(), DemoWallet())));
+            Click(m, w.List.AbsBounds.X + 30, w.List.AbsBounds.Y + 20);
+            T.Check(w.RewardRows.Count == 8 && w.RewardRows[0].Kind == UiMailRow.Package && w.RewardRows[1].Kind == UiMailRow.Section && w.RewardRows[4].Kind == UiMailRow.Section && w.RewardRows[5].Level == 5, "package detail: name, immediate section, level section with Lv rows (" + w.RewardRows.Count + ")");
+            Dump(m, "mail_package");
+            Click(m, w.List.AbsBounds.X + 30, w.List.AbsBounds.Y + 62 + 20);
+            T.Check(w.RewardRows.Count == 4 && w.RewardRows[1].IsCurrency && w.RewardRows[1].Count == 250000 && w.Rewards.Visible, "item mail detail lists items and currencies");
+            Dump(m, "mail_items");
+            ClickW(m, w.ClaimButton);
+            Dump(m, "mail_items_claimed");
+            UiMailbox none = new UiMailbox();
+            MailWindow e = (MailWindow)NewManager().Show(new MailWindow(none, Cat, new LocalMailBackend(none, DemoBag(), DemoWallet())));
+            T.Check(!e.Rewards.Visible && !e.ClaimButton.Visible, "empty mailbox: no reward card");
         }
 
         // ---------------------------------------------------------------- 환경설정

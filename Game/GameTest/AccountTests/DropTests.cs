@@ -24,7 +24,7 @@ internal static class DropTests
         for (DirectoryInfo? d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
             string p = Path.Combine(d.FullName, "GameData");
-            if (File.Exists(Path.Combine(p, "Drop.json")))
+            if (File.Exists(Path.Combine(p, "DropGroup.json")))
                 return p;
         }
         return null;
@@ -41,7 +41,7 @@ internal static class DropTests
             Program.Check("드롭: 데이터 로드", false);
             return;
         }
-        Program.Check("드롭: Drop.json 로드(Rolls 포함, 검증 통과)", table.EntryCount > 0);
+        Program.Check("드롭: DropGroup.json 로드(택일/독립/Rolls 포함, 검증 통과)", table.EntryCount > 0);
 
         // 대나무 줄: 모든 일반 몬스터에 일반(5001)/황금(5002) 대나무가 있고, 일반은 한 번에 여러 개가 떨어질 수 있다(Rolls > 1).
         IReadOnlyList<DropEntry>? slime = table.Find(1);
@@ -59,6 +59,28 @@ internal static class DropTests
             foreach (DropEntry e in potion)
                 if (e.ItemId == 1004) oldRowsKeepOneRoll = e.Rolls == 1;
         Program.Check("드롭: 기존 줄은 Rolls 1이라 동작이 그대로", oldRowsKeepOneRoll);
+
+        // 택일: HP/MP/캡슐은 한 번의 사망에 최대 하나이므로 택일 행이고(독립 줄에는 없다), 구간 합이 1000 이하이며 수량은 1개다.
+        IReadOnlyList<DropEntry>? pick = table.FindPick(1);
+        uint pickSum = 0;
+        bool pickOk = pick != null && pick.Count == 3, none = true;
+        if (pick != null)
+            foreach (DropEntry e in pick) { pickSum += e.ChancePermille; pickOk &= e.MinCount == 1 && e.MaxCount == 1 && (e.ItemId == 1001 || e.ItemId == 1002 || e.ItemId == 1201); }
+        foreach (DropEntry e in slime ?? new List<DropEntry>())
+            none &= e.ItemId != 1001 && e.ItemId != 1002 && e.ItemId != 1201;
+        Program.Check("드롭: 슬라임은 HP/MP/캡슐 택일(합 1000 이하, 1개)이고 대나무는 따로 굴린다", pickOk && pickSum <= 1000 && none);
+        IReadOnlyList<DropEntry>? boss = table.FindPick(122);
+        Program.Check("드롭: 보스는 캡슐을 택일로 높은 확률로 준다", boss != null && boss.Count == 1 && boss[0].ItemId == 1201 && boss[0].ChancePermille > pick![2].ChancePermille);
+
+        // 택일 검증: 합이 1000을 넘으면 거부, 1000이면 통과.
+        DropData pv = new DropData();
+        pv.AddPick(2, new DropEntry { ItemId = 1001, ChancePermille = 600, MinCount = 1, MaxCount = 1 });
+        pv.AddPick(2, new DropEntry { ItemId = 1002, ChancePermille = 401, MinCount = 1, MaxCount = 1 });
+        Program.Check("택일 검증: 합이 1000을 넘으면 거부", !pv.Validate(monsters, out _));
+        pv = new DropData();
+        pv.AddPick(2, new DropEntry { ItemId = 1001, ChancePermille = 600, MinCount = 1, MaxCount = 1 });
+        pv.AddPick(2, new DropEntry { ItemId = 1002, ChancePermille = 400, MinCount = 1, MaxCount = 1 });
+        Program.Check("택일 검증: 합이 1000이면 통과", pv.Validate(monsters, out _));
 
         // 검증: Rolls 0 과 상한 초과는 거부, 상한 값은 통과.
         DropData v = new DropData();

@@ -23,6 +23,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private readonly HeroData _heroes;
     private readonly MonsterSystem _monsters;
     private readonly BossSystem? _bosses;
+    private readonly BossData? _bossData;
     private readonly DropSystem _drops;
     private readonly LevelData _levels;
     private readonly CurrencyData _currencies;
@@ -78,6 +79,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         _heroes = heroData ?? HeroData.MakeDefault();
         _monsters = new MonsterSystem(this, monsterData, monsterConfig);
         _monsters.SetSkillData(_heroes);        // 몬스터 스킬(Monster 시트의 SkillId)은 영웅과 같은 스킬 시트를 쓴다
+        _bossData = bossData;
         if (bossData != null)
         {
             _bosses = new BossSystem(this, _monsters, bossData, _heroes, monsterData);
@@ -720,6 +722,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)AdminPacketType.Req:
                     HandleAdmin(player, packet);
                     break;
+                case (ZonePacketType)ServerInfoPacketType.Req:
+                    HandleServerInfo(player, packet);
+                    break;
                 case (ZonePacketType)CombatSimPacketType.Req:
                     HandleCombatSim(player, packet);
                     break;
@@ -743,6 +748,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                     break;
                 case (ZonePacketType)DuelPacketType.Req:
                     HandleDuel(player, packet);
+                    break;
+                case (ZonePacketType)TeleportPacketType.Req:
+                    HandleTeleport(player, packet);
                     break;
                 case ZonePacketType.ZcPingReq:
                 {
@@ -776,11 +784,11 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         ZonePacketType.ZcPickupReq => RequestKind.Pickup,
         ZonePacketType.ZcPingReq => RequestKind.Ping,
         ZonePacketType.ZcChatReq => RequestKind.Chat,
-        (ZonePacketType)ItemPacketType.UseReq => RequestKind.Item,
+        (ZonePacketType)ItemPacketType.UseReq or (ZonePacketType)TeleportPacketType.Req => RequestKind.Item,
         (ZonePacketType)DuelPacketType.Req => RequestKind.Duel,
         (ZonePacketType)SkillBookPacketType.BuyReq or (ZonePacketType)SkillBookPacketType.EquipReq => RequestKind.Purchase,
         (ZonePacketType)PetPacketType.BuyReq or (ZonePacketType)PetPacketType.EquipReq => RequestKind.Purchase,       // 구매/장착은 Purchase 묶음의 빈도 제한을 나눠 쓴다
-        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)BagPacketType.ExpandReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
+        (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)BagPacketType.ExpandReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)ServerInfoPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
         (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.Purchase,       // 우편도 Purchase 묶음
         (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.Purchase,     // 패키지/상점 상태도 Purchase 묶음
         (ZonePacketType)AttendancePacketType.Req or (ZonePacketType)AttendancePacketType.StateReq => RequestKind.Purchase,     // 출석도 Purchase 묶음

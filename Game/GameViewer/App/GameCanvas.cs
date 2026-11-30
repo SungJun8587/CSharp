@@ -13,6 +13,7 @@ using GameViewer.Core.Audio;
 using GameViewer.Core.Data;
 using GameViewer.Core.Logic;
 using GameViewer.Core.Net;
+using GameViewer.Core.Protocol;
 using GameViewer.Core.Ui;
 using GameViewer.Core.World;
 using Core.Ui;
@@ -709,6 +710,12 @@ namespace GameViewer.App
             UpdateMouse(e.X, e.Y);
             long now = Now;
             if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
+            if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_view).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 이동을 멈추지 않고 요청한다(도착하면 이동이 스스로 끝난다)
+            if (e.Button == MouseButtons.Left && !_view.MapOpen)          // 물약 칸: 자동 사용이 꺼져 있으면 눌러서 바로 쓴다(자동이면 아무 일도 없다)
+            {
+                int pk = PotionSlotAt(e.X, e.Y);
+                if (pk >= 0) { if (!HudRenderer.PotionAuto(_view, pk)) UsePotion(pk == 0, now); return; }
+            }
             bool itemCarry = _itemResume; _itemResume = false;
             _clickResume = _rush.Active && _rush.ResumeAuto;                           // 이동 단계('대기')에서 땅을 다시 찍으면 새 지점으로 이어 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
@@ -803,7 +810,7 @@ namespace GameViewer.App
             _view.HoverId = hover != null ? hover.Id : 0;
             NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
             _view.HoverNpcId = hn != null ? hn.Id : 0;
-            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
+            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || (PotionSlotAt(e.X, e.Y) >= 0 && !HudRenderer.PotionAuto(_view, PotionSlotAt(e.X, e.Y))) || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -811,6 +818,14 @@ namespace GameViewer.App
                 _session.MoveTo(_view.MouseWorldX, _view.MouseWorldY, Now, false);
             }
             base.OnMouseMove(e);
+        }
+
+        /// <summary>(sx,sy) 아래의 물약 칸(0 체력, 1 마나), 없으면 -1.</summary>
+        private int PotionSlotAt(int sx, int sy)
+        {
+            if (_session.State != SessionState.InZone || _session.World.Self == null) return -1;
+            for (int k = 0; k < 2; ++k) if (HudRenderer.PotionSlotRect(_view, _session, k).Contains(sx, sy)) return k;
+            return -1;
         }
 
         /// <summary>스킬바에서 (sx,sy) 아래에 있는 스킬 칸 번호(1..), 없거나 기본 공격 칸이면 0.</summary>
@@ -1576,8 +1591,16 @@ namespace GameViewer.App
             if (!wasOn) _session.World.AddLog(now, 0, best != null ? "보스에게 돌진합니다 (" + (best.Boss != null ? best.Boss.Name : "보스") + ") - 다른 키나 클릭으로 멈춥니다" : "보스 출현 위치로 돌진합니다 - 다른 키나 클릭으로 멈춥니다");
         }
 
+        private int _seenTeleport;
+
         private void UpdateBossRush(long now)
         {
+            if (_session.World.TeleportSeq != _seenTeleport)                 // 순간이동 결과: 실패만 알린다(성공은 위치 보정으로 곧 도착 처리된다)
+            {
+                _seenTeleport = _session.World.TeleportSeq;
+                ZcTeleportRes tr = _session.World.LastTeleport;
+                if (tr != null && tr.Result != TeleportResult.Ok) _session.World.AddLog(now, 1, TeleportResult.Text(tr.Result));
+            }
             RushStep st = _rush.Update(now);
             if (_rush.BossId != 0 && _rush.Active) _view.SelectedId = _rush.BossId;
             switch (st)
@@ -1756,10 +1779,15 @@ namespace GameViewer.App
         {
             if (bm == null || !_session.CanAct) return;
             _npcWalkId = 0; _picker.Cancel();
-            bool resume = _pilot.Mode == PilotMode.Auto;
-            _rush.BeginSpot(now, resume, bm.Name, bm.X, bm.Y);
-            _pilot.SetAuto(false);
-            _session.World.AddLog(now, 0, bm.Name + " 위치로 갑니다 - 다른 키나 클릭으로 멈춥니다");
+            AskTeleport(bm.Name, delegate (bool tp)
+            {
+                if (!_session.CanAct) return;
+                bool resume = _pilot.Mode == PilotMode.Auto;
+                _rush.BeginSpot(Now, resume, bm.Name, bm.X, bm.Y);
+                _pilot.SetAuto(false);
+                _session.World.AddLog(Now, 0, bm.Name + " 위치로 갑니다 - 다른 키나 클릭으로 멈춥니다");
+                if (tp) TeleportScroll.Request(_session, _rush);
+            });
         }
 
         /// <summary>NPC 앞까지 자동으로 간다(안내 배너와 월드맵의 NPC 표시가 같이 쓴다). 도착하면 대화창이 열린다.</summary>
@@ -1767,10 +1795,24 @@ namespace GameViewer.App
         {
             if (np == null || !_session.CanAct) return;
             _npcWalkId = 0; _picker.Cancel();
-            bool resume = _pilot.Mode == PilotMode.Auto;
-            _rush.BeginNpc(now, resume, np, caption);
-            _pilot.SetAuto(false);
-            _session.World.AddLog(now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다");
+            AskTeleport(np.Name, delegate (bool tp)
+            {
+                if (!_session.CanAct) return;
+                bool resume = _pilot.Mode == PilotMode.Auto;
+                _rush.BeginNpc(Now, resume, np, caption);
+                _pilot.SetAuto(false);
+                _session.World.AddLog(Now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다");
+                if (tp) TeleportScroll.Request(_session, _rush);
+            });
+        }
+
+        /// <summary>NPC/보스로 이동하기 전에 순간이동 캡슐을 쓸지 정한다. 캡슐이 없으면 그냥 이동한다. 있으면 설정이 '자동 사용'이면 묻지 않고 쓰고, 아니면 확인창을 띄워 [사용]이면 쓰고 [그냥 이동]이면 걸어서 간다(Esc/X 는 이동을 취소한다).</summary>
+        private void AskTeleport(string target, Action<bool> go)
+        {
+            uint n = _session.World.ItemCount(TeleportScroll.ItemId);
+            if (n == 0) { go(false); return; }
+            if (_view.Settings.AutoTeleport) { go(true); return; }
+            UiDialog.Confirm(_ui, "순간이동", target + "까지 순간이동 캡슐을 사용하시겠습니까?\n(보유 " + n + "개)", "사용", delegate { go(true); }, false, "그냥 이동", delegate { go(false); });
         }
 
         /// <summary>현재 화면을 PNG 로 저장한다 (실행 폴더의 screenshots).</summary>

@@ -21,6 +21,7 @@ public sealed class ConsumableTemplate
     public uint PetExp;             // 사용하면 장착한 판다가 얻는 경험치 (0이면 없음)
     public uint CooldownMs;         // 사용 뒤 재사용 대기 (0이면 없음)
     public uint CooldownGroup;      // 재사용 대기를 나누는 묶음 (0이면 이 아이템만)
+    public bool Teleport;           // 순간이동 캡슐: 일반 사용(ZcItemUseReq)으로는 쓸 수 없고, NPC/보스에게 가는 중에 ZcTeleportReq 로 쓴다(다른 효과는 없다)
 
     /// <summary>재사용 대기를 기록하는 키. 그룹이 있으면 그룹 번호, 없으면 아이템 ID(그룹 번호와 겹치지 않게 상위 비트를 켠다).</summary>
     public ulong CooldownKey => CooldownGroup != 0 ? CooldownGroup : 0x100000000UL | ItemId;
@@ -51,7 +52,7 @@ public sealed class ConsumableData
                 error = $"consumable {t.ItemId}: hpHeal/mpHeal must be >= 0";
                 return false;
             }
-            if (t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0 && t.HeroExp == 0 && t.PetExp == 0)
+            if (!t.Teleport && t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0 && t.HeroExp == 0 && t.PetExp == 0)
             {
                 error = $"consumable {t.ItemId}: has no effect";
                 return false;

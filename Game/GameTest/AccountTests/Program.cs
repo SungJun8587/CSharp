@@ -32,6 +32,8 @@ public static class Program
         if (only == null || "attendance".Contains(only, StringComparison.OrdinalIgnoreCase)) AttendanceTests.Run();
         if (only == null || "admin".Contains(only, StringComparison.OrdinalIgnoreCase)) AdminTests.Run();
         if (only == null || "combatsim".Contains(only, StringComparison.OrdinalIgnoreCase)) CombatSimTests.Run();
+        if (only == null || "serverinfo".Contains(only, StringComparison.OrdinalIgnoreCase)) ServerInfoTests.Run();
+        if (only == null || "serverlist".Contains(only, StringComparison.OrdinalIgnoreCase)) ServerListTests.Run();
         if (only == null || "equip".Contains(only, StringComparison.OrdinalIgnoreCase)) EquipTests.Run();
         if (only == null || "equipdrop".Contains(only, StringComparison.OrdinalIgnoreCase)) EquipDropTests.Run();
         if (only == null || "accessory".Contains(only, StringComparison.OrdinalIgnoreCase)) AccessoryTests.Run();

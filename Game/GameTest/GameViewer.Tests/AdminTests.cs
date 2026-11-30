@@ -231,8 +231,9 @@ namespace GameViewer.Tests
             FakeAdmin src = new FakeAdmin();
             AdminWindow win = new AdminWindow(src, RankCatalog());
             m.Show(win); m.Update(1100);
-            T.Eq(7, win.Tabs.Tabs.Length, "seven tabs");
-            T.Eq("시험", win.Tabs.Tabs[6], "the combat power test tab is last");
+            T.Eq(8, win.Tabs.Tabs.Length, "eight tabs");
+            T.Eq("시험", win.Tabs.Tabs[6], "the combat power test tab is before the server tab");
+            T.Eq("서버 설정", win.Tabs.Tabs[7], "the server settings tab is last");
             T.Eq("아이템", win.Tabs.Tabs[2], "there is no equipment tab; equipment lives under the item tab");
 
             win.Tabs.Selected = 6; win.Tabs.Changed(6);
@@ -690,7 +691,7 @@ namespace GameViewer.Tests
             T.Check(win.Amount.AbsBounds.Y > 0 && c.HasText("값 / 수량"), "amount row is still drawn");
 
             // 단품: 아이템과 수량을 담는다(같은 아이템은 합친다)
-            T.Check(win.MailPickSelect.Items.Count == 15 && win.MailPickSelect.Items[0].StartsWith("1001") && win.MailPickSelect.Items[1].StartsWith("1002"), "item list is the catalog");
+            T.Check(win.MailPickSelect.Items.Count == 15 + 3 && win.MailPickSelect.Items[0].StartsWith("1001") && win.MailPickSelect.Items[1].StartsWith("1002"), "item list is the catalog");
             win.MailPickSelect.Pick(0); win.Amount.Set(7);
             T.Check(win.MailAddButton.Enabled, "add turns on once a reward is picked");
             win.MailAddButton.Click(); win.Amount.Set(5); win.MailAddButton.Click();
@@ -707,6 +708,13 @@ namespace GameViewer.Tests
             win.MailTitleSelect.Pick(1);
             win.MailSendButton.Click();
             T.Check(src.Mails.Count == 1 && src.Mails[0] == "Item,7,[운영] 점검 보상,1001,12;1002,3", "item mail is sent with the chosen days, title and rewards");
+            // 재화도 같이 담는다(목록의 아이템 뒤: 골드, 블루 다이아, 레드 다이아). 보낸 뒤에도 보상 목록은 그대로 남는다(아이템 2종)
+            win.MailPickSelect.Pick(15); win.Amount.Set(5000); win.MailAddButton.Click();
+            T.Check(win.MailRewards.Count == 3 && MailEntry.IsCurrencyKey(win.MailRewards[2].Key) && MailEntry.CurrencyOf(win.MailRewards[2].Key) == 1 && win.MailRewards[2].Value == 5000 && win.MailList.Items[2].Contains("골드") && win.MailList.Right[2] == "5,000", "gold can be added as a reward");
+            win.Amount.Set(2000000000L); win.MailAddButton.Click();
+            T.Check(win.MailRewards[2].Value == 999999999, "currency amount is capped at that currency's maximum");
+            win.MailPickSelect.Pick(16); win.Amount.Set(100); win.MailAddButton.Click(); win.MailPickSelect.Pick(17); win.Amount.Set(100); win.MailAddButton.Click();
+            T.Check(win.MailRewards.Count == 5 && MailEntry.CurrencyOf(win.MailRewards[3].Key) == 2 && MailEntry.CurrencyOf(win.MailRewards[4].Key) == 3, "blue and red diamonds can be added too");
             win.MailDaySelect.Pick(4);
             T.Eq(0, (int)win.MailDays, "unlimited is 0 days");
             win.MailSendButton.Click();

@@ -135,6 +135,11 @@ namespace GameViewer.Tests
             T.Run("admin: larger window and grouped combat tab", AdminClientTests.SimLayout);
             T.Run("admin: typing in the amount box", AdminClientTests.AmountTyping);
             T.Run("admin: mail tab", AdminClientTests.MailTab);
+            T.Run("admin: server info packet", ServerInfoTests.Packet);
+            T.Run("admin: server settings tab", ServerInfoTests.Tab);
+            T.Run("admin: server list packet", ServerInfoTests.ListPacket);
+            T.Run("admin: server tab picks a server", ServerInfoTests.ServerPick);
+            T.Run("settings: auto teleport lives under the item tab", ServerInfoTests.TeleportSetting);
             T.Run("mail: packets", MailClientTests.Packets);
             T.Run("mail: text", MailClientTests.Text);
             T.Run("mail: model", MailClientTests.Model);
@@ -173,6 +178,10 @@ namespace GameViewer.Tests
             T.Run("demo: client commands", DemoTests.ClientCommandsReachTheSimulator);
             T.Run("demo: dead cannot act", DemoTests.DeadCannotAct);
             T.Run("attendance: packets", AttendanceViewTests.Packets);
+            T.Run("teleport: packets", TeleportTests.Packets);
+            T.Run("teleport: world applies", TeleportTests.WorldApplies);
+            T.Run("teleport: data and text", TeleportTests.DataAndText);
+            T.Run("teleport: applicable", TeleportTests.Applicable);
             T.Run("attendance: world", AttendanceViewTests.WorldApplies);
             T.Run("attendance: data", AttendanceViewTests.DataTable);
             T.Run("attendance: window", AttendanceViewTests.Window);
@@ -341,6 +350,7 @@ namespace GameViewer.Tests
             T.Run("map: chunk seams", MapTests.Seams);
             T.Run("map: attach to zone data", MapTests.Attach);
             T.Run("ui: mail", UiTests.MailScreen);
+            T.Run("ui: mail detail", UiTests.MailDetailScreen);
             T.Run("ui: settings", UiTests.SettingsScreen);
             T.Run("ui: dock", UiTests.DockBar);
             T.Run("model3d: loader", Model3DTests.Loader);

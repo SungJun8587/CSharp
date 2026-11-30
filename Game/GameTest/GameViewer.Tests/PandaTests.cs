@@ -240,12 +240,46 @@ namespace GameViewer.Tests
             bool threw = false; try { bad.AttachLimbs(File.ReadAllBytes(Path.Combine(dir, "panda_play.limbs"))); } catch (InvalidDataException) { threw = true; }
             T.Check(threw == (bad.VertexCount != m.VertexCount), "a limbs file for another mesh is rejected");
 
-            float[] ang = new float[9];
+            float[] ang = new float[13];
             GameViewer.Core.Logic.PetLimbs.Angles(0.05f, 0f, 0f, 1.3f, ang);
-            T.Check(ang[0] == 0 && ang[1] == 0 && ang[2] == 0 && ang[3] == 0 && ang[4] == 1f, "sitting: limbs untouched");
-            GameViewer.Core.Logic.PetLimbs.Angles(1.1f, 1f, 0f, 0.7f, ang);
-            T.Check(Math.Abs((ang[0] - ang[1]) + (ang[3] - ang[2])) > 0.5f && Math.Abs(ang[0] + ang[1] - 2 * (0.40f - 1.1f)) < 1e-4f, "stance is shared and swings are opposite: " + ang[0] + "," + ang[1]);
-            T.Check(Math.Sign(ang[0] - ang[1]) == Math.Sign(ang[3] - ang[2]), "diagonal pairs swing together (arm x<0 with leg x>0)");
+            bool still = ang[4] == 1f; for (int i = 0; i < 4; ++i) if (ang[i] != 0) still = false; for (int i = 5; i < 13; ++i) if (ang[i] != 0) still = false;
+            T.Check(still, "sitting: limbs untouched");
+
+            // 발 하나의 걸음 모양: 짚는 구간은 일정하게 뒤로 밀려 가고, 내딛는 구간은 이어 받아 앞으로 나가 같은 빠르기로 내려선다. 땅에서는 lift 가 0
+            float fx0, fl0, fx1, fl1, fa, fb;
+            GameViewer.Core.Logic.PetLimbs.Foot(0f, out fx0, out fl0); GameViewer.Core.Logic.PetLimbs.Foot(1f, out fx1, out fl1);
+            T.Check(Math.Abs(fx0 + 1f) < 1e-4f && Math.Abs(fx1 + 1f) < 1e-4f && fl0 == 0f && Math.Abs(fl1) < 1e-4f, "a stride starts and ends at the front of the stance: " + fx0 + ", " + fx1);
+            float D = GameViewer.Core.Logic.PetLimbs.Duty, e = 0.001f, xs0, xs1, xl, xw0, xw1, xx;
+            GameViewer.Core.Logic.PetLimbs.Foot(D - 2 * e, out xs0, out xl); GameViewer.Core.Logic.PetLimbs.Foot(D - e, out xs1, out xl);
+            GameViewer.Core.Logic.PetLimbs.Foot(D + e, out xw0, out xl); GameViewer.Core.Logic.PetLimbs.Foot(D + 2 * e, out xw1, out xl);
+            float slopeA = (xs1 - xs0) / e, slopeB = (xw1 - xw0) / e;
+            T.Check(Math.Abs(slopeA - 2f / D) < 0.02f && Math.Abs(slopeB - slopeA) < 0.1f * slopeA, "the foot keeps its backward speed when it leaves the ground: " + slopeA + " -> " + slopeB);
+            float peak = 0f, prev = -2f; bool mono = true, groundFlat = true, passes = false;
+            for (float s = 0f; s < 1f; s += 0.005f)
+            {
+                GameViewer.Core.Logic.PetLimbs.Foot(s, out xx, out xl);
+                if (s < D) { if (xx <= prev) mono = false; prev = xx; if (xl != 0f) groundFlat = false; } else { peak = Math.Max(peak, xl); if (xx < -0.99f) passes = true; }
+            }
+            T.Check(mono && groundFlat, "stance: the foot moves back steadily and stays on the ground");
+            T.Check(peak > 0.95f && peak <= 1.0001f && passes, "swing: the foot is lifted (peak " + peak + ") and goes forward past the front of the stance");
+
+            // 걸음: 대각선 쌍은 거의 같은 때에 내려서고(뒷발이 TrotLag 만큼 늦게), 쌍끼리는 반 주기 어긋난다. 발은 월드 위쪽(몸을 숙인 각도에 맞춘 방향)으로 든다
+            float t0, t1, t2, t3, lf0, lf1, lf2, lf3;
+            for (float gp = 0.1f; gp < 6.3f; gp += 0.7f)
+            {
+                GameViewer.Core.Logic.PetLimbs.Angles(1.4f, 1f, 0f, gp, ang);
+                float g = gp / 6.2831853f, ex;
+                GameViewer.Core.Logic.PetLimbs.Foot(g, out t0, out lf0); GameViewer.Core.Logic.PetLimbs.Foot(g + 0.5f, out t1, out lf1);
+                GameViewer.Core.Logic.PetLimbs.Foot(g + 0.5f - GameViewer.Core.Logic.PetLimbs.TrotLag, out t2, out lf2); GameViewer.Core.Logic.PetLimbs.Foot(g - GameViewer.Core.Logic.PetLimbs.TrotLag, out t3, out lf3);
+                float armBase = (GameViewer.Core.Logic.PetLimbs.ArmLean - 1.4f) + GameViewer.Core.Logic.PetLimbs.ArmCenter;
+                T.Check(Math.Abs(ang[0] - (armBase + GameViewer.Core.Logic.PetLimbs.ArmAmp * t0)) < 1e-4f && Math.Abs(ang[1] - (armBase + GameViewer.Core.Logic.PetLimbs.ArmAmp * t1)) < 1e-4f, "arms follow the foot cycle at gait " + gp);
+                T.Check(Math.Abs(ang[3] - (-GameViewer.Core.Logic.PetLimbs.LegTuck + GameViewer.Core.Logic.PetLimbs.LegCenter + GameViewer.Core.Logic.PetLimbs.LegAmp * t3)) < 1e-4f, "the leg of the diagonal pair follows its arm a little later");
+                float up = (float)Math.Cos(1.4f), fw = -(float)Math.Sin(1.4f);
+                T.Check(ang[5] >= 0f && ang[9] <= 0f && Math.Abs(ang[5] * fw - ang[9] * up) < 1e-5f, "lift points along world up in model space (cos pitch, -sin pitch)");
+                T.Check(Math.Abs(ang[5] - GameViewer.Core.Logic.PetLimbs.ArmLiftH * lf0 * up) < 1e-5f && Math.Abs(ang[8] - GameViewer.Core.Logic.PetLimbs.LegLiftH * lf3 * up) < 1e-5f, "lift height follows the swing arc");
+                int down = (lf0 == 0f ? 1 : 0) + (lf1 == 0f ? 1 : 0) + (lf2 == 0f ? 1 : 0) + (lf3 == 0f ? 1 : 0);
+                T.Check(down >= 2, "at least two feet are on the ground at gait " + gp + " (" + down + ")");
+            }
 
             // 땅 접지: 어느 자세에서도 가장 낮은 정점이 땅(높이 0)에 닿는다
             float[] inst = new float[32];

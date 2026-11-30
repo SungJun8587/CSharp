@@ -8,12 +8,18 @@ using GameViewer.Core.Protocol;
 namespace GameViewer.Core.Ui
 {
     /// <summary>서버에 연결되지 않은 데모에서 쓰는 관리 창구(아무것도 보내지 못한다).</summary>
-    public sealed class NoAdminSource : IUiAdminSource
+    public sealed class NoAdminSource : IUiAdminSource, IUiServerInfoSource, IUiServerListSource
     {
         public bool Send(Protocol.AdminOp op, bool set, uint arg, long value) { return false; }
         public string Result(out bool ok) { ok = true; return ""; }
         public bool SendCombatSim(Protocol.CombatSimInput q) { return false; }
         public Protocol.ZcCombatSimRes CombatSim(out int seq) { seq = 0; return null; }
+        public bool SendServerList() { return false; }
+        public Protocol.GwServerListRes ServerList(out int seq) { seq = 0; return null; }
+        public string ConnectedAddress { get { return ""; } }
+        public uint MyZoneId { get { return 0; } }
+        public bool SendServerInfo() { return false; }
+        public Protocol.ZcServerInfoRes ServerInfo(out int seq) { seq = 0; return null; }
         public bool SendMail(Protocol.MailKind kind, byte days, string title, string body, System.Collections.Generic.IList<System.Collections.Generic.KeyValuePair<uint, uint>> rewards) { return false; }
     }
 
@@ -93,6 +99,7 @@ namespace GameViewer.Core.Ui
         public void SyncData(Data.GameData data)
         {
             Catalog.AddConsumables(data);
+            GameViewer.Core.World.WorldModel.UseCatalog(Catalog);        // 드랍 알림/지면 아이템 이름도 같은 이름표를 쓴다
             ServerShopBackend ss = ShopBackend as ServerShopBackend;
             if (ss != null) ss.SyncData(data);
             ServerAttendanceBackend sa = AttendanceBackend as ServerAttendanceBackend;
@@ -113,7 +120,7 @@ namespace GameViewer.Core.Ui
             AdminSource = new ServerAdminSource(session);
             ShopBackend = new ServerShopBackend(Goods, session);
             Mailbox.Mails.Clear();                                  // 데모 우편은 지우고 서버가 주는 우편함으로 채운다
-            MailBackend = new ServerMailBackend(Mailbox, session);
+            MailBackend = new ServerMailBackend(Mailbox, session) { Catalog = Catalog };
             Attendance.Events.Clear();                              // 데모 이벤트는 지우고 서버 데이터 표로 채운다
             AttendanceBackend = new ServerAttendanceBackend(Attendance, session);
             QuestGuide = new SessionQuestGuide(session);

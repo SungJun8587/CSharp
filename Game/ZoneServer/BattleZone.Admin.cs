@@ -223,6 +223,40 @@ public sealed partial class BattleZone
     /// 전투력 시험(읽기 전용): 입력으로 영웅 능력치를 단계별로 구하고 항목별 전투력을 계산해 돌려준다. 캐릭터는 바뀌지 않는다.
     /// UseCurrent 면 입력을 영웅의 현재 값으로 채우고 서버 가중치를 쓴다(내 값을 읽기만 하므로 AdminCommands 가 꺼져 있어도 답한다). 아니면 요청의 값을 검사해 쓰며 관리 명령이 켜져 있어야 한다(범위 밖이면 BadArg).
     /// </summary>
+    /// <summary>구동할 때 정한 설정값(서버 설정 보기에 쓴다). 없으면 그 칸은 0 으로 답한다.</summary>
+    public ZoneRuntimeInfo? RuntimeInfo { get; set; }
+
+    private readonly long _startedTick = Environment.TickCount64;
+
+    /// <summary>서버 설정 보기(읽기 전용): 이 존 서버의 설정과 지금 상태(인원, 몬스터 수, 가동 시간)를 돌려준다. 관리 명령이 꺼져 있으면 Disabled 만 답한다.</summary>
+    private void HandleServerInfo(ZonePlayer player, ReadOnlySpan<byte> packet)
+    {
+        if (!ZcServerInfoReq.TryRead(packet, out _))
+        {
+            Reject(player, Limits.MalformedWeight);
+            return;
+        }
+        SendPacket(player, BuildServerInfo());
+    }
+
+    internal ZcServerInfoRes BuildServerInfo()
+    {
+        if (!AdminEnabled)
+            return new ZcServerInfoRes { Result = (byte)ServerInfoResult.Disabled, Name = "" };
+        ZoneRuntimeInfo r = RuntimeInfo ?? new ZoneRuntimeInfo();
+        return new ZcServerInfoRes
+        {
+            Result = (byte)ServerInfoResult.Ok, Kind = r.ZoneKind,
+            Flags = (byte)((_allowPvp ? ZcServerInfoRes.FlagPvp : 0) | (_allowDuel ? ZcServerInfoRes.FlagDuel : 0) | (GuardEnabled ? ZcServerInfoRes.FlagGuard : 0) | ZcServerInfoRes.FlagAdmin),
+            ZoneId = ZoneId, Capacity = Capacity, Players = PlayerCount, Monsters = (uint)Math.Max(0, MonsterCount), EntryMinLevel = EntryMinLevel,
+            TickMs = r.TickIntervalMs, MonsterThinkMs = r.MonsterThinkIntervalMs, MaxMonsters = r.MaxMonsterCount, RespawnDelayMs = r.RespawnDelayMs,
+            RespawnInvulnMs = r.RespawnInvulnMs, MetricsMs = r.MetricsIntervalMs,
+            UptimeSec = (uint)Math.Min((long)uint.MaxValue, Math.Max(0L, (Environment.TickCount64 - _startedTick) / 1000)),
+            MinX = _minX, MinY = _minY, MaxX = _maxX, MaxY = _maxY, CellSize = r.CellSize, SpawnX = SpawnPos.X, SpawnY = SpawnPos.Y,
+            Name = r.ServerName, ServerUnix = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        };
+    }
+
     private void HandleCombatSim(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
         if (!ZcCombatSimReq.TryRead(packet, out ZcCombatSimReq q))

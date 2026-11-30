@@ -23,7 +23,7 @@ namespace GameViewer.App.Forest
             public volatile PState State = PState.Idle;
             public PandaMesh Mesh; public uint Vao, Vbo, Ibo, Tex, LimbVbo; public int IndexCount;
             public uint Prog; public int UBody, UHead, UMvp, URot, UTex, UTint, UFlash;
-            public readonly int[] ULimb = new int[4]; public int UArm, ULift; public bool Limbs;
+            public readonly int[] ULimb = new int[4]; public int UArm, ULift, ULiftZ; public bool Limbs;
             public Bitmap Bmp; public long Stamp = long.MinValue; public int Tier; public bool Hurt;
             public readonly float[] Inst = new float[32];
         }
@@ -88,7 +88,7 @@ namespace GameViewer.App.Forest
                 Pet.UMvp = Gl.GetUniformLocation(Pet.Prog, "uMvp"); Pet.URot = Gl.GetUniformLocation(Pet.Prog, "uRot");
                 Pet.UTex = Gl.GetUniformLocation(Pet.Prog, "uTex"); Pet.UTint = Gl.GetUniformLocation(Pet.Prog, "uTint"); Pet.UFlash = Gl.GetUniformLocation(Pet.Prog, "uFlash");
                 for (int i = 0; i < 4; ++i) Pet.ULimb[i] = Gl.GetUniformLocation(Pet.Prog, "uLimb" + i);
-                Pet.UArm = Gl.GetUniformLocation(Pet.Prog, "uArm"); Pet.ULift = Gl.GetUniformLocation(Pet.Prog, "uLift");
+                Pet.UArm = Gl.GetUniformLocation(Pet.Prog, "uArm"); Pet.ULift = Gl.GetUniformLocation(Pet.Prog, "uLift"); Pet.ULiftZ = Gl.GetUniformLocation(Pet.Prog, "uLiftZ");
                 Pet.Vao = Gl.GenVao(); Pet.Vbo = Gl.GenBuffer(); Pet.Ibo = Gl.GenBuffer();
                 Gl.BindVertexArray(Pet.Vao);
                 Gl.UploadBuffer(Gl.ARRAY_BUFFER, Pet.Vbo, m.V, m.V.Length * 4);
@@ -135,7 +135,7 @@ namespace GameViewer.App.Forest
             PandaTroop.Pose q = new PandaTroop.Pose();
             q.X = 0f; q.Z = 0f; q.Yaw = look.Yaw; q.Pitch = look.Pitch; q.Roll = look.Roll; q.Squash = look.Squash; q.Hop = look.Hop;
             q.Nod = look.Nod; q.HeadYaw = look.HeadYaw; q.HeadTilt = look.HeadTilt;
-            float[] ang = new float[9]; PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
+            float[] ang = new float[13]; PetLimbs.Angles(look.Pitch, look.Quad, look.Waddle, look.Gait, ang); q.Limb = ang;
             PandaTroop.Compose(Pet.Mesh, PetView.Height, q, 0f, Pet.Inst, 0);        // 몸 높이 = PetView.Height(월드 m). 숲 판다 크기(PlayHeight)와 따로 정한다
 
             MonsterCamera.Build(0f, PetView.Height, _petMvp, _petRot);
@@ -143,7 +143,7 @@ namespace GameViewer.App.Forest
             Gl.UseProgram(Pet.Prog);
             Gl.UniformMatrix4fv(Pet.UBody, 1, 0, SubArray(Pet.Inst, 0)); Gl.UniformMatrix4fv(Pet.UHead, 1, 0, SubArray(Pet.Inst, 16));
             Gl.Mat(Pet.UMvp, _petMvp); Gl.Mat(Pet.URot, _petRot);
-            Gl.Uniform1f(Pet.UArm, ang[4]); Gl.Uniform4f(Pet.ULift, ang[5], ang[6], ang[7], ang[8]);
+            Gl.Uniform1f(Pet.UArm, ang[4]); Gl.Uniform4f(Pet.ULift, ang[5], ang[6], ang[7], ang[8]); Gl.Uniform4f(Pet.ULiftZ, ang[9], ang[10], ang[11], ang[12]);
             for (int i = 0; i < 4; ++i)
             {
                 float lc = (float)Math.Cos(ang[i]), ls = (float)Math.Sin(ang[i]);

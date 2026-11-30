@@ -156,6 +156,8 @@ internal static class MailTests
         Program.Check("뷰어 호환: 긴 제목/내용도 서버가 읽는다(칸 전체 16자/64자까지)", ZcMailSendReq.TryRead(Cli.ZcMailSendReq.ToBytes(Cli.MailKind.Package, 0, 0, longTitle, longBody, rw), out ZcMailSendReq y) && y.Title.Length == 16 && y.Body.Length == 64);
     }
 
+    private static bool FillBag(ZonePlayer p) { for (uint i = 0; i < 24; ++i) p.Inventory.TryAdd(7000 + i, 1, out _); return true; }
+
     private static void Zone()
     {
         string? data = FindData();
@@ -237,6 +239,21 @@ internal static class MailTests
         Program.Check("우편 존: 가방이 가득하면 BagFull, 우편은 그대로", Req(S, MailOp.Claim, 2) == MailResult.BagFull && !p.Mails.Exists(m => m.MailId == 2 && m.Claimed) && p.Inventory.GetCount(1003) == 0);
         for (uint i = 0; i < 24; ++i) p.Inventory.TryRemove(7000 + i, 1, out _);
 
+        // 재화 보상: 번호에 CurrencyFlag 를 켜면 지갑에 더한다(아이템과 한 통에 섞을 수 있다)
+        uint CK(uint id) => MailRecord.CurrencyKey(id);
+        p.Wallet.TryGetValue(1, out uint gold0); p.Wallet.TryGetValue(2, out uint blue0); p.Wallet.TryGetValue(3, out uint red0);
+        uint maxRed = currencies.MaxOf(3);
+        Program.Check("우편 존: 재화 보상 보내기(골드/블루/레드 + 아이템)", Send(S, MailKind.Item, 30, "재화", "", 0, CK(1), 5000, CK(2), 7, CK(3), 9, 1001, 2) == MailSendResult.Ok);
+        uint mid = p.Mails[p.Mails.Count - 1].MailId, c0 = p.Inventory.GetCount(1001);
+        Program.Check("우편 존: 재화 우편 받기 -> 지갑과 가방에 같이 지급", Req(S, MailOp.Claim, mid) == MailResult.Ok && p.Wallet[1] == gold0 + 5000 && p.Wallet[2] == blue0 + 7 && p.Wallet[3] == red0 + 9 && p.Inventory.GetCount(1001) == c0 + 2);
+        Program.Check("우편 존: 재화 알림이 간다", link.Count(S, CurrencyPacketType.Notify) >= 3);
+        Program.Check("우편 존: 재화 수량 0 / 상한 초과 / 없는 재화는 거절", Send(S, MailKind.Item, 30, "x", "", 0, CK(1), 0) == MailSendResult.BadArg && Send(S, MailKind.Item, 30, "x", "", 0, CK(3), maxRed + 1) == MailSendResult.BadArg && Send(S, MailKind.Item, 30, "x", "", 0, CK(99), 1) == MailSendResult.BadArg);
+        // 재화만 있는 우편은 가방이 가득 차도 받는다(가방 칸을 쓰지 않는다)
+        Program.Check("우편 존: 재화만 있는 우편은 가방이 가득해도 받는다", Send(S, MailKind.Item, 30, "골드", "", 0, CK(1), 10) == MailSendResult.Ok && FillBag(p) && Req(S, MailOp.Claim, p.Mails[p.Mails.Count - 1].MailId) == MailResult.Ok && p.Wallet[1] == gold0 + 5010);
+        for (uint i = 0; i < 24; ++i) p.Inventory.TryRemove(7000 + i, 1, out _);
+
+        Req(S, MailOp.DeleteRead);      // 위에서 받은 우편을 치워 뒤의 검사가 그대로 이어지게 한다
+
         // 모두 받기 / 지우기
         Send(S, MailKind.Item, 30, "a", "", 0, 1001, 1);
         Send(S, MailKind.Item, 30, "b", "", 0, 1002, 2);
@@ -254,8 +271,9 @@ internal static class MailTests
         // 패키지 우편
         Program.Check("우편 존: 패키지 우편 보내기", Send(S, MailKind.Package, 15, "시작 패키지", "선물", 0, 1u) == MailSendResult.Ok && p.Mails[0].Kind == MailKind.Package && p.Mails[0].Rewards[0].Key == 1);
         uint id1 = p.Mails[0].MailId;
+        p.Wallet.TryGetValue(1, out uint goldBeforePkg);
         Program.Check("우편 존: 패키지 우편 받기 -> 그 패키지를 얻고 구매 즉시 보상 지급(재화는 쓰지 않는다)", Req(S, MailOp.Claim, id1) == MailResult.Ok && p.Packages.Count == 1 && p.Packages[0].PackageId == 1 && p.Packages[0].ClaimedMask == 0b1111
-            && p.Inventory.GetCount(1101) == 3 && !p.Wallet.ContainsKey(1));
+            && p.Inventory.GetCount(1101) == 3 && (p.Wallet.TryGetValue(1, out uint goldAfterPkg) ? goldAfterPkg : 0) == goldBeforePkg);
         Send(S, MailKind.Package, 15, "또 시작 패키지", "", 0, 1u);
         Program.Check("우편 존: 이미 가진 패키지 우편은 AlreadyOwned 이고 받은 우편이 된다(영영 못 받는 우편이 칸을 막지 않는다)", Req(S, MailOp.Claim, p.Mails[p.Mails.Count - 1].MailId) == MailResult.AlreadyOwned && p.Mails[p.Mails.Count - 1].Claimed && p.Packages.Count == 1
             && link.LastBox(S).Mails[link.LastBox(S).Mails.Count - 1].Claimed);

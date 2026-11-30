@@ -109,6 +109,9 @@ namespace GameViewer.Core
         /// <summary>소모품 사용을 요청한다. 보유 수량/재사용 대기/효과는 서버가 검증하고 결과는 ZcItemUseResNotify 로 온다.</summary>
         public bool UseItem(uint itemId) { return State == SessionState.InZone && Send(ZcItemUseReq.ToBytes(itemId)); }
 
+        /// <summary>순간이동 캡슐 사용을 요청한다(NPC/보스에게 가는 중). 목적지/수량/재사용 대기는 서버가 정하고 결과는 ZcTeleportRes 로 온다(World.LastTeleport).</summary>
+        public bool SendTeleport(byte kind, uint itemId, uint targetId, float x, float y) { return State == SessionState.InZone && Send(ZcTeleportReq.ToBytes(kind, itemId, targetId, x, y)); }
+
         /// <summary>지면 아이템 줍기를 요청한다. 거리/소유권/가방 자리는 서버가 검증하고, 성공하면 ZcItemGainNotify, 실패하면 ZcPickupRejectNotify 가 온다.</summary>
         public bool Pickup(ulong entityId) { return CanAct && Send(Build.ZcPickupReq(entityId)); }
 
@@ -154,6 +157,15 @@ namespace GameViewer.Core
 
         /// <summary>전투력 시험을 요청한다(읽기 전용). 결과는 World.LastCombatSim 으로 온다. 서버의 AdminCommands 가 꺼져 있으면 Disabled.</summary>
         public bool SendCombatSim(CombatSimInput q) { return State == SessionState.InZone && Send(ZcCombatSimReq.ToBytes(q)); }
+
+        /// <summary>서버 설정 보기를 요청한다(읽기 전용). 결과는 World.LastServerInfo 로 온다. 서버의 AdminCommands 가 꺼져 있으면 Disabled.</summary>
+        public bool SendServerInfo() { return State == SessionState.InZone && Send(ZcServerInfoReq.ToBytes()); }
+
+        /// <summary>서버 목록(Gateway 설정과 연결된 존 서버의 주소/상태)을 요청한다(읽기 전용). 결과는 LastServerList 로 온다. Gateway 의 AdminCommands 가 꺼져 있으면 Disabled.</summary>
+        public bool SendServerList() { return State == SessionState.InZone && Send(GwServerListReq.ToBytes()); }
+
+        /// <summary>마지막 서버 목록 결과(없으면 null)와 그 번호(새 결과가 올 때마다 늘어난다). 재접속하면 비운다.</summary>
+        public GwServerListRes LastServerList; public int ServerListSeq;
 
         /// <summary>판다 전투력 미리보기를 요청한다(읽기 전용, 관리 명령 아님). 결과는 World.LastPowerPreview 로 온다.</summary>
         /// <summary>전투력 정보(출처별 전투력, 항목별 점수, 강해지는 길)를 요청한다(읽기 전용, 관리 명령 아님). 결과는 World.LastPowerInfo 로 온다.</summary>
@@ -269,7 +281,7 @@ namespace GameViewer.Core
             GatewayClient old = Net;
             Net = new GatewayClient();
             old.Close();
-            ClientSessionId = 0;
+            ClientSessionId = 0; LastServerList = null;
             Start(now);
             World.AddLog(now, 0, "재접속 시도 " + Reconnect.Attempt + "/" + Reconnect.MaxAttempts);
         }
@@ -314,6 +326,7 @@ namespace GameViewer.Core
                     return;
                 }
                 if (AccountPacketType.IsAccount(f.Type)) { DispatchAccount(f, now); return; }
+                if (f.Type == GwServerListRes.Type) { LastServerList = GwServerListRes.Parse(f.Data); ++ServerListSeq; return; }
 
                 switch ((GatewayPacketType)f.Type)
                 {

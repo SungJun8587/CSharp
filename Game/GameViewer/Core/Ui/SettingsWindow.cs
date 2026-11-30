@@ -64,21 +64,23 @@ namespace GameViewer.Core.Ui
             p.Add(new UiButton("모두 기본값", new UiRect(0, 264, 120, 28), delegate { _s.Keys.ResetAll(); _msg = "모든 키를 기본값으로 되돌렸습니다"; _capture = -1; Apply(); }));
             p.Add(new UiLabel("줄을 누른 뒤 키를 누르면 바뀝니다.", new UiRect(130, 264, 278, 28), new UiTextStyle(11, UiTheme.TextDim)));
 
-            // 물약: 체력/MP 가 기준 아래로 내려가면 자동으로 쓴다. 일반/고급 중 무엇을 먼저 쓸지는 단축키와 자동 사용이 함께 따른다.
+            // 아이템(물약/줍기/순간이동): 체력/MP 가 기준 아래로 내려가면 자동으로 쓴다. 일반/고급 중 무엇을 먼저 쓸지는 단축키와 자동 사용이 함께 따른다.
             p = _pages[3];
-            p.Add(new UiCheckbox("체력 물약 자동 사용", new UiRect(8, 12, 380, 26), _s.AutoPotionHp, v => { _s.AutoPotionHp = v; Apply(); }));
-            p.Add(new UiSlider("체력 기준", new UiRect(8, 44, 392, 28), 10, 90, _s.AutoPotionHpPercent, v => { _s.AutoPotionHpPercent = v; Apply(); }) { Step = 5, Format = Pct });
-            p.Add(new UiCheckbox("마나 물약 자동 사용", new UiRect(8, 90, 380, 26), _s.AutoPotionMp, v => { _s.AutoPotionMp = v; Apply(); }));
-            p.Add(new UiSlider("마나 기준", new UiRect(8, 122, 392, 28), 10, 90, _s.AutoPotionMpPercent, v => { _s.AutoPotionMpPercent = v; Apply(); }) { Step = 5, Format = Pct });
-            p.Add(new UiLabel("쓰는 순서", new UiRect(8, 172, 110, 28), new UiTextStyle(13, UiTheme.Text)));
-            UiButton pb = p.Add(new UiButton("", new UiRect(124, 172, 150, 28), null));
+            p.Add(new UiCheckbox("체력 물약 자동 사용", new UiRect(8, 6, 380, 26), _s.AutoPotionHp, v => { _s.AutoPotionHp = v; Apply(); }));
+            p.Add(new UiSlider("체력 기준", new UiRect(8, 36, 392, 28), 10, 90, _s.AutoPotionHpPercent, v => { _s.AutoPotionHpPercent = v; Apply(); }) { Step = 5, Format = Pct });
+            p.Add(new UiCheckbox("마나 물약 자동 사용", new UiRect(8, 76, 380, 26), _s.AutoPotionMp, v => { _s.AutoPotionMp = v; Apply(); }));
+            p.Add(new UiSlider("마나 기준", new UiRect(8, 106, 392, 28), 10, 90, _s.AutoPotionMpPercent, v => { _s.AutoPotionMpPercent = v; Apply(); }) { Step = 5, Format = Pct });
+            p.Add(new UiLabel("쓰는 순서", new UiRect(8, 148, 110, 28), new UiTextStyle(13, UiTheme.Text)));
+            UiButton pb = p.Add(new UiButton("", new UiRect(124, 148, 150, 28), null));
             pb.Text = ViewSettings.PolicyName(_s.PotionPolicy);
             pb.Click = delegate { _s.CyclePolicy(); pb.Text = ViewSettings.PolicyName(_s.PotionPolicy); Apply(); };
-            p.Add(new UiLabel("누를 때마다 바뀝니다", new UiRect(282, 172, 120, 28), new UiTextStyle(11, UiTheme.TextDim)));
-            p.Add(new UiLabel("위급할 때만 고급: 평소엔 일반 물약, 최대치의 " + PotionBar.CriticalPercent + "% 이하일 때 고급 물약", new UiRect(8, 212, 392, 20), new UiTextStyle(11, UiTheme.TextDim)));
-            p.Add(new UiLabel("물약이 없거나 재사용 대기 중이면 쓰지 않습니다. 끄면 단축키로만 씁니다.", new UiRect(8, 234, 392, 20), new UiTextStyle(11, UiTheme.TextDim)));
+            p.Add(new UiLabel("누를 때마다 바뀝니다", new UiRect(282, 148, 120, 28), new UiTextStyle(11, UiTheme.TextDim)));
+            p.Add(new UiLabel("위급할 때만 고급: 평소엔 일반 물약, 최대치의 " + PotionBar.CriticalPercent + "% 이하일 때 고급 물약", new UiRect(8, 184, 392, 20), new UiTextStyle(11, UiTheme.TextDim)));
+            p.Add(new UiLabel("물약이 없거나 재사용 대기 중이면 쓰지 않습니다. 끄면 단축키로만 씁니다.", new UiRect(8, 204, 392, 20), new UiTextStyle(11, UiTheme.TextDim)));
 
-            p.Add(new UiCheckbox("가까이 있는 아이템 자동으로 줍기", new UiRect(8, 262, 392, 26), _s.AutoPickup, v => { _s.AutoPickup = v; Apply(); }));
+            p.Add(new UiCheckbox("가까이 있는 아이템 자동으로 줍기", new UiRect(8, 228, 392, 26), _s.AutoPickup, v => { _s.AutoPickup = v; Apply(); }));
+            p.Add(new UiCheckbox("NPC/보스로 이동할 때 순간이동 캡슐 자동 사용", new UiRect(8, 256, 392, 26), _s.AutoTeleport, v => { _s.AutoTeleport = v; Apply(); }));
+            p.Add(new UiLabel("끄면 캡슐이 있을 때 쓸지 묻습니다", new UiRect(30, 280, 370, 16), new UiTextStyle(11, UiTheme.TextDim)));
 
             Add(new UiButton("닫기", new UiRect(170, 384, 100, 30), Close));
         }

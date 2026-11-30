@@ -420,6 +420,9 @@ namespace GameViewer.App.Render
             {
                 case 1001: case 1003: case 1002: case 1005: DrawBottle(a, id); return;
                 case 1004: DrawScroll(a); return;
+                case 1201:
+                    if (_bottleRes == null) _bottleRes = new Resources();
+                    CapsuleArt.Draw(_g, _bottleRes, a.X + a.Width / 2f, a.Y + a.Height / 2f, Math.Min(a.Width, a.Height) * 0.44f, Environment.TickCount); return;
                 case 1101: case 1102:
                     if (_bottleRes == null) _bottleRes = new Resources();
                     ExpPotionArt.Draw(_g, _bottleRes, id, a.X + a.Width / 2f, a.Y + a.Height / 2f, Math.Min(a.Width, a.Height) * 0.47f, Environment.TickCount); return;
