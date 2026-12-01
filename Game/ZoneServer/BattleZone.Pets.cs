@@ -27,22 +27,22 @@ public sealed partial class BattleZone
     private CombatStats HeroStatsOf(ZonePlayer player, HeroTemplate hero)
     {
         uint tier = player.Pets.Equipped;
-        return StatsFor(hero, player.Level, tier, tier != 0 ? player.Pets.LevelOf(tier) : 0u, player.Rank, player.Equip, player.AccKind, player.AccTier);
+        return StatsFor(hero, player.Level, tier, tier != 0 ? player.Pets.LevelOf(tier) : 0u, player.Rank, player.Equip, player.AccKind, player.AccTier, player.EnhanceLevel);
     }
 
     /// <summary>입력만으로 영웅 능력치를 구한다(캐릭터 상태를 읽지 않는다). 실제 경로(HeroStatsOf)와 관리 도구의 전투력 시험이 같이 쓴다.</summary>
-    private CombatStats StatsFor(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier) => StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out _, out _);
+    private CombatStats StatsFor(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier, ReadOnlySpan<byte> enhance = default) => StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out _, out _, out _, enhance);
 
     /// <summary>StatsFor 와 같은 계산이며 중간 단계도 돌려준다: scaled = 레벨 배율 뒤, withPet = 판다 보정 뒤. 반환값은 장비와 계급 보너스까지 더한 최종 값.</summary>
-    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier, out CombatStats scaled, out CombatStats withPet)
-        => StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out scaled, out withPet, out _);
+    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier, out CombatStats scaled, out CombatStats withPet, ReadOnlySpan<byte> enhance = default)
+        => StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out scaled, out withPet, out _, enhance);
 
     /// <summary>위와 같고 장비와 장신구 보너스를 더한 뒤의 값(withEquip)도 돌려준다. 최종 = withEquip 에 계급 보너스를 더한 값.</summary>
-    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip)
+    private CombatStats StatsStaged(HeroTemplate hero, uint level, uint petTier, uint petLevel, uint rank, ReadOnlySpan<byte> equip, byte accKind, byte accTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip, ReadOnlySpan<byte> enhance = default)
     {
         scaled = _levels.Scale(hero.Stats, level);
         withPet = petTier != 0 ? _pets.ApplyHeroBonus(scaled, petTier, petLevel) : scaled;
-        withEquip = Accessories.ApplyHeroBonus(Equips.ApplyHeroBonus(withPet, equip), accKind, accTier);
+        withEquip = Accessories.ApplyHeroBonus(Equips.ApplyHeroBonus(withPet, equip, enhance, Enhance), accKind, accTier, enhance.Length > EnhanceData.AccessorySlot ? enhance[EnhanceData.AccessorySlot] : 0u, Enhance);
         return Ranks.ApplyHeroBonus(withEquip, rank);
     }
 

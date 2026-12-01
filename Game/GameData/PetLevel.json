@@ -4,180 +4,420 @@
       "Level": 1,
       "ExpToNext": 20,
       "StatPercent": 100,
-      "BonusPermille": 33
+      "BonusPermille": 14
     },
     {
       "Level": 2,
       "ExpToNext": 28,
       "StatPercent": 107,
-      "BonusPermille": 67
+      "BonusPermille": 29
     },
     {
       "Level": 3,
       "ExpToNext": 36,
       "StatPercent": 114,
-      "BonusPermille": 100
+      "BonusPermille": 43
     },
     {
       "Level": 4,
       "ExpToNext": 44,
       "StatPercent": 121,
-      "BonusPermille": 133
+      "BonusPermille": 57
     },
     {
       "Level": 5,
       "ExpToNext": 52,
       "StatPercent": 128,
-      "BonusPermille": 167
+      "BonusPermille": 71
     },
     {
       "Level": 6,
       "ExpToNext": 60,
       "StatPercent": 134,
-      "BonusPermille": 200
+      "BonusPermille": 86
     },
     {
       "Level": 7,
       "ExpToNext": 68,
       "StatPercent": 141,
-      "BonusPermille": 233
+      "BonusPermille": 100
     },
     {
       "Level": 8,
       "ExpToNext": 76,
       "StatPercent": 148,
-      "BonusPermille": 267
+      "BonusPermille": 114
     },
     {
       "Level": 9,
       "ExpToNext": 84,
       "StatPercent": 155,
-      "BonusPermille": 300
+      "BonusPermille": 129
     },
     {
       "Level": 10,
       "ExpToNext": 92,
       "StatPercent": 162,
-      "BonusPermille": 333
+      "BonusPermille": 143
     },
     {
       "Level": 11,
       "ExpToNext": 100,
       "StatPercent": 169,
-      "BonusPermille": 367
+      "BonusPermille": 157
     },
     {
       "Level": 12,
       "ExpToNext": 108,
       "StatPercent": 176,
-      "BonusPermille": 400
+      "BonusPermille": 171
     },
     {
       "Level": 13,
       "ExpToNext": 116,
       "StatPercent": 183,
-      "BonusPermille": 433
+      "BonusPermille": 186
     },
     {
       "Level": 14,
       "ExpToNext": 124,
       "StatPercent": 190,
-      "BonusPermille": 467
+      "BonusPermille": 200
     },
     {
       "Level": 15,
       "ExpToNext": 132,
       "StatPercent": 197,
-      "BonusPermille": 500
+      "BonusPermille": 214
     },
     {
       "Level": 16,
       "ExpToNext": 140,
       "StatPercent": 203,
-      "BonusPermille": 533
+      "BonusPermille": 229
     },
     {
       "Level": 17,
       "ExpToNext": 148,
       "StatPercent": 210,
-      "BonusPermille": 567
+      "BonusPermille": 243
     },
     {
       "Level": 18,
       "ExpToNext": 156,
       "StatPercent": 217,
-      "BonusPermille": 600
+      "BonusPermille": 257
     },
     {
       "Level": 19,
       "ExpToNext": 164,
       "StatPercent": 224,
-      "BonusPermille": 633
+      "BonusPermille": 271
     },
     {
       "Level": 20,
       "ExpToNext": 172,
       "StatPercent": 231,
-      "BonusPermille": 667
+      "BonusPermille": 286
     },
     {
       "Level": 21,
       "ExpToNext": 180,
       "StatPercent": 238,
-      "BonusPermille": 700
+      "BonusPermille": 300
     },
     {
       "Level": 22,
       "ExpToNext": 188,
       "StatPercent": 245,
-      "BonusPermille": 733
+      "BonusPermille": 314
     },
     {
       "Level": 23,
       "ExpToNext": 196,
       "StatPercent": 252,
-      "BonusPermille": 767
+      "BonusPermille": 329
     },
     {
       "Level": 24,
       "ExpToNext": 204,
       "StatPercent": 259,
-      "BonusPermille": 800
+      "BonusPermille": 343
     },
     {
       "Level": 25,
       "ExpToNext": 212,
       "StatPercent": 266,
-      "BonusPermille": 833
+      "BonusPermille": 357
     },
     {
       "Level": 26,
       "ExpToNext": 220,
       "StatPercent": 272,
-      "BonusPermille": 867
+      "BonusPermille": 371
     },
     {
       "Level": 27,
       "ExpToNext": 228,
       "StatPercent": 279,
-      "BonusPermille": 900
+      "BonusPermille": 386
     },
     {
       "Level": 28,
       "ExpToNext": 236,
       "StatPercent": 286,
-      "BonusPermille": 933
+      "BonusPermille": 400
     },
     {
       "Level": 29,
       "ExpToNext": 244,
       "StatPercent": 293,
-      "BonusPermille": 967
+      "BonusPermille": 414
     },
     {
       "Level": 30,
-      "ExpToNext": 0,
+      "ExpToNext": 256,
       "StatPercent": 300,
+      "BonusPermille": 429
+    },
+    {
+      "Level": 31,
+      "ExpToNext": 268,
+      "StatPercent": 305,
+      "BonusPermille": 443
+    },
+    {
+      "Level": 32,
+      "ExpToNext": 280,
+      "StatPercent": 310,
+      "BonusPermille": 457
+    },
+    {
+      "Level": 33,
+      "ExpToNext": 292,
+      "StatPercent": 315,
+      "BonusPermille": 471
+    },
+    {
+      "Level": 34,
+      "ExpToNext": 304,
+      "StatPercent": 320,
+      "BonusPermille": 486
+    },
+    {
+      "Level": 35,
+      "ExpToNext": 316,
+      "StatPercent": 325,
+      "BonusPermille": 500
+    },
+    {
+      "Level": 36,
+      "ExpToNext": 328,
+      "StatPercent": 330,
+      "BonusPermille": 514
+    },
+    {
+      "Level": 37,
+      "ExpToNext": 340,
+      "StatPercent": 335,
+      "BonusPermille": 529
+    },
+    {
+      "Level": 38,
+      "ExpToNext": 352,
+      "StatPercent": 340,
+      "BonusPermille": 543
+    },
+    {
+      "Level": 39,
+      "ExpToNext": 364,
+      "StatPercent": 345,
+      "BonusPermille": 557
+    },
+    {
+      "Level": 40,
+      "ExpToNext": 376,
+      "StatPercent": 350,
+      "BonusPermille": 571
+    },
+    {
+      "Level": 41,
+      "ExpToNext": 388,
+      "StatPercent": 355,
+      "BonusPermille": 586
+    },
+    {
+      "Level": 42,
+      "ExpToNext": 400,
+      "StatPercent": 360,
+      "BonusPermille": 600
+    },
+    {
+      "Level": 43,
+      "ExpToNext": 412,
+      "StatPercent": 365,
+      "BonusPermille": 614
+    },
+    {
+      "Level": 44,
+      "ExpToNext": 424,
+      "StatPercent": 370,
+      "BonusPermille": 629
+    },
+    {
+      "Level": 45,
+      "ExpToNext": 436,
+      "StatPercent": 375,
+      "BonusPermille": 643
+    },
+    {
+      "Level": 46,
+      "ExpToNext": 448,
+      "StatPercent": 380,
+      "BonusPermille": 657
+    },
+    {
+      "Level": 47,
+      "ExpToNext": 460,
+      "StatPercent": 385,
+      "BonusPermille": 671
+    },
+    {
+      "Level": 48,
+      "ExpToNext": 472,
+      "StatPercent": 390,
+      "BonusPermille": 686
+    },
+    {
+      "Level": 49,
+      "ExpToNext": 484,
+      "StatPercent": 395,
+      "BonusPermille": 700
+    },
+    {
+      "Level": 50,
+      "ExpToNext": 496,
+      "StatPercent": 400,
+      "BonusPermille": 714
+    },
+    {
+      "Level": 51,
+      "ExpToNext": 514,
+      "StatPercent": 405,
+      "BonusPermille": 729
+    },
+    {
+      "Level": 52,
+      "ExpToNext": 532,
+      "StatPercent": 410,
+      "BonusPermille": 743
+    },
+    {
+      "Level": 53,
+      "ExpToNext": 550,
+      "StatPercent": 415,
+      "BonusPermille": 757
+    },
+    {
+      "Level": 54,
+      "ExpToNext": 568,
+      "StatPercent": 420,
+      "BonusPermille": 771
+    },
+    {
+      "Level": 55,
+      "ExpToNext": 586,
+      "StatPercent": 425,
+      "BonusPermille": 786
+    },
+    {
+      "Level": 56,
+      "ExpToNext": 604,
+      "StatPercent": 430,
+      "BonusPermille": 800
+    },
+    {
+      "Level": 57,
+      "ExpToNext": 622,
+      "StatPercent": 435,
+      "BonusPermille": 814
+    },
+    {
+      "Level": 58,
+      "ExpToNext": 640,
+      "StatPercent": 440,
+      "BonusPermille": 829
+    },
+    {
+      "Level": 59,
+      "ExpToNext": 658,
+      "StatPercent": 445,
+      "BonusPermille": 843
+    },
+    {
+      "Level": 60,
+      "ExpToNext": 676,
+      "StatPercent": 450,
+      "BonusPermille": 857
+    },
+    {
+      "Level": 61,
+      "ExpToNext": 694,
+      "StatPercent": 455,
+      "BonusPermille": 871
+    },
+    {
+      "Level": 62,
+      "ExpToNext": 712,
+      "StatPercent": 460,
+      "BonusPermille": 886
+    },
+    {
+      "Level": 63,
+      "ExpToNext": 730,
+      "StatPercent": 465,
+      "BonusPermille": 900
+    },
+    {
+      "Level": 64,
+      "ExpToNext": 748,
+      "StatPercent": 470,
+      "BonusPermille": 914
+    },
+    {
+      "Level": 65,
+      "ExpToNext": 766,
+      "StatPercent": 475,
+      "BonusPermille": 929
+    },
+    {
+      "Level": 66,
+      "ExpToNext": 784,
+      "StatPercent": 480,
+      "BonusPermille": 943
+    },
+    {
+      "Level": 67,
+      "ExpToNext": 802,
+      "StatPercent": 485,
+      "BonusPermille": 957
+    },
+    {
+      "Level": 68,
+      "ExpToNext": 820,
+      "StatPercent": 490,
+      "BonusPermille": 971
+    },
+    {
+      "Level": 69,
+      "ExpToNext": 838,
+      "StatPercent": 495,
+      "BonusPermille": 986
+    },
+    {
+      "Level": 70,
+      "ExpToNext": 0,
+      "StatPercent": 500,
       "BonusPermille": 1000
     }
   ]

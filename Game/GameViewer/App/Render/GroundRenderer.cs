@@ -699,7 +699,7 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>월드 바깥의 빽빽한 나무 (그려지는 건 뷰포트에 걸린 칸뿐).</summary>
-        public void DrawBorderTrees(IGfx g, ViewState v, TreeRenderer trees, DesertProps props, BiomeProps biome, float minX, float minY, float maxX, float maxY)
+        public void DrawBorderTrees(IGfx g, ViewState v, DesertProps props, BiomeProps biome, float minX, float minY, float maxX, float maxY)
         {
             bool desert = ZoneTheme.Current == MapKind.Desert;
             float step = 4f;
@@ -720,7 +720,6 @@ namespace GameViewer.App.Render
                     if (desert) props.DrawMesa(g, v, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9));
                     else if (ZoneTheme.Current == MapKind.Coast) { if (Noise.Hash01(cx, cy, 11) < 0.12f) biome.DrawBorder(g, v, ZoneTheme.Current, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9)); }
                     else if (ZoneTheme.Current != MapKind.Forest) biome.DrawBorder(g, v, ZoneTheme.Current, wx, wy, r * 1.25f, Noise.Hash(cx, cy, 9));
-                    else trees.Draw(g, v, wx, wy, r, Noise.Hash(cx, cy, 9), true);
                     if (loc) v.EndLocal();
                 }
             }

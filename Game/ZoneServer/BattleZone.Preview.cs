@@ -77,7 +77,7 @@ public sealed partial class BattleZone
     private ZcPowerInfoRes BuildPowerInfo(ZonePlayer player, HeroTemplate hero)
     {
         uint tier = player.Pets.Equipped, plv = tier != 0 ? player.Pets.LevelOf(tier) : 0u;
-        CombatStats fin = StatsStaged(hero, player.Level, tier, plv, player.Rank, player.Equip, player.AccKind, player.AccTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip);
+        CombatStats fin = StatsStaged(hero, player.Level, tier, plv, player.Rank, player.Equip, player.AccKind, player.AccTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip, player.EnhanceLevel);
         int skills = player.Skills.Count;
         uint current = _combatPower.Calculate(fin, skills);
 

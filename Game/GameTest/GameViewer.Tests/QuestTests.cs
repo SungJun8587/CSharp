@@ -334,7 +334,7 @@ namespace GameViewer.Tests
             // 한도를 넘는 개수는 읽기에서 거절한다.
             byte[] bad = (byte[])buf.Clone();
             T.Check(ZoneStateSave.TryRead(bad, out _), "baseline reads");
-            int at = bad.Length - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize; bad[at] = (byte)(PlayerState.MaxQuestActive + 1);
+            int at = bad.Length - PlayerState.GrowthBlockSize - PlayerState.EnhanceBlockSize - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize; bad[at] = (byte)(PlayerState.MaxQuestActive + 1);
             T.Check(!ZoneStateSave.TryRead(bad, out _), "too many active quests are rejected");
             // 퀘스트 블록은 출석 블록 바로 앞이고, 둘이 상태 패킷 맨 끝이다.
             T.Eq(PlayerState.QuestBlockSize, 4 + 16 * 20 + 128 * 4, "quest block size");

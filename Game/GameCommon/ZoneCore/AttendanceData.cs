@@ -84,19 +84,7 @@ public sealed class AttendanceData
                 string at = $"attendance {e.Id} day {r.Day}";
                 if (r.Day < 1 || r.Day > e.Days) { error = $"{at}: day must be 1..{e.Days}"; return false; }
                 has[r.Day] = true;
-                if ((r.CurrencyId == 0) == (r.ItemId == 0)) { error = $"{at}: exactly one of currency/item"; return false; }
-                if (r.Count < 1) { error = $"{at}: count must be >= 1"; return false; }
-                if (r.IsCurrency)
-                {
-                    if (!currencies.Has(r.CurrencyId)) { error = $"{at}: unknown currency {r.CurrencyId}"; return false; }
-                    if (currencies.IsPaid(r.CurrencyId)) { error = $"{at}: paid currency {r.CurrencyId} cannot be granted by the zone server"; return false; }
-                    if (r.Count > currencies.MaxOf(r.CurrencyId)) { error = $"{at}: count above the currency cap {currencies.MaxOf(r.CurrencyId)}"; return false; }
-                }
-                else
-                {
-                    if (consumables.Find(r.ItemId) == null) { error = $"{at}: item {r.ItemId} is not in the Consumable table"; return false; }
-                    if (r.Count > maxItemStack) { error = $"{at}: count must be <= {maxItemStack}"; return false; }
-                }
+                if (!RewardRules.ValidateGrant(r.CurrencyId, r.ItemId, r.Count, currencies, consumables, maxItemStack, out string why)) { error = $"{at}: {why}"; return false; }
             }
             for (uint d = 1; d <= e.Days; ++d)
             {
@@ -105,9 +93,7 @@ public sealed class AttendanceData
                 foreach (Reward r in e.RewardsOf(d))
                     if (!r.IsCurrency)
                     {
-                        sums.TryGetValue(r.ItemId, out ulong have);
-                        sums[r.ItemId] = have + r.Count;
-                        if (sums[r.ItemId] > maxItemStack) { error = $"attendance {e.Id} day {d}: item {r.ItemId} total above {maxItemStack}"; return false; }
+                        if (!RewardRules.AddItemSum(sums, r.ItemId, r.Count, maxItemStack)) { error = $"attendance {e.Id} day {d}: item {r.ItemId} total above {maxItemStack}"; return false; }
                     }
             }
         }

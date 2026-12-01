@@ -33,7 +33,7 @@ public sealed partial class BattleZone
         {
             byte owned = restore == null ? (byte)0 : (byte)(restore.EquipOwned[s] & 0x7E);
             byte worn = restore == null ? (byte)0 : restore.Equip[s];
-            if (worn > EquipData.MaxTier || (worn != 0 && (owned & (1 << worn)) == 0) || (Equips.Enabled && !Equips.CanWear((uint)s, worn)))
+            if (worn > EquipData.MaxTier || (worn != 0 && !TierBits.Has(owned, worn)) || (Equips.Enabled && !Equips.CanWear((uint)s, worn)))
                 worn = 0;
             player.EquipOwned[s] = owned;
             player.Equip[s] = worn;
@@ -54,9 +54,9 @@ public sealed partial class BattleZone
     }
 
     /// <summary>그 부위/단계의 장비를 갖게 한다(입히지는 않는다). 드롭, 운영 명령, 퀘스트 보상이 같이 쓴다.</summary>
-    private static void GiveEquip(ZonePlayer player, uint slot, uint tier) => player.EquipOwned[slot] |= (byte)(1 << (int)tier);
+    private static void GiveEquip(ZonePlayer player, uint slot, uint tier) => player.EquipOwned[slot] = TierBits.With(player.EquipOwned[slot], tier);
 
-    private static bool Owns(ZonePlayer player, uint slot, uint tier) => (player.EquipOwned[slot] & (1 << (int)tier)) != 0;
+    private static bool Owns(ZonePlayer player, uint slot, uint tier) => TierBits.Has(player.EquipOwned[slot], tier);
 
     /// <summary>
     /// 장비를 준다(arg = 부위, 255 = 모든 부위 한 벌, value = 단계 1~6). 입지는 않는다. 표에 없는 칸은 BadArg, 표가 꺼져 있으면 NoData,

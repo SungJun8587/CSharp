@@ -92,7 +92,7 @@ internal static class PetTests
         MonsterData? m = GameDataLoader.LoadMonsters(data);
         CurrencyData? c = m == null ? null : GameDataLoader.LoadCurrencies(data, m);
         PetData? shipped = c == null ? null : GameDataLoader.LoadPets(data, c);
-        Program.Check("판다 로더: 배포용 JSON 로드/유효(5단계, 30레벨, 먹이 2종)", shipped != null && shipped.Enabled && shipped.MaxLevel == 30 && shipped.FindTier(5) != null && shipped.IsFood(5001) && shipped.FoodExp(5002) == 5);
+        Program.Check("판다 로더: 배포용 JSON 로드/유효(5단계, 70레벨, 먹이 2종)", shipped != null && shipped.Enabled && shipped.MaxLevel == 70 && shipped.FindTier(5) != null && shipped.IsFood(5001) && shipped.FoodExp(5002) == 5);
         Program.Check("판다 로더: 파일이 없는 폴더는 비활성", c != null && GameDataLoader.LoadPets(Path.GetTempPath() + "no_such_pet_dir", c) is { Enabled: false });
     }
 
@@ -104,12 +104,12 @@ internal static class PetTests
         st.Pets.Add(new PetRecord { Tier = 1, Level = 3, Exp = 40 });
         st.Pets.Add(new PetRecord { Tier = 2, Level = 1, Exp = 0 });
         byte[] buf = new byte[ZoneStateSave.PacketSize];
-        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize));
+        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize));
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         PlayerState back = got.State;
         Program.Check("판다 저장: 와이어 왕복", ok && back.EquippedPet == 2 && back.Pets.Count == 2 && back.Pets[0].Tier == 1 && back.Pets[0].Level == 3 && back.Pets[0].Exp == 40);
-        int petCountPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12) - 4 - PlayerState.MaxPets * 8 + 1;       // 펫 블록은 구매 기록/패키지 블록 앞이다
+        int petCountPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12) - 4 - PlayerState.MaxPets * 8 + 1;       // 펫 블록은 구매 기록/패키지 블록 앞이다
         buf[petCountPos] = 9;     // count > MaxPets
         Program.Check("판다 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         ZcPetFeedNotify f = new ZcPetFeedNotify { FoodEntityId = 5, ItemId = 5001, Tier = 1, Level = 2, Gained = 4, Exp = 2, ExpToNext = 20, X = 1, Y = 2, ArriveMs = 300 };

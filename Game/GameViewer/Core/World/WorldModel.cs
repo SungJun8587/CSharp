@@ -55,6 +55,12 @@ namespace GameViewer.Core.World
         public readonly List<AttendanceEntry> Attendance = new List<AttendanceEntry>();      // 출석 기록(이벤트별 누적 일수와 마지막 출석한 날)
         public uint AttendanceToday; public bool AttendanceKnown;            // 서버의 오늘(KST 일 번호), 현황을 받은 적이 있는가
         public ZcAttendanceRes LastAttendanceRes; public int AttendanceSeq;  // 마지막 출석 결과와 그 번호
+        public readonly List<GrowthEntry> Growth = new List<GrowthEntry>();          // 성장 이벤트 기록(이벤트별 시작일, 누적 접속일, 받은 보상 표시)
+        public readonly byte[] EnhanceLevels = new byte[ZcEnhanceNotify.Slots], EnhanceStreaks = new byte[ZcEnhanceNotify.Slots]; public bool EnhanceKnown;     // 부위별 강화 레벨/연속 실패(서버가 알려 준 뒤 EnhanceKnown)
+        public ZcEnhanceRes LastEnhanceRes; public int EnhanceSeq;           // 마지막 강화 결과와 그 번호
+        public ZcUpgradeRes LastUpgradeRes; public int UpgradeSeq;           // 마지막 승급 결과와 그 번호
+        public uint GrowthToday; public bool GrowthKnown;                   // 서버의 오늘(KST 일 번호), 현황을 받은 적이 있는가
+        public ZcGrowthRes LastGrowthRes; public int GrowthSeq;             // 마지막 받기 결과와 그 번호
         public bool ShopStateKnown;                                         // 상점 상태 통지를 받은 적이 있는가
         public ZcShopBuyRes LastShopBuy; public int ShopBuySeq;             // 마지막 상품 구매 결과
         public ZcPackageRes LastPackageRes; public int PackageSeq;          // 마지막 패키지 결과
@@ -197,7 +203,7 @@ namespace GameViewer.Core.World
         public void Clear()
         {
             Entities.Clear(); _bossWarned.Clear(); PlayerNames.Clear(); PlayerRanks.Clear(); MyRank = 0; MyMerit = 0; RankKnown = false; Array.Clear(MyEquip, 0, MyEquip.Length); Array.Clear(MyEquipOwned, 0, MyEquipOwned.Length); EquipKnown = false; MyAccKind = 0; MyAccTier = 0; Array.Clear(MyAccOwned, 0, MyAccOwned.Length); AccessoryKnown = false; LastAccessoryWear = null; EquipGains.Clear(); LastEquipWear = null; LastPromote = null; Effects.Clear(); _projectiles.Clear(); _lastSkillMs.Clear(); Self = null;
-            MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
+            Array.Clear(EnhanceLevels, 0, EnhanceLevels.Length); Array.Clear(EnhanceStreaks, 0, EnhanceStreaks.Length); EnhanceKnown = false; LastEnhanceRes = null; LastUpgradeRes = null; EnhanceSeq = 0; UpgradeSeq = 0; MyLevel = 1; MyExp = 0; MyExpToNext = 0; MyMaxLevel = false; MyCombatPower = 0; CombatPowerRaisedMs = 0; MyCombatPowerFrom = 0; CombatPowerDelta = 0; CombatPowerChangedMs = 0; CombatPowerDeltaMs = 0; LastPowerPreview = null; LastPowerInfo = null; ++PowerPreviewDirty; LastCombatSim = null; LastServerInfo = null; CombatSimSeq = 0; MyStats = null; MyMp = 0; MyMaxMp = 0; Wallet.Clear(); ServerTerrain = 0; MyPets = null; LastNpcGift = null; LastPetOp = 0; LastPetResult = 0; LastPetOpMs = 0; LastAdminOp = 0; LastAdminResult = 0; LastAdminValue = 0; LastAdminMs = 0; AdminSeq = 0; ShopLeft.Clear(); PackageMasks.Clear(); ShopStateKnown = false; Attendance.Clear(); Growth.Clear(); GrowthToday = 0; GrowthKnown = false; LastGrowthRes = null; GrowthSeq = 0; AttendanceToday = 0; AttendanceKnown = false; LastAttendanceRes = null; Mails.Clear(); MailNow = 0; MailVersion = 0; MailKnown = false; LastMailRes = null; MailResSeq = 0; LastMailSendResult = 0; LastMailSendId = 0; MailSendSeq = 0; QuestActive.Clear(); QuestDone.Clear(); QuestVersion = 0; QuestKnown = false; QuestNotices.Clear(); LastShopBuy = null; ShopBuySeq = 0; LastPackageRes = null; PackageSeq = 0; Pet.Reset(); _petPhasePrev = PetPhase.None; PetEnabled = false; PetAttackMs = -100000; PetLevelUpMs = -100000; PetGainMs = -100000;
             Items.Clear(); BagStep = 0; LastBagExpand = null; LastTeleport = null; ++ItemsVersion; _gainEvents.Clear(); _coinEvents.Clear(); _coinSoundGained = 0; _lastKillMs = -100000; _pickupBlock.Clear(); Toasts.Clear(); ItemFlies.Clear(); ItemsKnown = false; _itemGroup.Clear(); _itemReadyMs.Clear(); LastItemResult = 0; LastItemId = 0; LastItemMs = 0;
             SkillSlots.Clear(); SkillBookKnown = false; ShopSlot7Level = 0; ShopSlot8Level = 0; LastSkillOp = 0; LastSkillResult = 0; LastSkillOpId = 0; LastSkillOpMs = 0;
         }
@@ -353,6 +359,11 @@ namespace GameViewer.Core.World
 
         private void OnAttendanceRes(ZcAttendanceRes r) { LastAttendanceRes = r; ++AttendanceSeq; }
 
+        private void OnGrowthState(ZcGrowthNotify n) { Growth.Clear(); Growth.AddRange(n.Entries); GrowthToday = n.Today; GrowthKnown = true; }
+
+        private void OnGrowthRes(ZcGrowthRes r) { LastGrowthRes = r; ++GrowthSeq; }
+        private void OnEnhanceState(ZcEnhanceNotify n) { Array.Copy(n.Levels, EnhanceLevels, ZcEnhanceNotify.Slots); Array.Copy(n.Streaks, EnhanceStreaks, ZcEnhanceNotify.Slots); EnhanceKnown = true; }
+
         private void OnShopState(ZcShopStateNotify n)
         {
             ShopLeft.Clear(); PackageMasks.Clear();
@@ -416,6 +427,11 @@ namespace GameViewer.Core.World
                 if (f.Type == ZcPetResNotify.Type) { ZcPetResNotify pr = ZcPetResNotify.Parse(f.Data); LastPetOp = pr.Op; LastPetResult = pr.Result; LastPetOpMs = now; if (pr.Result != 0) AddLog(now, 1, (pr.Op == ZcPetResNotify.OpBuy ? "판다 구매 실패: " : "판다 장착 실패: ") + ZcPetResNotify.Text(pr.Result)); return; }
                 if (f.Type == ZcAttendanceNotify.Type) { OnAttendanceState(ZcAttendanceNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcAttendanceRes.Type) { OnAttendanceRes(ZcAttendanceRes.Parse(f.Data)); return; }
+                if (f.Type == ZcGrowthNotify.Type) { OnGrowthState(ZcGrowthNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcGrowthRes.Type) { OnGrowthRes(ZcGrowthRes.Parse(f.Data)); return; }
+                if (f.Type == ZcEnhanceNotify.Type) { OnEnhanceState(ZcEnhanceNotify.Parse(f.Data)); return; }
+                if (f.Type == ZcEnhanceRes.Type) { LastEnhanceRes = ZcEnhanceRes.Parse(f.Data); ++EnhanceSeq; return; }
+                if (f.Type == ZcUpgradeRes.Type) { LastUpgradeRes = ZcUpgradeRes.Parse(f.Data); ++UpgradeSeq; return; }
                 if (f.Type == ZcShopStateNotify.Type) { OnShopState(ZcShopStateNotify.Parse(f.Data)); return; }
                 if (f.Type == ZcShopBuyRes.Type) { OnShopBuy(ZcShopBuyRes.Parse(f.Data)); return; }
                 if (f.Type == ZcBagExpandRes.Type) { OnBagExpand(ZcBagExpandRes.Parse(f.Data)); return; }

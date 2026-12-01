@@ -12,7 +12,7 @@
     {
       "Tier": 2,
       "Name": "초록 판다",
-      "UnlockLevel": 20,
+      "UnlockLevel": 25,
       "PriceCurrencyId": 3,
       "Price": 200,
       "Attack": 33,
@@ -23,7 +23,7 @@
     {
       "Tier": 3,
       "Name": "푸른 판다",
-      "UnlockLevel": 30,
+      "UnlockLevel": 45,
       "PriceCurrencyId": 3,
       "Price": 600,
       "Attack": 43,
@@ -34,7 +34,7 @@
     {
       "Tier": 4,
       "Name": "보라 판다",
-      "UnlockLevel": 40,
+      "UnlockLevel": 70,
       "PriceCurrencyId": 2,
       "Price": 800,
       "Attack": 55,
@@ -45,7 +45,7 @@
     {
       "Tier": 5,
       "Name": "황금 판다",
-      "UnlockLevel": 50,
+      "UnlockLevel": 100,
       "PriceCurrencyId": 2,
       "Price": 2000,
       "Attack": 75,

@@ -1,0 +1,32 @@
+﻿{
+  "EquipUpgrade": [
+    {
+      "Category": 1,
+      "Tier": 5,
+      "PieceItemId": 1311,
+      "Pieces": 30,
+      "Gold": 100000
+    },
+    {
+      "Category": 1,
+      "Tier": 6,
+      "PieceItemId": 1312,
+      "Pieces": 60,
+      "Gold": 500000
+    },
+    {
+      "Category": 2,
+      "Tier": 5,
+      "PieceItemId": 1311,
+      "Pieces": 30,
+      "Gold": 100000
+    },
+    {
+      "Category": 2,
+      "Tier": 6,
+      "PieceItemId": 1312,
+      "Pieces": 60,
+      "Gold": 500000
+    }
+  ]
+}

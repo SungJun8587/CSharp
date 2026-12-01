@@ -102,6 +102,14 @@ public sealed class ZonePlayer : ZoneEntity
     public System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord> Attendance { get; } = new System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord>();
     /// <summary>출석 표가 없는 서버에서 입장 때 받은 기록(저장 때 그대로 돌려준다). 표가 있으면 null.</summary>
     public System.Collections.Generic.List<Game.ZoneCommon.AttendanceRecord>? AttendanceKeep { get; set; }
+    /// <summary>성장 이벤트 기록(이벤트마다 한 줄). 존 스레드에서만 바꾼다.</summary>
+    public System.Collections.Generic.List<Game.ZoneCommon.GrowthRecord> Growth { get; } = new System.Collections.Generic.List<Game.ZoneCommon.GrowthRecord>();
+    /// <summary>성장 표가 없는 서버에서 입장 때 받은 기록(저장 때 그대로 돌려준다). 표가 있으면 null.</summary>
+    public System.Collections.Generic.List<Game.ZoneCommon.GrowthRecord>? GrowthKeep { get; set; }
+
+    /// <summary>부위별 강화 레벨(무기/갑옷/투구/신발/장갑/장신구 묶음)과 연속 실패 횟수. 존 스레드에서만 바꾼다.</summary>
+    public byte[] EnhanceLevel { get; } = new byte[Game.ZoneCommon.PlayerState.EnhanceSlots];
+    public byte[] EnhanceFail { get; } = new byte[Game.ZoneCommon.PlayerState.EnhanceSlots];
 
     /// <summary>받은 우편(받은 순). 존 스레드에서만 바꾼다.</summary>
     public uint NextMailId { get; set; } = 1;      // 다음 우편 번호(지운 번호를 다시 쓰지 않도록 접속 동안 올라가기만 한다)

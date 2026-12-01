@@ -381,9 +381,11 @@ namespace GameViewer.Core.Ui
         private static void AddItems(AdminCatalog c, GameData d)
         {
             Dictionary<uint, ItemEntry> m = new Dictionary<uint, ItemEntry>();
-            foreach (ConsumableInfoRow r in d.Consumables.Values) m[r.Id] = new ItemEntry { Id = r.Id, Name = r.Name, Kind = ItemKind.Consumable };
+            foreach (ConsumableInfoRow r in d.Consumables.Values) m[r.Id] = new ItemEntry { Id = r.Id, Name = r.Name, Kind = r.Material ? ItemKind.Material : ItemKind.Consumable };
             List<uint> extra = new List<uint>();
             foreach (ShopProductRow p in d.ShopProducts) extra.Add(p.ItemId);
+            foreach (EnhanceLevelRow lv in d.EnhanceLevels) { extra.Add(lv.StoneItemId); extra.Add(lv.ProtectItemId); }          // 강화석/보호권과 승급 조각: 표에 쓰인 아이템은 우편 보상으로도 고를 수 있다
+            foreach (EquipUpgradeRow up in d.EquipUpgrades) extra.Add(up.PieceItemId);
             foreach (ShopPackageRow pk in d.ShopPackages) foreach (ShopPackageRewardRow rw in pk.Rewards) if (!rw.IsCurrency) extra.Add(rw.ItemId);
             foreach (uint id in extra) if (id != 0 && !m.ContainsKey(id)) m[id] = new ItemEntry { Id = id, Name = "아이템 " + id.ToString(CultureInfo.InvariantCulture), Kind = KindById(id) };
             if (m.Count == 0) return;

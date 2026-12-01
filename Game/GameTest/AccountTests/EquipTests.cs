@@ -255,7 +255,7 @@ internal static class EquipTests
         new ZoneStateSave { State = a }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         Program.Check("장비 저장: 상태 패킷 왕복(입은 단계와 갖고 있는 단계)", ok && got.State.Equip[0] == 3 && got.State.Equip[3] == 6 && got.State.Equip[1] == 0 && got.State.EquipOwned[0] == ((1 << 1) | (1 << 3)) && got.State.EquipOwned[3] == 1 << 6 && got.State.EquipOwned[4] == 1 << 2);
-        int eq = buf.Length - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize - 8 - 12;       // 장비 블록(12바이트)은 장신구 블록(8바이트) 바로 앞이고, 둘은 퀘스트 블록과 출석 블록 바로 앞이다
+        int eq = buf.Length - PlayerState.GrowthBlockSize - PlayerState.EnhanceBlockSize - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize - 8 - 12;       // 장비 블록(12바이트)은 장신구 블록(8바이트) 바로 앞이고, 둘은 퀘스트 블록과 출석 블록 바로 앞이다
         byte[] bad = (byte[])buf.Clone(); bad[eq] = 7;
         byte[] bad2 = (byte[])bad.Clone(); bad2[eq] = 0; bad2[eq + 5] = 0x01;
         Program.Check("장비 저장: 단계 7이나 0 번 비트는 거절", !ZoneStateSave.TryRead(bad, out _) && !ZoneStateSave.TryRead(bad2, out _));
@@ -264,7 +264,7 @@ internal static class EquipTests
         ulong[] h1 = Game.Persistence.PlayerStateFingerprint.Compute(a);
         c.Equip[3] = 0;
         ulong[] h2 = Game.Persistence.PlayerStateFingerprint.Compute(c);
-        Program.Check("장비 저장: 장비가 바뀌면 players 구역 지문이 바뀐다", h1[Game.Persistence.PlayerStateFingerprint.Player] != h2[Game.Persistence.PlayerStateFingerprint.Player]);
+        Program.Check("장비 저장: 장비가 바뀌면 장비 구역 지문이 바뀐다", h1[Game.Persistence.PlayerStateFingerprint.Equip] != h2[Game.Persistence.PlayerStateFingerprint.Equip]);
 
         string? data = FindData();
         if (data == null) { Program.Check("장비 저장: GameData", false); return; }

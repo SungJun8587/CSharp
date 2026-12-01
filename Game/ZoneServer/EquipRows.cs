@@ -67,7 +67,10 @@ public sealed class EquipData
     /// 장착한 장비(부위별 단계, 0 = 비어 있음)가 주는 보너스를 영웅 능력치에 더한다(공격/방어/체력/MP). 부위마다 따로 더하지 않고 천분율을 모아 한 번에
     /// 더한다. 표에 없는 칸은 건너뛰고, 표가 꺼져 있으면 그대로 돌려준다.
     /// </summary>
-    public CombatStats ApplyHeroBonus(CombatStats s, ReadOnlySpan<byte> worn)
+    public CombatStats ApplyHeroBonus(CombatStats s, ReadOnlySpan<byte> worn) => ApplyHeroBonus(s, worn, default, null);
+
+    /// <summary>위와 같고 부위마다 강화 레벨(enhance[부위])의 보너스를 그 부위 보너스에 곱한다(+10% = x1.1). 강화표가 없거나 enhance 가 비어 있으면 곱하지 않는다.</summary>
+    public CombatStats ApplyHeroBonus(CombatStats s, ReadOnlySpan<byte> worn, ReadOnlySpan<byte> enhance, EnhanceData? table)
     {
         if (_count == 0)
             return s;
@@ -77,10 +80,11 @@ public sealed class EquipData
             EquipRow? r = Find((uint)slot, worn[slot]);
             if (r == null)
                 continue;
-            atk += r.AttackPermille;
-            def += r.DefensePermille;
-            hp += r.HpPermille;
-            mp += r.MpPermille;
+            uint boost = table != null && slot < enhance.Length ? table.BonusOf(enhance[slot]) : 0u;
+            atk += EnhanceData.Scale(r.AttackPermille, boost);
+            def += EnhanceData.Scale(r.DefensePermille, boost);
+            hp += EnhanceData.Scale(r.HpPermille, boost);
+            mp += EnhanceData.Scale(r.MpPermille, boost);
         }
         s.Attack = CombatStats.AddPermille(s.Attack, atk);
         s.Defense = CombatStats.AddPermille(s.Defense, def);

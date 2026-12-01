@@ -29,6 +29,18 @@ namespace GameViewer.Core.Data
         public readonly List<AttendanceRewardRow> Rewards = new List<AttendanceRewardRow>();
         public List<AttendanceRewardRow> RewardsOf(uint day) { List<AttendanceRewardRow> l = new List<AttendanceRewardRow>(); foreach (AttendanceRewardRow r in Rewards) if (r.Day == day) l.Add(r); return l; }
     }
+    /// <summary>성장 이벤트 보상 한 줄(GrowthReward 표). Cond 1 = 누적 접속일 Target 일, 2 = 레벨 Target. 재화(CurrencyId)나 소모품(ItemId) 중 하나를 Count 만큼 준다. No 는 이벤트 안의 보상 번호(1~31).</summary>
+    public sealed class GrowthRewardRow { public uint No, Cond, Target, CurrencyId, ItemId, Count; public bool IsCurrency { get { return CurrencyId != 0; } } }
+    /// <summary>성장 이벤트(Growth + GrowthReward 표). Days 가 0 이 아니면 처음 본 날부터 그 일수 동안의 기간 이벤트, 0 이면 기간이 없다.</summary>
+    public sealed class GrowthEventRow
+    {
+        public uint Id, Days; public string Name = "", Title = "", Desc = "";
+        public readonly List<GrowthRewardRow> Rewards = new List<GrowthRewardRow>();
+    }
+    /// <summary>강화 단계 한 줄(Enhance 표): Level 로 올리는 한 번의 시도. 성공률(천분율), 재료/골드, 하락 규칙, 보호권, 연속 실패 보정/보장, 누적 능력치 보너스(천분율).</summary>
+    public sealed class EnhanceLevelRow { public uint Level, Rate, StoneItemId, Stones, Gold, Floor, ProtectItemId, PityStep, PityGuarantee, Bonus; public bool FailDown; }
+    /// <summary>승급 한 줄(EquipUpgrade 표): Category 1 = 장비, 2 = 장신구. Tier 단계를 얻는 데 드는 조각과 골드.</summary>
+    public sealed class EquipUpgradeRow { public uint Category, Tier, PieceItemId, Pieces, Gold; }
     /// <summary>패키지 보상 한 줄(PackageReward 표). 재화(CurrencyId)나 소모품(ItemId) 중 하나를 Count 만큼 준다. Level 0 이면 구매 즉시, 아니면 영웅이 그 레벨 이상일 때 받는다. No 는 패키지 안의 보상 번호(1~32).</summary>
     public sealed class ShopPackageRewardRow { public uint No, Level, CurrencyId, ItemId, Count; public bool IsCurrency { get { return CurrencyId != 0; } } public uint Bit { get { return 1u << (int)(No - 1); } } }
     /// <summary>패키지 상품(Package + PackageReward 표). 캐릭터마다 한 번 산다.</summary>
@@ -38,7 +50,7 @@ namespace GameViewer.Core.Data
         public readonly List<ShopPackageRewardRow> Rewards = new List<ShopPackageRewardRow>();
     }
     /// <summary>소모품 효과(Consumable 표). 가방/상점의 이름과 설명을 만드는 데 쓴다.</summary>
-    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; public bool Teleport; }
+    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; public bool Teleport, Material; }
     /// <summary>퀘스트 목표 한 줄(QuestObjective 표). 진행은 서버가 판정하고 뷰어는 글(Text)과 목표 수량(Count)만 쓴다. ZoneId 가 0이 아니면 이동 안내 지점이다.</summary>
     public sealed class QuestObjectiveRow { public uint No, TargetId, Count = 1, ZoneId; public string Kind = "", Target = "", Text = "", Tip = ""; public float X, Y, Radius; }
     /// <summary>퀘스트 보상 한 줄(QuestReward 표): 재화, 소모품, 영웅 경험치, 장비(부위 0~4 + 단계), 장신구(종류 0~5 + 단계) 중 하나.</summary>
@@ -143,6 +155,9 @@ namespace GameViewer.Core.Data
         public readonly List<uint> PetExpToNext = new List<uint>();        // 판다 레벨 n 의 다음 레벨까지 필요 경험치(인덱스 n-1)
         public uint PetMaxLevel;                                            // PetLevel 표의 가장 높은 레벨(없으면 0)
         public readonly List<ShopProductRow> ShopProducts = new List<ShopProductRow>();            // Shop 표(표의 순서. 없으면 비어 있다)
+        public readonly List<EnhanceLevelRow> EnhanceLevels = new List<EnhanceLevelRow>();      // Enhance 표(레벨 순. 없으면 비어 있다)
+        public readonly List<EquipUpgradeRow> EquipUpgrades = new List<EquipUpgradeRow>();      // EquipUpgrade 표(없으면 비어 있다)
+        public readonly List<GrowthEventRow> GrowthEvents = new List<GrowthEventRow>();    // Growth/GrowthReward 표(표의 순서. 없으면 비어 있다)
         public readonly List<AttendanceEventRow> AttendanceEvents = new List<AttendanceEventRow>();    // Attendance/AttendanceReward 표(표의 순서. 없으면 비어 있다)
         public readonly List<ShopPackageRow> ShopPackages = new List<ShopPackageRow>();            // Package/PackageReward 표(표의 순서. 없으면 비어 있다)
         public readonly List<QuestRow> Quests = new List<QuestRow>();                              // Quest/QuestObjective/QuestReward 표(표의 순서. 없으면 비어 있다 = 퀘스트 기능 없음)
@@ -288,7 +303,7 @@ namespace GameViewer.Core.Data
             {
                 ConsumableInfoRow r = new ConsumableInfoRow { Id = U(o, "Id") };
                 if (r.Id == 0) continue;
-                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp"); r.Teleport = MiniJson.Bool(o, "Teleport", false);
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp"); r.Teleport = MiniJson.Bool(o, "Teleport", false); r.Material = MiniJson.Bool(o, "Material", false);
                 d.Consumables[r.Id] = r;
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Shop", true))
@@ -311,6 +326,32 @@ namespace GameViewer.Core.Data
                 uint day = U(o, "Day");
                 if (ev == null || day < 1 || day > ev.Days) continue;
                 ev.Rewards.Add(new AttendanceRewardRow { Day = day, CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")) });
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Enhance", true))
+            {
+                EnhanceLevelRow r = new EnhanceLevelRow { Level = U(o, "Level"), Rate = U(o, "RatePermille"), StoneItemId = U(o, "StoneItemId"), Stones = U(o, "Stones"), Gold = U(o, "Gold"), Floor = U(o, "Floor"), ProtectItemId = U(o, "ProtectItemId"), PityStep = U(o, "PityStepPermille"), PityGuarantee = U(o, "PityGuarantee"), Bonus = U(o, "BonusPermille"), FailDown = MiniJson.Bool(o, "FailDown", false) };
+                if (r.Level != 0) d.EnhanceLevels.Add(r);
+            }
+            d.EnhanceLevels.Sort(delegate (EnhanceLevelRow a, EnhanceLevelRow b) { return a.Level.CompareTo(b.Level); });
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "EquipUpgrade", true))
+            {
+                EquipUpgradeRow r = new EquipUpgradeRow { Category = U(o, "Category"), Tier = U(o, "Tier"), PieceItemId = U(o, "PieceItemId"), Pieces = U(o, "Pieces"), Gold = U(o, "Gold") };
+                if (r.Category != 0 && r.Tier != 0) d.EquipUpgrades.Add(r);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "Growth", true))
+            {
+                GrowthEventRow r = new GrowthEventRow { Id = U(o, "Id"), Days = Math.Min(365u, U(o, "Days")) };
+                if (r.Id == 0) continue;
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.Title = MiniJson.Str(o, "Title", ""); r.Desc = MiniJson.Str(o, "Desc", "");
+                d.GrowthEvents.Add(r);
+            }
+            foreach (Dictionary<string, object> o in Rows(d, readTable, "GrowthReward", true))
+            {
+                GrowthEventRow ev = null;
+                foreach (GrowthEventRow x in d.GrowthEvents) if (x.Id == U(o, "EventId")) { ev = x; break; }
+                uint no = U(o, "No"), cond = U(o, "Cond");
+                if (ev == null || no < 1 || no > 31 || (cond != 1 && cond != 2)) continue;
+                ev.Rewards.Add(new GrowthRewardRow { No = no, Cond = cond, Target = Math.Max(1u, U(o, "Target")), CurrencyId = U(o, "CurrencyId"), ItemId = U(o, "ItemId"), Count = Math.Max(1u, U(o, "Count")) });
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Package", true))
             {

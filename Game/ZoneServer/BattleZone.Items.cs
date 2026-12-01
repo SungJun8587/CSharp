@@ -39,6 +39,32 @@ public sealed partial class BattleZone
         });
     }
 
+    private enum ConsumableGate { Ok, Dead, NotUsable, NotOwned, Cooldown }
+
+    /// <summary>
+    /// 소모품 사용/순간이동 캡슐이 함께 쓰는 사전 검사. 죽었거나 나가는 중 -> 정의 없음/종류 불일치(teleport 가 true 면 캡슐만, false 면 캡슐과 재료를 뺀 것) -> 미보유 -> 재사용 대기 순서이며,
+    /// 어느 검사든 통과하지 못하면 수량과 재사용 대기를 건드리지 않는다. 대기 중이면 cooldownLeft 에 남은 ms. 성공하면 item 은 null 이 아니다.
+    /// </summary>
+    private ConsumableGate CheckConsumable(ZonePlayer player, uint itemId, bool teleport, out ConsumableTemplate? item, out ulong now, out uint cooldownLeft)
+    {
+        now = NowMs;
+        cooldownLeft = 0;
+        item = _consumables.Find(itemId);
+        if (player.IsLeaving || !player.IsAlive)
+            return ConsumableGate.Dead;
+        if (item == null || (teleport ? !item.Teleport : item.Teleport || item.Material))      // 캡슐은 ZcTeleportReq 로만, 재료는 쓸 수 없다
+            return ConsumableGate.NotUsable;
+        if (player.Inventory.GetCount(itemId) == 0)
+            return ConsumableGate.NotOwned;
+        ulong readyAt = player.ItemReadyAt(item.CooldownKey);
+        if (now < readyAt)
+        {
+            cooldownLeft = (uint)Math.Min(readyAt - now, uint.MaxValue);
+            return ConsumableGate.Cooldown;
+        }
+        return ConsumableGate.Ok;
+    }
+
     /// <summary>소모품 사용 요청. 결과는 요청한 본인에게만 알리고, 회복/상태 효과는 기존 통지(ZcHealNotify/ZcStatusNotify/ZcStatNotify)로 나간다.</summary>
     /// <summary>아이템을 얻었다고 본인에게 알린다(알림에는 지금 보유 수가 담긴다). 줍기/상점/퀘스트 보상이 같이 쓴다.</summary>
     private void SendItemGain(ZonePlayer player, uint itemId, uint count)
@@ -53,30 +79,19 @@ public sealed partial class BattleZone
         }
 
         uint itemId = req.ItemId;
-        ConsumableTemplate? item = _consumables.Find(itemId);
-        if (player.IsLeaving || !player.IsAlive)
+        ConsumableGate gate = CheckConsumable(player, itemId, teleport: false, out ConsumableTemplate? found, out ulong now, out uint cooldownLeft);
+        if (gate != ConsumableGate.Ok)
         {
-            SendItemUseResult(player, ItemUseResult.Dead, itemId);
+            SendItemUseResult(player, gate switch
+            {
+                ConsumableGate.Dead => ItemUseResult.Dead,
+                ConsumableGate.NotOwned => ItemUseResult.NotOwned,
+                ConsumableGate.Cooldown => ItemUseResult.Cooldown,
+                _ => ItemUseResult.NotUsable,
+            }, itemId, found?.CooldownGroup ?? 0, cooldownLeft);
             return;
         }
-        if (item == null || item.Teleport)          // 순간이동 캡슐은 ZcTeleportReq 로만 쓴다
-        {
-            SendItemUseResult(player, ItemUseResult.NotUsable, itemId);
-            return;
-        }
-        if (player.Inventory.GetCount(itemId) == 0)
-        {
-            SendItemUseResult(player, ItemUseResult.NotOwned, itemId, item.CooldownGroup);
-            return;
-        }
-
-        ulong now = NowMs;
-        ref ulong readyAt = ref player.ItemReadyAt(item.CooldownKey);
-        if (now < readyAt)
-        {
-            SendItemUseResult(player, ItemUseResult.Cooldown, itemId, item.CooldownGroup, (uint)Math.Min(readyAt - now, uint.MaxValue));
-            return;
-        }
+        ConsumableTemplate item = found!;
 
         StatusTemplate? status = item.StatusId != 0 ? FindStatusTemplate(item.StatusId) : null;
         StatusTemplate? hot = item.HotStatusId != 0 ? FindStatusTemplate(item.HotStatusId) : null;
@@ -91,7 +106,7 @@ public sealed partial class BattleZone
         }
 
         player.Inventory.TryRemove(itemId, 1, out _);
-        readyAt = now + item.CooldownMs;
+        player.ItemReadyAt(item.CooldownKey) = now + item.CooldownMs;
         player.SaveDirty = true;
 
         if (heals)

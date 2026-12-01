@@ -247,8 +247,258 @@
     },
     {
       "Level": 50,
-      "ExpToNext": 0,
+      "ExpToNext": 114653,
       "StatPercent": 394
+    },
+    {
+      "Level": 51,
+      "ExpToNext": 119423,
+      "StatPercent": 399
+    },
+    {
+      "Level": 52,
+      "ExpToNext": 124487,
+      "StatPercent": 404
+    },
+    {
+      "Level": 53,
+      "ExpToNext": 129865,
+      "StatPercent": 409
+    },
+    {
+      "Level": 54,
+      "ExpToNext": 135579,
+      "StatPercent": 414
+    },
+    {
+      "Level": 55,
+      "ExpToNext": 141653,
+      "StatPercent": 419
+    },
+    {
+      "Level": 56,
+      "ExpToNext": 148112,
+      "StatPercent": 424
+    },
+    {
+      "Level": 57,
+      "ExpToNext": 154984,
+      "StatPercent": 429
+    },
+    {
+      "Level": 58,
+      "ExpToNext": 162299,
+      "StatPercent": 434
+    },
+    {
+      "Level": 59,
+      "ExpToNext": 170089,
+      "StatPercent": 439
+    },
+    {
+      "Level": 60,
+      "ExpToNext": 178389,
+      "StatPercent": 444
+    },
+    {
+      "Level": 61,
+      "ExpToNext": 187237,
+      "StatPercent": 449
+    },
+    {
+      "Level": 62,
+      "ExpToNext": 196674,
+      "StatPercent": 454
+    },
+    {
+      "Level": 63,
+      "ExpToNext": 206744,
+      "StatPercent": 459
+    },
+    {
+      "Level": 64,
+      "ExpToNext": 217495,
+      "StatPercent": 464
+    },
+    {
+      "Level": 65,
+      "ExpToNext": 228979,
+      "StatPercent": 469
+    },
+    {
+      "Level": 66,
+      "ExpToNext": 241252,
+      "StatPercent": 474
+    },
+    {
+      "Level": 67,
+      "ExpToNext": 254376,
+      "StatPercent": 479
+    },
+    {
+      "Level": 68,
+      "ExpToNext": 268418,
+      "StatPercent": 484
+    },
+    {
+      "Level": 69,
+      "ExpToNext": 283449,
+      "StatPercent": 489
+    },
+    {
+      "Level": 70,
+      "ExpToNext": 299549,
+      "StatPercent": 494
+    },
+    {
+      "Level": 71,
+      "ExpToNext": 316803,
+      "StatPercent": 499
+    },
+    {
+      "Level": 72,
+      "ExpToNext": 335304,
+      "StatPercent": 504
+    },
+    {
+      "Level": 73,
+      "ExpToNext": 355154,
+      "StatPercent": 509
+    },
+    {
+      "Level": 74,
+      "ExpToNext": 376463,
+      "StatPercent": 514
+    },
+    {
+      "Level": 75,
+      "ExpToNext": 399352,
+      "StatPercent": 519
+    },
+    {
+      "Level": 76,
+      "ExpToNext": 423952,
+      "StatPercent": 523
+    },
+    {
+      "Level": 77,
+      "ExpToNext": 450407,
+      "StatPercent": 527
+    },
+    {
+      "Level": 78,
+      "ExpToNext": 478873,
+      "StatPercent": 531
+    },
+    {
+      "Level": 79,
+      "ExpToNext": 509521,
+      "StatPercent": 535
+    },
+    {
+      "Level": 80,
+      "ExpToNext": 542538,
+      "StatPercent": 539
+    },
+    {
+      "Level": 81,
+      "ExpToNext": 578128,
+      "StatPercent": 543
+    },
+    {
+      "Level": 82,
+      "ExpToNext": 616516,
+      "StatPercent": 547
+    },
+    {
+      "Level": 83,
+      "ExpToNext": 657946,
+      "StatPercent": 551
+    },
+    {
+      "Level": 84,
+      "ExpToNext": 702686,
+      "StatPercent": 555
+    },
+    {
+      "Level": 85,
+      "ExpToNext": 751031,
+      "StatPercent": 559
+    },
+    {
+      "Level": 86,
+      "ExpToNext": 803303,
+      "StatPercent": 563
+    },
+    {
+      "Level": 87,
+      "ExpToNext": 859856,
+      "StatPercent": 567
+    },
+    {
+      "Level": 88,
+      "ExpToNext": 921078,
+      "StatPercent": 571
+    },
+    {
+      "Level": 89,
+      "ExpToNext": 987396,
+      "StatPercent": 575
+    },
+    {
+      "Level": 90,
+      "ExpToNext": 1059278,
+      "StatPercent": 579
+    },
+    {
+      "Level": 91,
+      "ExpToNext": 1137241,
+      "StatPercent": 583
+    },
+    {
+      "Level": 92,
+      "ExpToNext": 1221852,
+      "StatPercent": 587
+    },
+    {
+      "Level": 93,
+      "ExpToNext": 1313735,
+      "StatPercent": 591
+    },
+    {
+      "Level": 94,
+      "ExpToNext": 1413579,
+      "StatPercent": 595
+    },
+    {
+      "Level": 95,
+      "ExpToNext": 1522142,
+      "StatPercent": 599
+    },
+    {
+      "Level": 96,
+      "ExpToNext": 1640260,
+      "StatPercent": 603
+    },
+    {
+      "Level": 97,
+      "ExpToNext": 1768856,
+      "StatPercent": 607
+    },
+    {
+      "Level": 98,
+      "ExpToNext": 1908949,
+      "StatPercent": 611
+    },
+    {
+      "Level": 99,
+      "ExpToNext": 2061665,
+      "StatPercent": 615
+    },
+    {
+      "Level": 100,
+      "ExpToNext": 0,
+      "StatPercent": 619
     }
   ]
 }

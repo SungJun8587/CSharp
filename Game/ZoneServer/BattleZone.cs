@@ -378,7 +378,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         RestoreShopBuys(player, restore);
         RestorePackages(player, restore);
         RestoreAttendance(player, restore);
+        RestoreGrowth(player, restore);
         RestoreMails(player, restore);
+        RestoreEnhance(player, restore);                    // 강화 레벨도 능력치에 곱해지므로 능력치보다 먼저 복원한다
         RestoreEquip(player, restore);                      // 장비 보너스도 능력치에 들어가므로 능력치보다 먼저 복원한다
         RestoreAccessory(player, restore);                  // 장신구 능력치 보너스도 마찬가지다
         RestoreQuests(player, restore);                     // 퀘스트 진행(상태 목표는 입장 직후 QuestOnEnter 가 현재 상태로 맞춘다)
@@ -430,6 +432,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendShopState(player);
         AutoAttendance(player);              // 그날 첫 접속이면 출석 보상을 자동으로 받는다(현황 통지보다 먼저)
         SendAttendanceState(player);
+        TouchGrowth(player);                 // 이벤트를 처음 보면 시작일을 정하고, 오늘 접속일을 센다(기간이 끝난 이벤트의 남은 보상은 우편으로 정산)
+        SendGrowthState(player);
+        SendEnhanceState(player);
         SendMailBox(player);
         QuestOnEnter(player);
         SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
@@ -526,6 +531,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SnapshotShopBuys(player, st);
         SnapshotPackages(player, st);
         SnapshotAttendance(player, st);
+        SnapshotGrowth(player, st);
+        SnapshotEnhance(player, st);
         SnapshotMails(player, st);
         SnapshotQuests(player, st);
         player.Equip.CopyTo(st.Equip, 0);
@@ -707,6 +714,21 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case (ZonePacketType)AttendancePacketType.StateReq:
                     HandleAttendanceStateReq(player, packet);
                     break;
+                case (ZonePacketType)GrowthPacketType.Req:
+                    HandleGrowth(player, packet);
+                    break;
+                case (ZonePacketType)GrowthPacketType.StateReq:
+                    HandleGrowthStateReq(player, packet);
+                    break;
+                case (ZonePacketType)EnhancePacketType.Req:
+                    HandleEnhance(player, packet);
+                    break;
+                case (ZonePacketType)EnhancePacketType.StateReq:
+                    HandleEnhanceStateReq(player, packet);
+                    break;
+                case (ZonePacketType)EnhancePacketType.UpgradeReq:
+                    HandleUpgrade(player, packet);
+                    break;
                 case (ZonePacketType)BagPacketType.ExpandReq:
                     HandleBagExpand(player, packet);
                     break;
@@ -791,7 +813,9 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         (ZonePacketType)ShopPacketType.BuyReq or (ZonePacketType)BagPacketType.ExpandReq or (ZonePacketType)AdminPacketType.Req or (ZonePacketType)CombatSimPacketType.Req or (ZonePacketType)ServerInfoPacketType.Req or (ZonePacketType)PowerPreviewPacketType.Req or (ZonePacketType)PowerInfoPacketType.Req or (ZonePacketType)NpcPacketType.GiftReq or (ZonePacketType)RankPacketType.PromoteReq or (ZonePacketType)EquipPacketType.WearReq or (ZonePacketType)AccessoryPacketType.WearReq => RequestKind.Purchase,
         (ZonePacketType)MailPacketType.ListReq or (ZonePacketType)MailPacketType.Req or (ZonePacketType)MailPacketType.SendReq => RequestKind.Purchase,       // 우편도 Purchase 묶음
         (ZonePacketType)PackagePacketType.Req or (ZonePacketType)PackagePacketType.StateReq => RequestKind.Purchase,     // 패키지/상점 상태도 Purchase 묶음
-        (ZonePacketType)AttendancePacketType.Req or (ZonePacketType)AttendancePacketType.StateReq => RequestKind.Purchase,     // 출석도 Purchase 묶음
+        (ZonePacketType)AttendancePacketType.Req or (ZonePacketType)AttendancePacketType.StateReq => RequestKind.Purchase,
+        (ZonePacketType)EnhancePacketType.Req or (ZonePacketType)EnhancePacketType.StateReq or (ZonePacketType)EnhancePacketType.UpgradeReq => RequestKind.Purchase,
+        (ZonePacketType)GrowthPacketType.Req or (ZonePacketType)GrowthPacketType.StateReq => RequestKind.Purchase,     // 성장 이벤트도 Purchase 묶음
         (ZonePacketType)QuestPacketType.Req => RequestKind.Quest,          // 퀘스트 요청은 자기 묶음(대화/창 열기가 잦아 구매와 나누었다)
         _ => RequestKind.Other,
     };
@@ -1102,6 +1126,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             Gained = gained,
         };
         SendPacket(player, n);
+        if (levelUp)
+            SendGrowthState(player);            // 레벨 목표를 채웠을 수 있다(받기 버튼/빨간 점 갱신)
     }
 
     /// <summary>

@@ -109,7 +109,7 @@ internal static class AttendanceTests
             Program.Check("출석 존: 데이터 로드", false);
             return;
         }
-        Program.Check("출석 데이터: 7/15/30일 세 이벤트, 모든 날에 보상이 있다(검증 통과)", att.Count == 3 && att.Find(1)!.Days == 7 && att.Find(2)!.Days == 15 && att.Find(3)!.Days == 30);
+        Program.Check("출석 데이터: 7/15/30일과 복귀 7일/성장 15일 다섯 이벤트, 모든 날에 보상이 있다(검증 통과)", att.Count == 5 && att.Find(1)!.Days == 7 && att.Find(2)!.Days == 15 && att.Find(3)!.Days == 30 && att.Find(4)!.Days == 7 && att.Find(5)!.Days == 15);
         bool redOk = true;
         foreach (AttendanceData.Event e in att.Events)
             foreach (AttendanceData.Reward rw in e.Rewards)
@@ -164,13 +164,13 @@ internal static class AttendanceTests
         Check(S, 0);
         r = link.LastRes(S);
         ZcAttendanceNotify ns = link.LastState(S);
-        Program.Check("출석 존: 0 은 이벤트 전부에 한 번에 출석한다(7일 3일째, 15/30일 1일째)", r.Result == 0 && r.Advanced == 3 && ns.Count == 3 && ns.DaysDone[0] == 3 && ns.DaysDone[1] == 1 && ns.DaysDone[2] == 1);
+        Program.Check("출석 존: 0 은 이벤트 전부에 한 번에 출석한다(1번 7일 3일째, 나머지 네 이벤트는 1일째)", r.Result == 0 && r.Advanced == 5 && ns.Count == 5 && ns.DaysDone[0] == 3 && ns.DaysDone[1] == 1 && ns.DaysDone[2] == 1 && ns.DaysDone[3] == 1 && ns.DaysDone[4] == 1);
         Check(S, 0);
         Program.Check("출석 존: 전부 요청도 오늘 할 것이 없으면 AlreadyToday", link.LastRes(S).Result == (byte)AttendanceResult.AlreadyToday);
 
         // 저장 상태에 담기고 복원된다.
         PlayerState snap = (PlayerState)typeof(BattleZone).GetMethod("SnapshotOf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(zone, new object[] { p })!;
-        Program.Check("출석 존: 스냅샷에 기록이 담긴다", snap.Attendance.Count == 3 && snap.Attendance[0].DaysDone == 3);
+        Program.Check("출석 존: 스냅샷에 기록이 담긴다", snap.Attendance.Count == 5 && snap.Attendance[0].DaysDone == 3);
         const ulong S2 = 9502, C2 = 990702;
         zone.HandleRestore(new PlayerState { CharId = C2, HeroId = 1, Level = 12, Attendance = { new AttendanceRecord(1, 6, (uint)day - 1), new AttendanceRecord(77, 5, 1) } });
         zone.HandleEnter(S2, C2, 1);
@@ -230,7 +230,7 @@ internal static class AttendanceTests
         auto.HandleEnter(S6, C6, 1);
         ZonePlayer p6 = (ZonePlayer)auto.FindEntityBase(C6)!;
         ZcAttendanceNotify ns6 = link.LastState(S6);
-        Program.Check("출석 자동: 첫 접속이면 입장 때 이벤트 전부에 출석하고 결과가 온다", link.LastRes(S6).Result == 0 && link.LastRes(S6).Advanced == 3 && ns6.Count == 3 && ns6.DaysDone[0] == 1 && p6.Wallet[1] >= 1000);
+        Program.Check("출석 자동: 첫 접속이면 입장 때 이벤트 전부에 출석하고 결과가 온다", link.LastRes(S6).Result == 0 && link.LastRes(S6).Advanced == 5 && ns6.Count == 5 && ns6.DaysDone[0] == 1 && p6.Wallet[1] >= 1000);
         byte[] again = new byte[ZcAttendanceReq.Size];
         new ZcAttendanceReq { EventId = 0 }.Write(again);
         auto.HandleClientPacket(S6, again);
@@ -241,7 +241,7 @@ internal static class AttendanceTests
         auto.HandleRestore(snap6);            // 같은 날의 기록을 가지고 다시 입장(존 이동/재접속): 자동 출석이 또 일어나지 않는다
         auto.HandleEnter(S7, C7, 1);
         ZonePlayer p7 = (ZonePlayer)auto.FindEntityBase(C7)!;
-        Program.Check("출석 자동: 이미 출석한 기록으로 오늘 다시 들어오면 자동 출석이 없다", p7.Attendance.Count == 3 && p7.Attendance[0].DaysDone == 1 && link.LastRes(S7).Advanced == 0 && link.LastRes(S7).Result == 0 && link.LastRes(S7).EventId == 0);
+        Program.Check("출석 자동: 이미 출석한 기록으로 오늘 다시 들어오면 자동 출석이 없다", p7.Attendance.Count == 5 && p7.Attendance[0].DaysDone == 1 && link.LastRes(S7).Advanced == 0 && link.LastRes(S7).Result == 0 && link.LastRes(S7).EventId == 0);
 
         AttendanceData over = new AttendanceData();
         AttendanceData.Event oe = new AttendanceData.Event { Id = 1, Name = "x", Days = 1 };

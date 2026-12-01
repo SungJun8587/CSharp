@@ -1,0 +1,113 @@
+﻿{
+  "Enhance": [
+    {
+      "Level": 1,
+      "RatePermille": 1000,
+      "StoneItemId": 1301,
+      "Stones": 1,
+      "Gold": 700,
+      "BonusPermille": 50
+    },
+    {
+      "Level": 2,
+      "RatePermille": 950,
+      "StoneItemId": 1301,
+      "Stones": 2,
+      "Gold": 1300,
+      "PityStepPermille": 50,
+      "BonusPermille": 100
+    },
+    {
+      "Level": 3,
+      "RatePermille": 900,
+      "StoneItemId": 1301,
+      "Stones": 3,
+      "Gold": 2700,
+      "PityStepPermille": 50,
+      "BonusPermille": 150
+    },
+    {
+      "Level": 4,
+      "RatePermille": 800,
+      "StoneItemId": 1301,
+      "Stones": 4,
+      "Gold": 4700,
+      "PityStepPermille": 50,
+      "BonusPermille": 200
+    },
+    {
+      "Level": 5,
+      "RatePermille": 700,
+      "StoneItemId": 1301,
+      "Stones": 6,
+      "Gold": 6700,
+      "PityStepPermille": 50,
+      "BonusPermille": 250
+    },
+    {
+      "Level": 6,
+      "RatePermille": 600,
+      "StoneItemId": 1302,
+      "Stones": 2,
+      "Gold": 10700,
+      "FailDown": true,
+      "Floor": 5,
+      "ProtectItemId": 1303,
+      "PityStepPermille": 50,
+      "PityGuarantee": 6,
+      "BonusPermille": 320
+    },
+    {
+      "Level": 7,
+      "RatePermille": 500,
+      "StoneItemId": 1302,
+      "Stones": 3,
+      "Gold": 16000,
+      "FailDown": true,
+      "Floor": 5,
+      "ProtectItemId": 1303,
+      "PityStepPermille": 50,
+      "PityGuarantee": 7,
+      "BonusPermille": 400
+    },
+    {
+      "Level": 8,
+      "RatePermille": 400,
+      "StoneItemId": 1302,
+      "Stones": 4,
+      "Gold": 24000,
+      "FailDown": true,
+      "Floor": 5,
+      "ProtectItemId": 1303,
+      "PityStepPermille": 50,
+      "PityGuarantee": 8,
+      "BonusPermille": 490
+    },
+    {
+      "Level": 9,
+      "RatePermille": 300,
+      "StoneItemId": 1302,
+      "Stones": 6,
+      "Gold": 34700,
+      "FailDown": true,
+      "Floor": 5,
+      "ProtectItemId": 1303,
+      "PityStepPermille": 50,
+      "PityGuarantee": 9,
+      "BonusPermille": 590
+    },
+    {
+      "Level": 10,
+      "RatePermille": 200,
+      "StoneItemId": 1302,
+      "Stones": 8,
+      "Gold": 53300,
+      "FailDown": true,
+      "Floor": 5,
+      "ProtectItemId": 1303,
+      "PityStepPermille": 50,
+      "PityGuarantee": 10,
+      "BonusPermille": 700
+    }
+  ]
+}

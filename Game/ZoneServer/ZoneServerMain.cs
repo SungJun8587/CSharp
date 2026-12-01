@@ -130,6 +130,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         PetData? petData = null;
         ShopData? shopData = null;
         AttendanceData? attendanceData = null;
+        GrowthData? growthData = null;
+        EnhanceData? enhanceData = null;
+        EquipUpgradeData? equipUpgradeData = null;
         NpcData? npcData = null;
         RankData? rankData = null;
         EquipData? equipData = null;
@@ -166,6 +169,20 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                     LogManager.Error("[ZoneServerMain] attendance data load failed. dir={0}", options.GameDataDir);
                     return false;
                 }
+                growthData = GameDataLoader.LoadGrowth(options.GameDataDir, currencyData, consumableData, levelData);
+                if (growthData == null)
+                {
+                    LogManager.Error("[ZoneServerMain] growth data load failed. dir={0}", options.GameDataDir);
+                    return false;
+                }
+                (EnhanceData, EquipUpgradeData)? enhance = GameDataLoader.LoadEnhance(options.GameDataDir, currencyData, consumableData);
+                if (enhance == null)
+                {
+                    LogManager.Error("[ZoneServerMain] enhance data load failed. dir={0}", options.GameDataDir);
+                    return false;
+                }
+                enhanceData = enhance.Value.Item1;
+                equipUpgradeData = enhance.Value.Item2;
             }
             if (petData != null)
                 npcData = GameDataLoader.LoadNpcs(options.GameDataDir, petData);
@@ -176,6 +193,11 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             accessoryData = GameDataLoader.LoadAccessories(options.GameDataDir);
             if (monsterData != null && accessoryData != null)
                 accessoryDropData = GameDataLoader.LoadAccessoryDrops(options.GameDataDir, monsterData, accessoryData);
+            if (equipUpgradeData != null && equipUpgradeData.Enabled && !GameDataLoader.ValidateUpgradeTargets(equipUpgradeData, equipData, accessoryData, out string upgradeError))
+            {
+                LogManager.Error("[ZoneServerMain] {0}", upgradeError);
+                return false;
+            }
             if (heroData == null || monsterData == null || bossData == null || dropData == null || levelData == null || currencyData == null || consumableData == null || combatPowerData == null || petData == null || shopData == null || npcData == null || rankData == null || equipData == null || equipDropData == null || accessoryData == null || accessoryDropData == null)
             {
                 LogManager.Error("[ZoneServerMain] game data load failed. dir={0}", options.GameDataDir);
@@ -230,6 +252,12 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
                 zone.Quests = questData;
             if (attendanceData != null)
                 zone.Attendance = attendanceData;
+            if (growthData != null)
+                zone.Growth = growthData;
+            if (enhanceData != null)
+                zone.Enhance = enhanceData;
+            if (equipUpgradeData != null)
+                zone.EquipUpgrades = equipUpgradeData;
             zone.Equips = equipData!;
             zone.EquipDrops = equipDropData!;
             if (accessoryData != null)

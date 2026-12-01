@@ -162,22 +162,18 @@ public sealed partial class BattleZone
             return anyOpen ? AttendanceResult.AlreadyToday : AttendanceResult.Finished;
 
         // 이번에 받는 보상(재화는 종류별 합, 아이템은 종류별 합)
-        Dictionary<uint, uint> currencies = new Dictionary<uint, uint>();
-        Dictionary<uint, uint> itemSums = new Dictionary<uint, uint>();
+        _bundle.Clear();
         foreach (AttendanceData.Event e in todo)
         {
             int idx = FindAttendanceRecord(player, e.Id);
             uint day = (idx >= 0 ? player.Attendance[idx].DaysDone : 0u) + 1;
             foreach (AttendanceData.Reward rw in e.RewardsOf(day))
             {
-                Dictionary<uint, uint> sums = rw.IsCurrency ? currencies : itemSums;
-                uint key = rw.IsCurrency ? rw.CurrencyId : rw.ItemId;
-                sums.TryGetValue(key, out uint have);
-                sums[key] = have + rw.Count;
+                _bundle.Add(rw.IsCurrency, rw.IsCurrency ? rw.CurrencyId : rw.ItemId, rw.Count);
             }
         }
         // 한 날의 같은 아이템 합은 데이터 검증이 MaxItemStack 이하로 막지만, 여러 이벤트가 겹친 날의 합은 가방/우편 확인(TryReserveItems)이 거른다.
-        List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>(itemSums);
+        IReadOnlyList<KeyValuePair<uint, uint>> items = _bundle.Items();
         if (!TryReserveItems(player, items, out mailed))
             return AttendanceResult.MailFull;
 
@@ -191,7 +187,7 @@ public sealed partial class BattleZone
                 player.Attendance.Add(new AttendanceRecord(e.Id, 1, today));
             ++advanced;
         }
-        foreach (KeyValuePair<uint, uint> kv in currencies)
+        foreach (KeyValuePair<uint, uint> kv in _bundle.Currencies)
             SendCurrency(player, kv.Key, AddCurrency(player, kv.Key, kv.Value));
         DeliverItems(player, items, mailed, "출석 보상", "출석 이벤트 보상입니다. 가방이 가득 차서 우편으로 보냈습니다.");
         player.SaveDirty = true;

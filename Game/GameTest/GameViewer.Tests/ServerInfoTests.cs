@@ -222,14 +222,10 @@ namespace GameViewer.Tests
             m.Update(1000);
             ViewSettings st = new ViewSettings();
             SettingsWindow w = (SettingsWindow)m.Show(new SettingsWindow(st, null));
-            string label = "NPC/보스로 이동할 때 순간이동 캡슐 자동 사용";
-            UiWidget screen = w.Children[3], items = w.Children[5];
-            T.Check(!HasCheckbox(screen, label), "the screen tab no longer holds the auto teleport checkbox");
-            T.Check(HasCheckbox(items, label) && HasCheckbox(items, "가까이 있는 아이템 자동으로 줍기"), "the item tab holds auto teleport next to auto pickup");
-            UiCheckbox cb = null; foreach (UiWidget c in items.Children) { UiCheckbox x = c as UiCheckbox; if (x != null && x.Text == label) cb = x; }
-            T.Check(cb != null && cb.Checked == st.AutoTeleport, "the checkbox shows the saved value");
-            bool before = st.AutoTeleport; cb.Changed(!before);
-            T.Check(st.AutoTeleport == !before, "toggling it writes ViewSettings.AutoTeleport");
+            UiWidget items = w.Children[5];
+            T.Check(!HasCheckbox(w, "NPC/보스로 이동할 때 순간이동 캡슐 자동 사용"), "no auto teleport checkbox anywhere (the capsule is only used by a click)");
+            T.Check(HasCheckbox(items, "가까이 있는 아이템 자동으로 줍기"), "the item tab keeps auto pickup");
+            T.Check(!st.ToJson().Contains("AutoTeleport"), "the setting is no longer saved");
             foreach (UiWidget c in items.Children) T.Check(c.Bounds.Bottom <= 300f, "every item tab widget stays inside the page (" + c.Bounds.Bottom + ")");
         }
     }

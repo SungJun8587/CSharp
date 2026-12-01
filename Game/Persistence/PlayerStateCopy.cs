@@ -1,4 +1,5 @@
 ﻿// PlayerStateCopy.cs : PlayerState 복사. 저장소가 호출한 쪽의 객체를 그대로 들고 있지 않게 한다.
+using System;
 using System.Collections.Generic;
 using Game.ZoneCommon;
 
@@ -34,6 +35,9 @@ public static class PlayerStateCopy
             c.Quests.Add(q.Clone());
         c.QuestsDone.AddRange(s.QuestsDone);
         c.Attendance.AddRange(s.Attendance);
+        c.Growth.AddRange(s.Growth);
+        Array.Copy(s.EnhanceLevel, c.EnhanceLevel, PlayerState.EnhanceSlots);
+        Array.Copy(s.EnhanceFail, c.EnhanceFail, PlayerState.EnhanceSlots);
         return c;
     }
 }

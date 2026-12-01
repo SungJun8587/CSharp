@@ -462,7 +462,7 @@ public static class GameDataLoader
                     ConsumableTemplate t = new ConsumableTemplate
                     {
                         ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
-                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup, Teleport = r.Teleport,
+                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup, Teleport = r.Teleport, Material = r.Material,
                     };
                     if (!Registered(data.Add(t), "consumable", r.Id))
                         return false;
@@ -700,6 +700,108 @@ public static class GameDataLoader
         }
         LogManager.Info("[GameData] loaded. attendanceEvents={0}", data.Count);
         return data;
+    }
+
+    /// <summary>
+    /// Growth.json(성장 이벤트)과 GrowthReward.json(목표별 보상)을 읽는다. 모두 선택이며 없으면 이벤트 없음(성장 이벤트 기능 꺼짐).
+    /// 보상은 재화 표의 유료가 아닌 재화 또는 소모품 표의 아이템이어야 하고, 레벨 목표는 최대 레벨 이하여야 한다(levels 가 없으면 확인하지 않는다). 형식이 틀리거나 검증에 실패하면 null.
+    /// </summary>
+    public static GrowthData? LoadGrowth(string dir, CurrencyData currencies, ConsumableData consumables, LevelData? levels = null)
+    {
+        GrowthData data = new GrowthData();
+        ReadResult evRead = ReadOptional(dir, GrowthRow.FileName, out GrowthTable? events, (t, e) => { });
+        ReadResult rwRead = ReadOptional(dir, GrowthRewardRow.FileName, out GrowthRewardTable? rewards, (t, e) => { });
+        if (evRead == ReadResult.Failed || rwRead == ReadResult.Failed)
+            return null;
+        if (evRead == ReadResult.Ok)
+        {
+            foreach (GrowthRow r in events!.Growth)
+                if (!Registered(data.Add(new GrowthData.Event { Id = r.Id, Name = r.Name ?? string.Empty, Desc = r.Desc ?? string.Empty, Days = r.Days }), "growth", r.Id))
+                    return null;
+        }
+        if (rwRead == ReadResult.Ok)
+        {
+            foreach (GrowthRewardRow r in rewards!.GrowthReward)
+            {
+                GrowthData.Event? ev = data.Find(r.EventId);
+                if (ev == null)
+                {
+                    LogManager.Error("[GameData] growth reward refers to an unknown event. eventId={0}, no={1}", r.EventId, r.No);
+                    return null;
+                }
+                ev.Rewards.Add(new GrowthData.Reward { No = r.No, Cond = r.Cond, Target = r.Target, CurrencyId = r.CurrencyId, ItemId = r.ItemId, Count = r.Count });
+            }
+        }
+        if (!data.Validate(currencies, consumables, GameConsts.MaxItemStack, levels != null ? levels.MaxLevel : 0u, out string error))
+        {
+            LogManager.Error("[GameData] growth validation failed. {0}", error);
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. growthEvents={0}", data.Count);
+        return data;
+    }
+
+    /// <summary>승급표의 각 행이 가리키는 단계가 장비/장신구 표에 실제로 있는지 확인한다(표끼리의 짝). 어긋나면 false 와 사유.</summary>
+    public static bool ValidateUpgradeTargets(EquipUpgradeData upgrades, EquipData? equips, AccessoryData? accessories, out string error)
+    {
+        foreach (EquipUpgradeRow r in upgrades.Rows)
+        {
+            bool equip = r.Category == EquipUpgradeRow.CategoryEquip;
+            if (equip ? equips == null || !equips.Enabled : accessories == null || !accessories.Enabled)
+            {
+                error = $"equip upgrade (category {r.Category}, tier {r.Tier}): the {(equip ? "Equip" : "Accessory")} table is missing";
+                return false;
+            }
+            int count = equip ? EquipData.Slots : AccessoryData.Kinds;
+            for (uint i = 0; i < count; ++i)
+                if (!(equip ? equips!.CanWear(i, r.Tier) : accessories!.CanWear(i, r.Tier)))
+                {
+                    error = $"equip upgrade (category {r.Category}, tier {r.Tier}): index {i} has no such tier in the {(equip ? "Equip" : "Accessory")} table";
+                    return false;
+                }
+        }
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>
+    /// Enhance.json(강화 단계표)과 EquipUpgrade.json(승급표)을 읽는다. 모두 선택이며 없으면 해당 기능이 꺼진다.
+    /// 강화석/보호권/승급 조각은 소모품 표에 있고 Material 표시가 된 아이템이어야 한다. 형식이나 검증이 틀리면 null.
+    /// </summary>
+    public static (EnhanceData, EquipUpgradeData)? LoadEnhance(string dir, CurrencyData currencies, ConsumableData consumables)
+    {
+        EnhanceData enhance = new EnhanceData();
+        EquipUpgradeData upgrade = new EquipUpgradeData();
+        ReadResult enRead = ReadOptional(dir, EnhanceRow.FileName, out EnhanceTable? en, (t, e) => { });
+        ReadResult upRead = ReadOptional(dir, EquipUpgradeJsonRow.FileName, out EquipUpgradeTable? up, (t, e) => { });
+        if (enRead == ReadResult.Failed || upRead == ReadResult.Failed)
+            return null;
+        if (enRead == ReadResult.Ok)
+        {
+            foreach (EnhanceRow r in en!.Enhance)
+            {
+                EnhanceStep l = new EnhanceStep
+                {
+                    Level = r.Level, RatePermille = r.RatePermille, StoneItemId = r.StoneItemId, Stones = r.Stones, Gold = r.Gold, FailDown = r.FailDown, Floor = r.Floor,
+                    ProtectItemId = r.ProtectItemId, PityStepPermille = r.PityStepPermille, PityGuarantee = r.PityGuarantee, BonusPermille = r.BonusPermille,
+                };
+                if (!Registered(enhance.Add(l), "enhance", r.Level))
+                    return null;
+            }
+        }
+        if (upRead == ReadResult.Ok)
+        {
+            foreach (EquipUpgradeJsonRow r in up!.EquipUpgrade)
+                if (!Registered(upgrade.Add(new Game.ZoneCore.EquipUpgradeRow { Category = r.Category, Tier = r.Tier, PieceItemId = r.PieceItemId, Pieces = r.Pieces, Gold = r.Gold }), "equipUpgrade", r.Category * 16 + r.Tier))
+                    return null;
+        }
+        if (!enhance.Validate(currencies, consumables, GameConsts.MaxItemStack, out string error) || !upgrade.Validate(currencies, consumables, GameConsts.MaxItemStack, out error))
+        {
+            LogManager.Error("[GameData] enhance validation failed. {0}", error);
+            return null;
+        }
+        LogManager.Info("[GameData] loaded. enhanceLevels={0}, equipUpgrades={1}", enhance.MaxLevel, upgrade.Count);
+        return (enhance, upgrade);
     }
 
     /// <summary>

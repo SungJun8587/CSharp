@@ -1,4 +1,4 @@
-{
+﻿{
   "AttendanceReward": [
     {
       "EventId": 1,
@@ -377,6 +377,204 @@
       "Day": 30,
       "CurrencyId": 1,
       "Count": 30000
+    },
+    {
+      "EventId": 4,
+      "Day": 1,
+      "CurrencyId": 1,
+      "Count": 800
+    },
+    {
+      "EventId": 4,
+      "Day": 2,
+      "ItemId": 1003,
+      "Count": 10
+    },
+    {
+      "EventId": 4,
+      "Day": 3,
+      "CurrencyId": 1,
+      "Count": 1200
+    },
+    {
+      "EventId": 4,
+      "Day": 4,
+      "ItemId": 1101,
+      "Count": 2
+    },
+    {
+      "EventId": 4,
+      "Day": 5,
+      "CurrencyId": 1,
+      "Count": 1600
+    },
+    {
+      "EventId": 4,
+      "Day": 6,
+      "ItemId": 1102,
+      "Count": 3
+    },
+    {
+      "EventId": 4,
+      "Day": 7,
+      "CurrencyId": 1,
+      "Count": 2000
+    },
+    {
+      "EventId": 4,
+      "Day": 7,
+      "CurrencyId": 3,
+      "Count": 8
+    },
+    {
+      "EventId": 5,
+      "Day": 1,
+      "CurrencyId": 1,
+      "Count": 1000
+    },
+    {
+      "EventId": 5,
+      "Day": 2,
+      "ItemId": 1005,
+      "Count": 10
+    },
+    {
+      "EventId": 5,
+      "Day": 3,
+      "ItemId": 1101,
+      "Count": 2
+    },
+    {
+      "EventId": 5,
+      "Day": 4,
+      "CurrencyId": 1,
+      "Count": 1500
+    },
+    {
+      "EventId": 5,
+      "Day": 5,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "EventId": 5,
+      "Day": 6,
+      "ItemId": 1003,
+      "Count": 10
+    },
+    {
+      "EventId": 5,
+      "Day": 7,
+      "CurrencyId": 1,
+      "Count": 2000
+    },
+    {
+      "EventId": 5,
+      "Day": 8,
+      "ItemId": 1101,
+      "Count": 3
+    },
+    {
+      "EventId": 5,
+      "Day": 9,
+      "ItemId": 1005,
+      "Count": 15
+    },
+    {
+      "EventId": 5,
+      "Day": 10,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "EventId": 5,
+      "Day": 11,
+      "CurrencyId": 1,
+      "Count": 2500
+    },
+    {
+      "EventId": 5,
+      "Day": 12,
+      "ItemId": 1101,
+      "Count": 3
+    },
+    {
+      "EventId": 5,
+      "Day": 13,
+      "ItemId": 1003,
+      "Count": 15
+    },
+    {
+      "EventId": 5,
+      "Day": 14,
+      "CurrencyId": 1,
+      "Count": 3000
+    },
+    {
+      "EventId": 5,
+      "Day": 15,
+      "ItemId": 1101,
+      "Count": 10
+    },
+    {
+      "EventId": 5,
+      "Day": 5,
+      "CurrencyId": 3,
+      "Count": 5
+    },
+    {
+      "EventId": 5,
+      "Day": 10,
+      "CurrencyId": 3,
+      "Count": 10
+    },
+    {
+      "EventId": 5,
+      "Day": 15,
+      "CurrencyId": 3,
+      "Count": 15
+    },
+    {
+      "EventId": 2,
+      "Day": 7,
+      "ItemId": 1301,
+      "Count": 15
+    },
+    {
+      "EventId": 2,
+      "Day": 14,
+      "ItemId": 1302,
+      "Count": 5
+    },
+    {
+      "EventId": 3,
+      "Day": 5,
+      "ItemId": 1301,
+      "Count": 20
+    },
+    {
+      "EventId": 3,
+      "Day": 10,
+      "ItemId": 1301,
+      "Count": 30
+    },
+    {
+      "EventId": 3,
+      "Day": 20,
+      "ItemId": 1302,
+      "Count": 10
+    },
+    {
+      "EventId": 3,
+      "Day": 25,
+      "ItemId": 1303,
+      "Count": 3
+    },
+    {
+      "EventId": 3,
+      "Day": 30,
+      "ItemId": 1311,
+      "Count": 10
     }
   ]
 }

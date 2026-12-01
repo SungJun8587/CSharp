@@ -143,23 +143,25 @@ namespace GameViewer.App
             d.Collapsible = true; d.Columns = 5; d.HandleHotkey = "`";          // 5칸 x 3줄 격자. 오른쪽 끝 손잡이나 ` 키로 격자 전체가 오른쪽으로 미끄러져 숨고 나온다
             Func<string, UiIconKind, int, int, Action, Func<bool>, Func<int>, UiDockItem> add = delegate (string label, UiIconKind icon, int row, int accent, Action click, Func<bool> isOpen, Func<int> badge)
             {
-                UiDockItem it = d.Add(label, icon, click, null, isOpen, badge); it.Row = row; it.Accent = accent; return it;
+                UiDockItem it = d.Add(label, icon, click, null, isOpen, badge); it.Row = row; it.Accent = accent; it.IconId = DockArt.Id; return it;
             };
             Func<string, Action> soon = delegate (string what) { return delegate { _session.World.AddLog(Now, 1, what + " 기능은 준비 중입니다"); }; };
             Func<string, Func<bool>> open = delegate (string id) { return delegate { return _ui.IsOpen(id); }; };
-            // 1줄: 영웅 가방 스킬 판다 상점
+            // 1줄: 영웅 가방 강화 스킬 판다
             add("영웅", UiIconKind.Hero, 0, unchecked((int)0xFFD2A24A), delegate { _ui.Toggle(HeroWindow.WindowId); }, open(HeroWindow.WindowId), null);
             add("가방", UiIconKind.Bag, 0, unchecked((int)0xFFE8A458), delegate { _ui.Toggle(InventoryWindow.WindowId); }, open(InventoryWindow.WindowId), null);
+            add("강화", UiIconKind.Enhance, 0, unchecked((int)0xFFB86CFF), delegate { _ui.Toggle(EnhanceWindow.WindowId); }, open(EnhanceWindow.WindowId), null);
             add("스킬", UiIconKind.Book, 0, unchecked((int)0xFFB985FF), delegate { _ui.Toggle(SkillBookWindow.WindowId); }, open(SkillBookWindow.WindowId), null);
             add("판다", UiIconKind.Pet, 0, unchecked((int)0xFF7FC8A0), delegate { _ui.Toggle(PetWindow.WindowId); }, open(PetWindow.WindowId), null);
-            add("상점", UiIconKind.Shop, 0, unchecked((int)0xFFEE6A5E), delegate { _ui.Toggle(ShopWindow.WindowId); }, open(ShopWindow.WindowId), null);
-            // 2줄: 임무 출석 업적 미션 우편 (업적/미션은 자리만 있다)
+            // 2줄: 임무 출석 업적 미션 성장 (업적/미션은 자리만 있다)
             add("임무", UiIconKind.Quest, 1, unchecked((int)0xFFA0E0B0), delegate { _ui.Toggle(QuestWindow.WindowId); }, open(QuestWindow.WindowId), delegate { return _uiData.QuestLog.ReadyCount; });
             add("출석", UiIconKind.Calendar, 1, unchecked((int)0xFF6CC48A), delegate { _ui.Toggle(AttendanceWindow.WindowId); }, open(AttendanceWindow.WindowId), delegate { return _uiData.Attendance.Claimable; });
             add("업적", UiIconKind.Achieve, 1, unchecked((int)0xFFF2B84A), soon("업적"), null, null);
             add("미션", UiIconKind.Mission, 1, unchecked((int)0xFF58B8F0), soon("미션"), null, null);
-            add("우편", UiIconKind.Mail, 1, unchecked((int)0xFFF4DC96), delegate { _ui.Toggle(MailWindow.WindowId); }, open(MailWindow.WindowId), delegate { return _uiData.Mailbox.Unread; });
-            // 3줄: 치트(관리자 도구를 켠 때만) 환경설정
+            add("성장", UiIconKind.Growth, 1, unchecked((int)0xFFE8C45A), delegate { _ui.Toggle(GrowthWindow.WindowId); }, open(GrowthWindow.WindowId), delegate { return _uiData.Growth.Claimable; });
+            // 3줄: 상점 우편 치트(관리자 도구를 켠 때만) 환경설정
+            add("상점", UiIconKind.Shop, 2, unchecked((int)0xFFEE6A5E), delegate { _ui.Toggle(ShopWindow.WindowId); }, open(ShopWindow.WindowId), null);
+            add("우편", UiIconKind.Mail, 2, unchecked((int)0xFFF4DC96), delegate { _ui.Toggle(MailWindow.WindowId); }, open(MailWindow.WindowId), delegate { return _uiData.Mailbox.Unread; });
             if (_cfg.AdminTool) add("치트", UiIconKind.Cheat, 2, unchecked((int)0xFFE06A6A), delegate { _ui.Toggle(AdminWindow.WindowId); }, open(AdminWindow.WindowId), null);
             add("환경설정", UiIconKind.Gear, 2, unchecked((int)0xFF9DB6D8), delegate { _ui.Toggle(SettingsWindow.WindowId); }, open(SettingsWindow.WindowId), null);
         }
@@ -558,6 +560,7 @@ namespace GameViewer.App
                 if (_uiData.Wallet.Get(kv.Key) != kv.Value) _uiData.Wallet.Set(kv.Key, kv.Value);
             _uiData.SyncMail();
             _uiData.SyncAttendance();
+            _uiData.SyncGrowth();
             if (_uiData.Attendance.NoticeSeq != _attNoticeSeen)
             {
                 _attNoticeSeen = _uiData.Attendance.NoticeSeq;
@@ -710,7 +713,12 @@ namespace GameViewer.App
             UpdateMouse(e.X, e.Y);
             long now = Now;
             if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
-            if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_view).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 이동을 멈추지 않고 요청한다(도착하면 이동이 스스로 끝난다)
+            if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_view).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 유저가 누를 때만 요청한다(이동을 멈추지 않고, 도착하면 이동이 스스로 끝난다)
+            if (e.Button == MouseButtons.Left && !_view.MapOpen && HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))      // 이동 중이 아닐 때 캡슐 칸: 목적지를 먼저 고르게 안내한다
+            {
+                _session.World.AddLog(now, _session.World.ItemCount(TeleportScroll.ItemId) == 0 ? 1 : 0, _session.World.ItemCount(TeleportScroll.ItemId) == 0 ? "순간이동 캡슐이 없습니다" : "NPC나 보스 위치를 눌러 이동하는 중에 캡슐 칸을 누르세요");
+                return;
+            }
             if (e.Button == MouseButtons.Left && !_view.MapOpen)          // 물약 칸: 자동 사용이 꺼져 있으면 눌러서 바로 쓴다(자동이면 아무 일도 없다)
             {
                 int pk = PotionSlotAt(e.X, e.Y);
@@ -810,7 +818,7 @@ namespace GameViewer.App
             _view.HoverId = hover != null ? hover.Id : 0;
             NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
             _view.HoverNpcId = hn != null ? hn.Id : 0;
-            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || (PotionSlotAt(e.X, e.Y) >= 0 && !HudRenderer.PotionAuto(_view, PotionSlotAt(e.X, e.Y))) || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
+            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || (PotionSlotAt(e.X, e.Y) >= 0 && !HudRenderer.PotionAuto(_view, PotionSlotAt(e.X, e.Y))) || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) || OnTeleportButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -821,6 +829,14 @@ namespace GameViewer.App
         }
 
         /// <summary>(sx,sy) 아래의 물약 칸(0 체력, 1 마나), 없으면 -1.</summary>
+        /// <summary>순간이동 캡슐 칸이나 이동 배너의 순간이동 단추 위인가(누를 수 있는 곳이라 손 모양 커서를 쓴다).</summary>
+        private bool OnTeleportButton(int sx, int sy)
+        {
+            if (_session.State != SessionState.InZone || _session.World.Self == null) return false;
+            if (RushHud.TeleportShown(_session, _rush) && RushHud.TeleportRect(_view).Contains(sx, sy)) return true;
+            return !_view.MapOpen && HudRenderer.CapsuleSlotRect(_view, _session).Contains(sx, sy);
+        }
+
         private int PotionSlotAt(int sx, int sy)
         {
             if (_session.State != SessionState.InZone || _session.World.Self == null) return -1;
@@ -1779,15 +1795,10 @@ namespace GameViewer.App
         {
             if (bm == null || !_session.CanAct) return;
             _npcWalkId = 0; _picker.Cancel();
-            AskTeleport(bm.Name, delegate (bool tp)
-            {
-                if (!_session.CanAct) return;
-                bool resume = _pilot.Mode == PilotMode.Auto;
-                _rush.BeginSpot(Now, resume, bm.Name, bm.X, bm.Y);
-                _pilot.SetAuto(false);
-                _session.World.AddLog(Now, 0, bm.Name + " 위치로 갑니다 - 다른 키나 클릭으로 멈춥니다");
-                if (tp) TeleportScroll.Request(_session, _rush);
-            });
+            bool resume = _pilot.Mode == PilotMode.Auto;
+            _rush.BeginSpot(Now, resume, bm.Name, bm.X, bm.Y);
+            _pilot.SetAuto(false);
+            _session.World.AddLog(Now, 0, bm.Name + " 위치로 갑니다 - 다른 키나 클릭으로 멈춥니다" + CapsuleHint());
         }
 
         /// <summary>NPC 앞까지 자동으로 간다(안내 배너와 월드맵의 NPC 표시가 같이 쓴다). 도착하면 대화창이 열린다.</summary>
@@ -1795,25 +1806,14 @@ namespace GameViewer.App
         {
             if (np == null || !_session.CanAct) return;
             _npcWalkId = 0; _picker.Cancel();
-            AskTeleport(np.Name, delegate (bool tp)
-            {
-                if (!_session.CanAct) return;
-                bool resume = _pilot.Mode == PilotMode.Auto;
-                _rush.BeginNpc(Now, resume, np, caption);
-                _pilot.SetAuto(false);
-                _session.World.AddLog(Now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다");
-                if (tp) TeleportScroll.Request(_session, _rush);
-            });
+            bool resume = _pilot.Mode == PilotMode.Auto;
+            _rush.BeginNpc(Now, resume, np, caption);
+            _pilot.SetAuto(false);
+            _session.World.AddLog(Now, 0, np.Name + "에게 갑니다 - 다른 키나 클릭으로 멈춥니다" + CapsuleHint());
         }
 
-        /// <summary>NPC/보스로 이동하기 전에 순간이동 캡슐을 쓸지 정한다. 캡슐이 없으면 그냥 이동한다. 있으면 설정이 '자동 사용'이면 묻지 않고 쓰고, 아니면 확인창을 띄워 [사용]이면 쓰고 [그냥 이동]이면 걸어서 간다(Esc/X 는 이동을 취소한다).</summary>
-        private void AskTeleport(string target, Action<bool> go)
-        {
-            uint n = _session.World.ItemCount(TeleportScroll.ItemId);
-            if (n == 0) { go(false); return; }
-            if (_view.Settings.AutoTeleport) { go(true); return; }
-            UiDialog.Confirm(_ui, "순간이동", target + "까지 순간이동 캡슐을 사용하시겠습니까?\n(보유 " + n + "개)", "사용", delegate { go(true); }, false, "그냥 이동", delegate { go(false); });
-        }
+        /// <summary>이동 안내 로그 뒤에 붙일 말. 캡슐이 있으면 칸을 눌러 뛸 수 있다고 알린다(자동으로 쓰지 않는다).</summary>
+        private string CapsuleHint() => _session.World.ItemCount(TeleportScroll.ItemId) > 0 ? " (순간이동 캡슐 칸을 누르면 바로 이동)" : "";
 
         /// <summary>현재 화면을 PNG 로 저장한다 (실행 폴더의 screenshots).</summary>
         private void SaveScreenshot()

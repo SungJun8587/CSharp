@@ -55,10 +55,21 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public byte Rank { get; set; }
         public uint Merit { get; set; }
         public byte BagStep { get; set; }
-        public byte[]? EquipWorn { get; set; }          // 부위별 입은 단계(5바이트)
-        public byte[]? EquipOwned { get; set; }         // 부위별 갖고 있는 단계 비트(5바이트)
-        public byte[]? AccWorn { get; set; }            // 낀 장신구: 종류, 단계(2바이트)
-        public byte[]? AccOwned { get; set; }           // 종류별 갖고 있는 장신구 단계 비트(6바이트)
+    }
+
+    private sealed class EquipRow
+    {
+        public byte Category { get; set; }              // 1 = 장비 부위, 2 = 장신구 종류
+        public byte Slot { get; set; }
+        public byte WornTier { get; set; }
+        public byte OwnedMask { get; set; }
+    }
+
+    private sealed class EnhanceRow
+    {
+        public byte Slot { get; set; }
+        public byte Level { get; set; }
+        public byte FailStreak { get; set; }
     }
 
     private sealed class CurrencyRow
@@ -99,6 +110,15 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         public uint LastDay { get; set; }
     }
 
+    private sealed class GrowthRow
+    {
+        public uint EventId { get; set; }
+        public uint StartDay { get; set; }
+        public uint DaysDone { get; set; }
+        public uint LastDay { get; set; }
+        public uint ClaimedMask { get; set; }
+    }
+
     private sealed class QuestRow
     {
         public uint QuestId { get; set; }
@@ -134,7 +154,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     // 열 표를 문장 열 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
     private const string LoadSql =
         "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
-        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, bag_step AS BagStep, equip_worn AS EquipWorn, equip_owned AS EquipOwned, acc_worn AS AccWorn, acc_owned AS AccOwned FROM players WHERE char_id = @CharId;" +
+        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, bag_step AS BagStep FROM players WHERE char_id = @CharId;" +
         "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot;" +
         "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id;" +
         "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id;" +
@@ -143,7 +163,10 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         "SELECT package_id AS PackageId, claimed_mask AS ClaimedMask FROM player_package WHERE char_id = @CharId ORDER BY package_id;" +
         "SELECT mail_id AS MailId, kind AS Kind, is_read AS IsRead, title AS Title, body AS Body, rewards AS Rewards, received_at AS ReceivedAt, expire_at AS ExpireAt, claimed_at AS ClaimedAt FROM player_mail WHERE char_id = @CharId ORDER BY mail_id;" +
         "SELECT quest_id AS QuestId, done AS Done, quest_day AS Day, progress AS Progress FROM player_quest WHERE char_id = @CharId ORDER BY done, quest_id;" +
-        "SELECT event_id AS EventId, days_done AS DaysDone, last_day AS LastDay FROM player_attendance WHERE char_id = @CharId ORDER BY event_id";
+        "SELECT event_id AS EventId, days_done AS DaysDone, last_day AS LastDay FROM player_attendance WHERE char_id = @CharId ORDER BY event_id;" +
+        "SELECT event_id AS EventId, start_day AS StartDay, days_done AS DaysDone, last_day AS LastDay, claimed_mask AS ClaimedMask FROM player_growth WHERE char_id = @CharId ORDER BY event_id;" +
+        "SELECT category AS Category, slot AS Slot, worn_tier AS WornTier, owned_mask AS OwnedMask FROM player_equip WHERE char_id = @CharId ORDER BY category, slot;" +
+        "SELECT slot AS Slot, level AS Level, fail_streak AS FailStreak FROM player_enhance WHERE char_id = @CharId ORDER BY slot";
 
     private static async Task<PlayerState?> LoadCore(MySqlConnection conn, ulong charId, CancellationToken ct)
     {
@@ -159,6 +182,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         IEnumerable<MailRow> mails = await multi.ReadAsync<MailRow>().ConfigureAwait(false);
         IEnumerable<QuestRow> quests = await multi.ReadAsync<QuestRow>().ConfigureAwait(false);
         IEnumerable<AttendanceRow> attendance = await multi.ReadAsync<AttendanceRow>().ConfigureAwait(false);
+        IEnumerable<GrowthRow> growth = await multi.ReadAsync<GrowthRow>().ConfigureAwait(false);
+        IEnumerable<EquipRow> equips = await multi.ReadAsync<EquipRow>().ConfigureAwait(false);
+        IEnumerable<EnhanceRow> enhances = await multi.ReadAsync<EnhanceRow>().ConfigureAwait(false);
         if (row == null)
             return null;
 
@@ -167,14 +193,29 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             CharId = row.CharId, HeroId = row.HeroId, HasVitals = row.HasVitals, Hp = row.Hp, Mp = row.Mp,
             ArrivalZone = row.ArrivalZone, ArrivalX = row.ArrivalX, ArrivalY = row.ArrivalY, Level = row.Level, Exp = row.Exp, Rank = row.Rank, Merit = row.Merit, BagStep = row.BagStep,
         };
-        CopyEquip(row.EquipWorn, s.Equip);
-        CopyEquip(row.EquipOwned, s.EquipOwned);
-        if (row.AccWorn != null && row.AccWorn.Length >= 2)
+        foreach (EquipRow e in equips)
         {
-            s.AccKind = row.AccWorn[0];
-            s.AccTier = row.AccWorn[1];
+            if (e.Category == 1 && e.Slot < PlayerState.EquipSlots)
+            {
+                s.Equip[e.Slot] = e.WornTier;
+                s.EquipOwned[e.Slot] = e.OwnedMask;
+            }
+            else if (e.Category == 2 && e.Slot < PlayerState.AccessoryKinds)
+            {
+                s.AccOwned[e.Slot] = e.OwnedMask;
+                if (e.WornTier != 0 && s.AccTier == 0)          // 장신구는 한 번에 하나만 낀다(여러 행이면 첫 것만 인정한다)
+                {
+                    s.AccKind = e.Slot;
+                    s.AccTier = e.WornTier;
+                }
+            }
         }
-        CopyEquip(row.AccOwned, s.AccOwned);
+        foreach (EnhanceRow e in enhances)
+            if (e.Slot < PlayerState.EnhanceSlots)
+            {
+                s.EnhanceLevel[e.Slot] = e.Level;
+                s.EnhanceFail[e.Slot] = e.FailStreak;
+            }
         foreach (CurrencyRow c in wallet)
             if (s.Wallet.Count < PlayerState.MaxCurrencies)
                 s.Wallet.Add(new KeyValuePair<uint, uint>(c.CurrencyId, c.Amount));
@@ -208,6 +249,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         foreach (AttendanceRow r in attendance)
             if (s.Attendance.Count < PlayerState.MaxAttendance && r.EventId != 0)
                 s.Attendance.Add(new AttendanceRecord(r.EventId, r.DaysDone, r.LastDay));
+        foreach (GrowthRow r in growth)
+            if (s.Growth.Count < PlayerState.MaxGrowth && r.EventId != 0)
+                s.Growth.Add(new GrowthRecord(r.EventId, r.StartDay, r.DaysDone, r.LastDay, r.ClaimedMask));
         foreach (QuestRow r in quests)
         {
             // 모양이 틀린 행(손으로 고친 DB 등)은 버린다: 입장이 막히면 안 된다.
@@ -230,17 +274,10 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         return s;
     }
 
-    /// <summary>DB 의 장비 열(없거나 짧으면 비어 있는 것으로 본다)을 상태의 배열로 옮긴다.</summary>
-    private static void CopyEquip(byte[]? src, byte[] dst)
-    {
-        if (src != null)
-            Array.Copy(src, dst, Math.Min(src.Length, dst.Length));
-    }
-
     public Task SaveAsync(PlayerState state, CancellationToken ct)
         => SaveBatchAsync(new[] { state }, ct);
 
-    private static readonly string[] PlayerCols = { "char_id", "hero_id", "has_vitals", "hp", "mp", "arrival_zone", "arrival_x", "arrival_y", "level", "exp", "char_rank", "merit", "bag_step", "equip_worn", "equip_owned", "acc_worn", "acc_owned" };
+    private static readonly string[] PlayerCols = { "char_id", "hero_id", "has_vitals", "hp", "mp", "arrival_zone", "arrival_x", "arrival_y", "level", "exp", "char_rank", "merit", "bag_step" };
     private static readonly string[] PlayerKey = { "char_id" };
     private static readonly string[] WalletCols = { "char_id", "currency_id", "amount" };
     private static readonly string[] SkillCols = { "char_id", "skill_id", "slot" };
@@ -249,6 +286,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     private static readonly string[] PackageCols = { "char_id", "package_id", "claimed_mask" };
     private static readonly string[] MailCols = { "char_id", "mail_id", "kind", "is_read", "title", "body", "rewards", "received_at", "expire_at", "claimed_at" };
     private static readonly string[] AttendanceCols = { "char_id", "event_id", "days_done", "last_day" };
+    private static readonly string[] EquipCols = { "char_id", "category", "slot", "worn_tier", "owned_mask" };
+    private static readonly string[] EnhanceCols = { "char_id", "slot", "level", "fail_streak" };
+    private static readonly string[] GrowthCols = { "char_id", "event_id", "start_day", "days_done", "last_day", "claimed_mask" };
     private static readonly string[] QuestCols = { "char_id", "quest_id", "done", "quest_day", "progress" };
     private static readonly string[] PetCols = { "char_id", "tier", "level", "exp", "equipped" };
 
@@ -284,8 +324,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
 
         List<object?[]> players = new List<object?[]>();
-        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>(), attendance = new List<object?[]>();
-        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>(), attendanceKeys = new List<object>();
+        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>(), attendance = new List<object?[]>(), growth = new List<object?[]>(), equip = new List<object?[]>(), enhance = new List<object?[]>();
+        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>(), attendanceKeys = new List<object>(), growthKeys = new List<object>(), equipKeys = new List<object>(), enhanceKeys = new List<object>();
         List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
         foreach (PlayerState s in ordered)
         {
@@ -298,7 +338,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             }
             toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
             if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
-                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, s.BagStep, (byte[])s.Equip.Clone(), (byte[])s.EquipOwned.Clone(), new byte[] { s.AccKind, s.AccTier }, (byte[])s.AccOwned.Clone() });
+                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, s.BagStep });
             if ((changed & PlayerStateFingerprint.WalletBit) != 0)
             {
                 walletKeys.Add(s.CharId);
@@ -347,6 +387,32 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
                 foreach (AttendanceRecord r in s.Attendance)
                     attendance.Add(new object?[] { s.CharId, r.EventId, r.DaysDone, r.LastDay });
             }
+            if ((changed & PlayerStateFingerprint.GrowthBit) != 0)
+            {
+                growthKeys.Add(s.CharId);
+                foreach (GrowthRecord r in s.Growth)
+                    growth.Add(new object?[] { s.CharId, r.EventId, r.StartDay, r.DaysDone, r.LastDay, r.ClaimedMask });
+            }
+            if ((changed & PlayerStateFingerprint.EquipBit) != 0)
+            {
+                equipKeys.Add(s.CharId);
+                for (int slot = 0; slot < PlayerState.EquipSlots; ++slot)          // 입은 것도 갖고 있는 것도 없는 칸은 행을 만들지 않는다
+                    if (s.Equip[slot] != 0 || s.EquipOwned[slot] != 0)
+                        equip.Add(new object?[] { s.CharId, (byte)1, (byte)slot, s.Equip[slot], s.EquipOwned[slot] });
+                for (int kind = 0; kind < PlayerState.AccessoryKinds; ++kind)
+                {
+                    byte worn = s.AccTier != 0 && s.AccKind == kind ? s.AccTier : (byte)0;
+                    if (worn != 0 || s.AccOwned[kind] != 0)
+                        equip.Add(new object?[] { s.CharId, (byte)2, (byte)kind, worn, s.AccOwned[kind] });
+                }
+            }
+            if ((changed & PlayerStateFingerprint.EnhanceBit) != 0)
+            {
+                enhanceKeys.Add(s.CharId);
+                for (int slot = 0; slot < PlayerState.EnhanceSlots; ++slot)
+                    if (s.EnhanceLevel[slot] != 0 || s.EnhanceFail[slot] != 0)
+                        enhance.Add(new object?[] { s.CharId, (byte)slot, s.EnhanceLevel[slot], s.EnhanceFail[slot] });
+            }
             if ((changed & PlayerStateFingerprint.QuestsBit) != 0)
             {
                 questKeys.Add(s.CharId);
@@ -382,11 +448,14 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             b.AddReplaceRows("player_mail", "char_id", mailKeys, MailCols, mails);
             b.AddReplaceRows("player_quest", "char_id", questKeys, QuestCols, quests);
             b.AddReplaceRows("player_attendance", "char_id", attendanceKeys, AttendanceCols, attendance);
+            b.AddReplaceRows("player_growth", "char_id", growthKeys, GrowthCols, growth);
+            b.AddReplaceRows("player_equip", "char_id", equipKeys, EquipCols, equip);
+            b.AddReplaceRows("player_enhance", "char_id", enhanceKeys, EnhanceCols, enhance);
             await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
 
         foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
             _saved.Commit(c.Key, c.Value);
-        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0));
+        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0));
     }
 }

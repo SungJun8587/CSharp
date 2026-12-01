@@ -1,0 +1,180 @@
+﻿{
+  "GrowthReward": [
+    {
+      "EventId": 1,
+      "No": 1,
+      "Cond": 1,
+      "Target": 1,
+      "CurrencyId": 1,
+      "Count": 1000
+    },
+    {
+      "EventId": 1,
+      "No": 2,
+      "Cond": 1,
+      "Target": 2,
+      "ItemId": 1001,
+      "Count": 10
+    },
+    {
+      "EventId": 1,
+      "No": 3,
+      "Cond": 2,
+      "Target": 5,
+      "ItemId": 1003,
+      "Count": 5
+    },
+    {
+      "EventId": 1,
+      "No": 4,
+      "Cond": 1,
+      "Target": 3,
+      "CurrencyId": 1,
+      "Count": 2000
+    },
+    {
+      "EventId": 1,
+      "No": 5,
+      "Cond": 2,
+      "Target": 10,
+      "ItemId": 1101,
+      "Count": 3
+    },
+    {
+      "EventId": 1,
+      "No": 6,
+      "Cond": 1,
+      "Target": 5,
+      "ItemId": 1102,
+      "Count": 3
+    },
+    {
+      "EventId": 1,
+      "No": 7,
+      "Cond": 2,
+      "Target": 15,
+      "CurrencyId": 3,
+      "Count": 5
+    },
+    {
+      "EventId": 1,
+      "No": 8,
+      "Cond": 1,
+      "Target": 7,
+      "CurrencyId": 3,
+      "Count": 10
+    },
+    {
+      "EventId": 2,
+      "No": 1,
+      "Cond": 2,
+      "Target": 5,
+      "CurrencyId": 1,
+      "Count": 3000
+    },
+    {
+      "EventId": 2,
+      "No": 2,
+      "Cond": 2,
+      "Target": 10,
+      "ItemId": 1003,
+      "Count": 10
+    },
+    {
+      "EventId": 2,
+      "No": 3,
+      "Cond": 2,
+      "Target": 15,
+      "ItemId": 1101,
+      "Count": 5
+    },
+    {
+      "EventId": 2,
+      "No": 4,
+      "Cond": 2,
+      "Target": 20,
+      "CurrencyId": 3,
+      "Count": 5
+    },
+    {
+      "EventId": 2,
+      "No": 5,
+      "Cond": 2,
+      "Target": 25,
+      "ItemId": 1102,
+      "Count": 5
+    },
+    {
+      "EventId": 2,
+      "No": 6,
+      "Cond": 2,
+      "Target": 30,
+      "CurrencyId": 3,
+      "Count": 10
+    },
+    {
+      "EventId": 2,
+      "No": 7,
+      "Cond": 2,
+      "Target": 40,
+      "ItemId": 1101,
+      "Count": 10
+    },
+    {
+      "EventId": 2,
+      "No": 8,
+      "Cond": 2,
+      "Target": 50,
+      "CurrencyId": 3,
+      "Count": 30
+    },
+    {
+      "EventId": 2,
+      "No": 9,
+      "Cond": 2,
+      "Target": 14,
+      "ItemId": 1301,
+      "Count": 20
+    },
+    {
+      "EventId": 2,
+      "No": 10,
+      "Cond": 2,
+      "Target": 18,
+      "ItemId": 1301,
+      "Count": 30
+    },
+    {
+      "EventId": 2,
+      "No": 11,
+      "Cond": 2,
+      "Target": 22,
+      "ItemId": 1302,
+      "Count": 5
+    },
+    {
+      "EventId": 2,
+      "No": 12,
+      "Cond": 2,
+      "Target": 28,
+      "ItemId": 1302,
+      "Count": 10
+    },
+    {
+      "EventId": 2,
+      "No": 13,
+      "Cond": 2,
+      "Target": 35,
+      "ItemId": 1303,
+      "Count": 5
+    },
+    {
+      "EventId": 2,
+      "No": 14,
+      "Cond": 2,
+      "Target": 45,
+      "ItemId": 1311,
+      "Count": 10
+    }
+  ]
+}

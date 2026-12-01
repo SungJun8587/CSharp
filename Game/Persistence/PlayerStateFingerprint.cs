@@ -18,7 +18,10 @@ public static class PlayerStateFingerprint
     public const int Mails = 7;       // player_mail (우편함: 제목/내용/받은 때/기한/받은 때/보상)
     public const int Quests = 8;      // player_quest (퀘스트: 진행 중인 것의 진행과 끝낸 것)
     public const int Attendance = 9;  // player_attendance (출석 이벤트별 누적 출석 일수와 마지막 출석한 날)
-    public const int SectionCount = 10;
+    public const int Growth = 10;     // player_growth (성장 이벤트별 시작한 날, 누적 접속일, 마지막으로 센 날, 받은 보상 기록)
+    public const int Equip = 11;      // player_equip (장비 부위/장신구 종류별 입은 단계와 갖고 있는 단계 비트)
+    public const int Enhance = 12;    // player_enhance (부위별 강화 레벨과 연속 실패 횟수)
+    public const int SectionCount = 13;
 
     public const uint PlayerBit = 1u << Player;
     public const uint WalletBit = 1u << Wallet;
@@ -30,6 +33,9 @@ public static class PlayerStateFingerprint
     public const uint MailsBit = 1u << Mails;
     public const uint QuestsBit = 1u << Quests;
     public const uint AttendanceBit = 1u << Attendance;
+    public const uint GrowthBit = 1u << Growth;
+    public const uint EquipBit = 1u << Equip;
+    public const uint EnhanceBit = 1u << Enhance;
 
     private static void AddText(ref Hash64 h, string s)
     {
@@ -46,10 +52,17 @@ public static class PlayerStateFingerprint
         Hash64 p = Hash64.Create();
         p.Add(s.HeroId); p.Add(s.HasVitals); p.Add(s.Hp); p.Add(s.Mp);
         p.Add(s.ArrivalZone); p.Add(s.ArrivalX); p.Add(s.ArrivalY); p.Add(s.Level); p.Add(s.Exp); p.Add(s.Rank); p.Add(s.Merit); p.Add((uint)s.BagStep);
-        for (int n = 0; n < s.Equip.Length; ++n) { p.Add((uint)s.Equip[n]); p.Add((uint)s.EquipOwned[n]); }
-        p.Add((uint)s.AccKind); p.Add((uint)s.AccTier);
-        for (int n = 0; n < s.AccOwned.Length; ++n) p.Add((uint)s.AccOwned[n]);
         h[Player] = p.Value;
+
+        Hash64 eq = Hash64.Create();
+        for (int n = 0; n < s.Equip.Length; ++n) { eq.Add((uint)s.Equip[n]); eq.Add((uint)s.EquipOwned[n]); }
+        eq.Add((uint)s.AccKind); eq.Add((uint)s.AccTier);
+        for (int n = 0; n < s.AccOwned.Length; ++n) eq.Add((uint)s.AccOwned[n]);
+        h[Equip] = eq.Value;
+
+        Hash64 en = Hash64.Create();
+        for (int n = 0; n < s.EnhanceLevel.Length; ++n) { en.Add((uint)s.EnhanceLevel[n]); en.Add((uint)s.EnhanceFail[n]); }
+        h[Enhance] = en.Value;
 
         Hash64 w = Hash64.Create();
         w.Add(s.Wallet.Count);
@@ -109,6 +122,11 @@ public static class PlayerStateFingerprint
         at.Add(s.Attendance.Count);
         for (int n = 0; n < s.Attendance.Count; ++n) { at.Add(s.Attendance[n].EventId); at.Add(s.Attendance[n].DaysDone); at.Add(s.Attendance[n].LastDay); }
         h[Attendance] = at.Value;
+
+        Hash64 gr = Hash64.Create();
+        gr.Add(s.Growth.Count);
+        for (int n = 0; n < s.Growth.Count; ++n) { GrowthRecord r = s.Growth[n]; gr.Add(r.EventId); gr.Add(r.StartDay); gr.Add(r.DaysDone); gr.Add(r.LastDay); gr.Add(r.ClaimedMask); }
+        h[Growth] = gr.Value;
 
         return h;
     }

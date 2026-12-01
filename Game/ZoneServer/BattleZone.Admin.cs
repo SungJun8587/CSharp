@@ -276,11 +276,13 @@ public sealed partial class BattleZone
         uint level = q.Level, petTier = q.PetTier, petLevel = q.PetLevel, rank = q.Rank, skills = q.SkillCount;
         byte[] equip = new byte[EquipData.Slots];
         byte accKind = q.AccTier == 0 ? (byte)0 : q.AccKind, accTier = q.AccTier;
+        byte[] enhance = new byte[EnhanceData.Slots];          // 시험은 강화 없이 구한다(현재 값 사용이면 아래에서 캐릭터의 강화 레벨을 쓴다)
         if (q.Equip != null)
             Array.Copy(q.Equip, equip, Math.Min(q.Equip.Length, equip.Length));
         if (q.UseCurrent)
         {
             Array.Copy(player.Equip, equip, equip.Length);
+            Array.Copy(player.EnhanceLevel, enhance, enhance.Length);
             accKind = player.AccKind; accTier = player.AccTier;
             level = player.Level;
             petTier = player.Pets.Equipped;
@@ -307,7 +309,7 @@ public sealed partial class BattleZone
                 return AdminResult.BadArg;
         }
 
-        CombatStats fin = StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip);
+        CombatStats fin = StatsStaged(hero, level, petTier, petLevel, rank, equip, accKind, accTier, out CombatStats scaled, out CombatStats withPet, out CombatStats withEquip, enhance);
         // 전투력의 입력은 SetCombatStats 가 보정한 값이다. 회복량/간격은 단계와 무관하게 영웅 기본 그대로다.
         static CombatSimStage St(in CombatStats s) => new CombatSimStage { MaxHp = s.MaxHp, Attack = s.Attack, Defense = s.Defense, MaxMp = s.MaxMp };
         res.PetTier = (byte)petTier; res.Rank = (byte)rank; res.Level = level; res.PetLevel = petLevel; res.SkillCount = skills;

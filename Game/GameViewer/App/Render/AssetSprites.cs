@@ -7,8 +7,6 @@
 //   angles   방향 수(1..72). 0도는 화면 아래(카메라 쪽)를 보는 모습이고, 각도가 커지면 화면 오른쪽 -> 위 -> 왼쪽 순으로 돈다.
 //   walkFrames / walkPattern (선택)  걷기 애니메이션. walkPattern 의 {0}=각도, {1}=프레임 번호(0부터), walkFrames 장(2..32). 걸을 때만 쓰고 설 때는 pattern 그림.
 //   height   그림의 실제 내용(투명하지 않은 부분)이 차지할 높이(단위). 가로는 같은 비율로 정해진다.
-//   kind "tree" 는 template 이 없고, Block 의 원(나무) 하나를 이 이미지로 그린다. height 는 반경 1 일 때의 높이이고 실제 높이는 반경에 비례한다.
-//            방향 번호는 나무마다 다른 모양을 고르는 데 쓴다(회전 렌더 한 벌을 그대로 쓰면 된다).
 //   attackFrames / attackPattern / weapon (선택)  무기를 몸과 따로 그린 영웅: 무기 없는 몸의 공격 자세와 자세별 무기 앞/뒤 레이어 + 앵커(WeaponLayers 참고). 자세한 형식은 README.
 // 모든 방향의 투명하지 않은 영역을 합친 상자를 기준으로 발 밑(아래 가운데)과 크기를 잡으므로, 돌 때 흔들리거나 크기가 변하지 않는다.
 // 걷기 프레임이 없으면 걷기/대기 움직임은 이미지를 위아래로 튀기고 눌러서 흉내 낸다.
@@ -107,17 +105,6 @@ namespace GameViewer.App.Render
         private static Dictionary<long, AssetSet> _sets;
 
         private static long Key(bool monster, uint tpl) { return ((monster ? 1L : 0L) << 32) | tpl; }
-
-        /// <summary>나무 이미지(kind "tree")가 있으면 그 세트, 없으면 null.</summary>
-        public static AssetSet FindTree()
-        {
-            Dictionary<long, AssetSet> m = _sets;
-            if (m == null) return null;
-            AssetSet s;
-            return m.TryGetValue(TreeKey, out s) ? s : null;
-        }
-
-        private const long TreeKey = 2L << 32;
 
         /// <summary>이미지가 지정된 종류면 그 세트, 아니면 null (코드로 그린 그림을 쓴다).</summary>
         public static AssetSet Find(bool monster, uint tpl)
@@ -284,18 +271,17 @@ namespace GameViewer.App.Render
             key = 0; why = null;
             if (o == null) { why = "항목이 객체가 아닙니다"; return null; }
             string kind = MiniJson.Str(o, "kind", "");
-            bool tree = kind == "tree";
-            if (kind != "monster" && kind != "hero" && !tree) { why = "kind 는 monster, hero, tree 중 하나"; return null; }
-            double tpl = tree ? 0 : MiniJson.Num(o, "template", -1);
+            if (kind != "monster" && kind != "hero") { why = "kind 는 monster, hero 중 하나"; return null; }
+            double tpl = MiniJson.Num(o, "template", -1);
             if (tpl < 0 || tpl > uint.MaxValue || tpl != Math.Floor(tpl)) { why = "template 이 없거나 잘못됨"; return null; }
             // 3D 전용 몬스터/영웅: 이미지 시트 없이 "model3d" 와 크기/성질만 적는다(pattern 이 없을 때). 이 경우 AssetSet 은 크기(Look)와 타격 연출 이름만 쥔다.
-            if (!tree && (kind == "monster" || kind == "hero") && MiniJson.Str(o, "pattern", "").Length == 0 && MiniJson.Str(o, "model3d", "").Length > 0)
+            if ((kind == "monster" || kind == "hero") && MiniJson.Str(o, "pattern", "").Length == 0 && MiniJson.Str(o, "model3d", "").Length > 0)
                 return LoadModelOnly(dir, o, kind == "monster", (uint)tpl, out key, out why);
             int n = (int)MiniJson.Num(o, "angles", 0);
             if (n < 1 || n > 72) { why = "angles 는 1..72"; return null; }
             double height = MiniJson.Num(o, "height", 0);
             if (!(height >= 0.5 && height <= 12.0)) { why = "height 는 0.5..12 (단위)"; return null; }
-            if (!tree) height *= SizeFactor;
+            height *= SizeFactor;
             string pattern = MiniJson.Str(o, "pattern", "");
             if (pattern.Length == 0) { why = "pattern 이 없습니다"; return null; }
 
@@ -410,7 +396,7 @@ namespace GameViewer.App.Render
                 s.Look = new Look(half, (float)height);
                 float halfU = Math.Max(s.Cx - ux0, ux1 + 1 - s.Cx) * s.Scale;
                 s.Extent = new Look(Math.Max(half, halfU), Math.Max((float)height, ((float)footRow - uy0) * s.Scale));
-                key = tree ? TreeKey : Key(kind == "monster", (uint)tpl);
+                key = Key(kind == "monster", (uint)tpl);
                 frames = null; walk = null;
                 return s;
             }

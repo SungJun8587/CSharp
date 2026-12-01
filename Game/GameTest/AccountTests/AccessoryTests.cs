@@ -94,7 +94,7 @@ internal static class AccessoryTests
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         Program.Check("장신구 저장: 상태 패킷 왕복(낀 종류/단계와 종류별 갖고 있는 단계)", ok && got.State.AccKind == 3 && got.State.AccTier == 5 && got.State.AccOwned[3] == ((1 << 2) | (1 << 5)) && got.State.AccOwned[0] == (1 << 1) && got.State.AccOwned[1] == 0);
-        int acc = buf.Length - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize - 8;        // 장신구 블록은 퀘스트 블록과 출석 블록 바로 앞 8바이트
+        int acc = buf.Length - PlayerState.GrowthBlockSize - PlayerState.EnhanceBlockSize - PlayerState.AttendanceBlockSize - PlayerState.QuestBlockSize - 8;        // 장신구 블록은 퀘스트 블록과 출석 블록 바로 앞 8바이트
         byte save = buf[acc];
         buf[acc] = PlayerState.AccessoryKinds;
         Program.Check("장신구 저장: 종류 번호가 범위를 벗어나면 거부", !ZoneStateSave.TryRead(buf, out _));
@@ -112,8 +112,8 @@ internal static class AccessoryTests
         ulong[] f1 = Game.Persistence.PlayerStateFingerprint.Compute(clone);
         clone.AccTier = 5; clone.AccOwned[4] = 1 << 3;
         ulong[] f2 = Game.Persistence.PlayerStateFingerprint.Compute(clone);
-        Program.Check("장신구 저장: 낀 단계/갖고 있는 단계가 바뀌면 지문이 바뀐다(저장 대상)", f0[Game.Persistence.PlayerStateFingerprint.Player] != f1[Game.Persistence.PlayerStateFingerprint.Player]
-            && f0[Game.Persistence.PlayerStateFingerprint.Player] != f2[Game.Persistence.PlayerStateFingerprint.Player]);
+        Program.Check("장신구 저장: 낀 단계/갖고 있는 단계가 바뀌면 지문이 바뀐다(저장 대상)", f0[Game.Persistence.PlayerStateFingerprint.Equip] != f1[Game.Persistence.PlayerStateFingerprint.Equip]
+            && f0[Game.Persistence.PlayerStateFingerprint.Equip] != f2[Game.Persistence.PlayerStateFingerprint.Equip]);
     }
 
     private static AccessoryRow Row(uint kind, uint tier, uint atk = 0, uint def = 0, uint hp = 0, uint mp = 0, uint exp = 0, uint merit = 0, uint speed = 0)

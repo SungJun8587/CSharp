@@ -31,6 +31,9 @@ public enum TeleportResult : byte
     Cooldown = 4,       // 재사용 대기 중
     Blocked = 5,        // 목적지 둘레에 설 자리가 없다
     NotUsable = 6,      // 순간이동 캡슐이 아니다
+    Disabled = 7,       // 기절/속박 중에는 쓸 수 없다(군중 제어를 순간이동으로 풀 수 없다)
+    InCombat = 8,       // 전투 중(때리거나 맞은 뒤 AccessoryData.CombatLockMs)에는 쓸 수 없다(전투를 피하는 수단이 되지 않게)
+    TooClose = 9,       // 목적지가 가까우면(TeleportMinDistance 안) 쓸 수 없다. 걸어가면 된다
 }
 
 /// <summary>순간이동 요청. [헤더 4][kind u8][pad 3][itemId u32][targetId u32][x f32][y f32]</summary>

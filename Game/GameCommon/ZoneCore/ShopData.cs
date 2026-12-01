@@ -152,20 +152,8 @@ public sealed class ShopData
                 if (r.No < 1 || r.No > MaxPackageRewards) { error = $"package {p.Id}: reward no must be 1..{MaxPackageRewards}"; return false; }
                 if ((seen & r.Bit) != 0) { error = $"package {p.Id}: duplicate reward no {r.No}"; return false; }
                 seen |= r.Bit;
-                if ((r.CurrencyId == 0) == (r.ItemId == 0)) { error = $"package {p.Id} reward {r.No}: exactly one of currency/item"; return false; }
-                if (r.Count < 1) { error = $"package {p.Id} reward {r.No}: count must be >= 1"; return false; }
                 if (maxLevel != 0 && r.Level > maxLevel) { error = $"package {p.Id} reward {r.No}: level {r.Level} is above the max level {maxLevel}"; return false; }
-                if (r.IsCurrency)
-                {
-                    if (!currencies.Has(r.CurrencyId)) { error = $"package {p.Id} reward {r.No}: unknown currency {r.CurrencyId}"; return false; }
-                    if (currencies.IsPaid(r.CurrencyId)) { error = $"package {p.Id} reward {r.No}: paid currency {r.CurrencyId} cannot be granted by the zone server"; return false; }
-                    if (r.Count > currencies.MaxOf(r.CurrencyId)) { error = $"package {p.Id} reward {r.No}: count above the currency cap {currencies.MaxOf(r.CurrencyId)}"; return false; }
-                }
-                else
-                {
-                    if (consumables.Find(r.ItemId) == null) { error = $"package {p.Id} reward {r.No}: item {r.ItemId} is not in the Consumable table"; return false; }
-                    if (r.Count > maxItemStack) { error = $"package {p.Id} reward {r.No}: count must be <= {maxItemStack}"; return false; }
-                }
+                if (!RewardRules.ValidateGrant(r.CurrencyId, r.ItemId, r.Count, currencies, consumables, maxItemStack, out string why)) { error = $"package {p.Id} reward {r.No}: {why}"; return false; }
             }
         }
         error = string.Empty;

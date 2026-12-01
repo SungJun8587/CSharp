@@ -13,7 +13,7 @@ namespace GameViewer.Core.Protocol
 
     public static class TeleportResult
     {
-        public const byte Ok = 0, NotOwned = 1, Dead = 2, NoTarget = 3, Cooldown = 4, Blocked = 5, NotUsable = 6;
+        public const byte Ok = 0, NotOwned = 1, Dead = 2, NoTarget = 3, Cooldown = 4, Blocked = 5, NotUsable = 6, Disabled = 7, InCombat = 8, TooClose = 9;
 
         public static string Text(byte r)
         {
@@ -26,6 +26,9 @@ namespace GameViewer.Core.Protocol
                 case Cooldown: return "아직 사용할 수 없습니다";
                 case Blocked: return "목적지 근처에 설 자리가 없습니다";
                 case NotUsable: return "사용할 수 없는 아이템입니다";
+                case Disabled: return "기절/속박 중에는 사용할 수 없습니다";
+                case InCombat: return "전투 중에는 사용할 수 없습니다";
+                case TooClose: return "가까운 곳은 걸어서 가세요";
             }
             return "실패(" + r + ")";
         }

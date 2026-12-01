@@ -98,7 +98,7 @@ namespace GameViewer.App.Render
                 if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
                 else _ground.Draw(g, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
                 Lap(0);
-                _ground.DrawBorderTrees(g, v, _world.Trees, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
+                _ground.DrawBorderTrees(g, v, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             }
             _world.DrawScene(g, s, v, now); Lap(2);
             g.ResetTransform();

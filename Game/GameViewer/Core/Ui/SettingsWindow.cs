@@ -79,8 +79,6 @@ namespace GameViewer.Core.Ui
             p.Add(new UiLabel("물약이 없거나 재사용 대기 중이면 쓰지 않습니다. 끄면 단축키로만 씁니다.", new UiRect(8, 204, 392, 20), new UiTextStyle(11, UiTheme.TextDim)));
 
             p.Add(new UiCheckbox("가까이 있는 아이템 자동으로 줍기", new UiRect(8, 228, 392, 26), _s.AutoPickup, v => { _s.AutoPickup = v; Apply(); }));
-            p.Add(new UiCheckbox("NPC/보스로 이동할 때 순간이동 캡슐 자동 사용", new UiRect(8, 256, 392, 26), _s.AutoTeleport, v => { _s.AutoTeleport = v; Apply(); }));
-            p.Add(new UiLabel("끄면 캡슐이 있을 때 쓸지 묻습니다", new UiRect(30, 280, 370, 16), new UiTextStyle(11, UiTheme.TextDim)));
 
             Add(new UiButton("닫기", new UiRect(170, 384, 100, 30), Close));
         }

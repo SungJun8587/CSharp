@@ -51,9 +51,26 @@ namespace GameViewer.Core.Ui
                 if (r.MpHeal > 0) parts.Add("마나를 " + r.MpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
                 if (r.HeroExp > 0) parts.Add("영웅이 경험치 " + r.HeroExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
                 if (r.PetExp > 0) parts.Add("장착한 판다가 경험치 " + r.PetExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
-                if (r.Teleport) parts.Add("NPC나 보스에게 자동으로 가는 도중에 쓰면, 그 곁으로 곧바로 순간이동한다.");
-                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0 || r.Teleport) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
+                if (r.Teleport) parts.Add("NPC나 보스 위치를 골라 이동하는 중에 전투창의 캡슐 칸을 누르면, 그 곁으로 곧바로 순간이동한다(전투 중이거나 가까운 곳에는 쓸 수 없다).");
+                if (r.Material) parts.Add("강화와 승급에 쓰는 재료다. 직접 쓸 수는 없다.");
+                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = r.Material ? ItemKind.Material : ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0 || r.Teleport || r.Material) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
             }
+
+            AddEnhanceMaterials();
+        }
+
+        /// <summary>강화/승급 재료는 표에 이름이 없어도 번호 대신 이름이 나오게 기본 항목을 둔다(표에 있으면 표가 우선).</summary>
+        private void AddEnhanceMaterials()
+        {
+            ItemInfo[] d =
+            {
+                new ItemInfo { Id = 1301, Name = "강화석", Kind = ItemKind.Material, Grade = 1, MaxStack = 999, BuyPrice = 0, SellPrice = 0, Desc = "장비 강화에 쓰는 재료. 직접 쓸 수는 없다." },
+                new ItemInfo { Id = 1302, Name = "고급 강화석", Kind = ItemKind.Material, Grade = 2, MaxStack = 999, BuyPrice = 0, SellPrice = 0, Desc = "높은 단계의 강화에 쓰는 재료. 직접 쓸 수는 없다." },
+                new ItemInfo { Id = 1303, Name = "강화 보호권", Kind = ItemKind.Material, Grade = 2, MaxStack = 999, BuyPrice = 0, SellPrice = 0, Desc = "강화에 실패해도 강화 레벨이 내려가지 않게 한다." },
+                new ItemInfo { Id = 1311, Name = "전설 조각", Kind = ItemKind.Material, Grade = 3, MaxStack = 999, BuyPrice = 0, SellPrice = 0, Desc = "전설 단계로 승급하는 데 쓰는 조각. 직접 쓸 수는 없다." },
+                new ItemInfo { Id = 1312, Name = "신화 조각", Kind = ItemKind.Material, Grade = 4, MaxStack = 999, BuyPrice = 0, SellPrice = 0, Desc = "신화 단계로 승급하는 데 쓰는 조각. 직접 쓸 수는 없다." },
+            };
+            foreach (ItemInfo i in d) if (Get(i.Id) == null) Add(i);
         }
 
         /// <summary>서버 없이 화면을 확인하기 위한 가짜 아이템 목록.</summary>

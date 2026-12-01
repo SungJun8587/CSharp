@@ -3,7 +3,7 @@
 //   - 화면 가장자리에서 영웅이 달리는 반대 방향으로 흐르는 속도선, 좌우 붉은 기운
 //   - 영웅 발밑의 회전 고리, 경로(장애물 우회 경유점 포함)를 따라 목표로 흐르는 화살표 리본
 //   - 보스 위치의 빛기둥 + 잠금 표식 + 이름표/체력(보이는 보스일 때), 화면 밖이면 가장자리 방향 화살표
-//   - 위쪽 배너: 금속 테두리, 흐르는 빛, 이름/남은 거리/도착 예상 시간, 진행 막대. 끝나면 결과(도착/위험/중단)로 잠깐 바뀌었다 사라진다
+//   - 위쪽 배너: 모서리를 자른 금속 판, 왼쪽 emblem(도는 호/흐르는 화살표, 끝나면 체크/가위표), 이름, 거리(큰 숫자+m)/도착 예상(분 단위), 눈금 있는 진행 막대. 아래에 순간이동 단추(청록 판)와 멈춤 안내
 // 규칙은 Core/Logic/BossRush.cs 에 있고 여기서는 그리기만 한다.
 //***************************************************************************
 using System;
@@ -20,10 +20,12 @@ namespace GameViewer.App.Render
     {
         private const long InMs = 260, OutMs = 1300;        // 배너가 내려오는 시간 / 결과를 보여 주는 시간
         private const float Gap = 34f;                      // 경로 화살표 간격(px)
+        private const float BannerY = 54f, BannerH = 76f, BannerW = 440f, BtnW = 224f, BtnH = 40f;     // 배너 / 순간이동 단추 크기
 
         private readonly Resources _res;
         private readonly List<PointF> _pts = new List<PointF>(32);
         private readonly StringFormat _left = new StringFormat(), _right = new StringFormat { Alignment = StringAlignment.Far };
+        private readonly StringFormat _mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }, _midLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
         private bool _wasActive;
         private long _t0 = -1, _endMs = -1;                 // 돌진이 보이기 시작한 시각 / 끝난 것을 알아챈 시각
         private RushStep _endStep;
@@ -32,7 +34,7 @@ namespace GameViewer.App.Render
         private uint _scrolls;                  // 순간이동 캡슐 수(이동 중에만 갱신)
 
         /// <summary>순간이동 단추 자리(배너 아래 가운데). 눌림 판정과 그리기가 같이 쓴다.</summary>
-        public static RectangleF TeleportRect(ViewState v) { return new RectangleF((v.Width - 168f) / 2f, 54f + 68f + 28f, 168f, 30f); }
+        public static RectangleF TeleportRect(ViewState v) { return new RectangleF((v.Width - BtnW) / 2f, BannerY + BannerH + 10f, BtnW, BtnH); }
 
         /// <summary>이 이동에서 단추가 보이는가(NPC/보스로 가는 중이고 캡슐이 있다).</summary>
         public static bool TeleportShown(ViewerSession s, BossRush r) { return TeleportScroll.Applicable(r) && s.World.ItemCount(TeleportScroll.ItemId) > 0; }
@@ -264,15 +266,71 @@ namespace GameViewer.App.Render
 
         // ------------------------------------------------------------------ 배너
 
+        /// <summary>모서리를 비스듬히 자른 판 모양(꼭짓점 8개). 배너/단추의 테두리와 바탕이 같이 쓴다.</summary>
+        private static PointF[] Cham(float x, float y, float w, float h, float c)
+        {
+            return new[] {
+                new PointF(x + c, y), new PointF(x + w - c, y), new PointF(x + w, y + c), new PointF(x + w, y + h - c),
+                new PointF(x + w - c, y + h), new PointF(x + c, y + h), new PointF(x, y + h - c), new PointF(x, y + c) };
+        }
+
+        private static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb(255, (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        private static string EtaText(float sec)
+        {
+            int n = Math.Max(1, (int)Math.Round(sec));
+            return n >= 60 ? "약 " + (n / 60) + "분 " + (n % 60).ToString("00") + "초" : "약 " + n + "초";
+        }
+
+        /// <summary>순간이동 단추: 비스듬히 자른 청록 판 + 왼쪽 도는 포털 아이콘 + 이름 + 오른쪽 수량 딱지. 위로 지나가는 빛과 숨 쉬는 테두리로 눌러도 된다는 것을 알린다.</summary>
         private void DrawTeleportButton(IGfx g, ViewState v, long now, Func<int, int> Al)
         {
             RectangleF b = TeleportRect(v);
             float glow = 0.5f + 0.5f * (float)Math.Sin(now / 300.0);
-            g.FillRectangle(_res.Brush(Al(110), 0, 0, 0), b.X + 2, b.Y + 3, b.Width, b.Height);
-            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(b.X, b.Y, b.Width, b.Height + 1f), Color.FromArgb(Al(240), 38, 78, 96), Color.FromArgb(Al(240), 14, 30, 42), LinearGradientMode.Vertical))
-                g.FillRectangle(bg, b.X, b.Y, b.Width, b.Height);
-            g.DrawRectangle(_res.Pen(Al((int)(190 + 60 * glow)), 110, 225, 235, 1.6f), b.X + 0.8f, b.Y + 0.8f, b.Width - 1.6f, b.Height - 1.6f);
-            _res.OutlinedText(g, "순간이동 ×" + _scrolls, _res.Small, Color.FromArgb(Al(255), 210, 250, 252), b.X + b.Width / 2f, b.Y + 8f, _res.Center);
+            Color c1 = Color.FromArgb(96, 224, 236), c2 = Color.FromArgb(200, 250, 252);
+            g.FillPolygon(_res.Brush(Al(110), 0, 0, 0), Cham(b.X + 2, b.Y + 4, b.Width, b.Height, 8f));
+            g.FillPolygon(_res.Brush(Al((int)(26 + 34 * glow)), c1.R, c1.G, c1.B), Cham(b.X - 4, b.Y - 4, b.Width + 8, b.Height + 8, 11f));          // 바깥 숨 쉬는 빛
+            PointF[] body = Cham(b.X, b.Y, b.Width, b.Height, 8f);
+            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(b.X, b.Y, b.Width, b.Height + 1f), Color.FromArgb(Al(245), 44, 92, 112), Color.FromArgb(Al(245), 12, 28, 40), LinearGradientMode.Vertical))
+                g.FillPolygon(bg, body);
+            using (LinearGradientBrush sh = GfxBrush.Linear(new RectangleF(b.X, b.Y, b.Width, b.Height * 0.5f + 1f), Color.FromArgb(Al(60), 200, 250, 255), Color.FromArgb(0, 200, 250, 255), LinearGradientMode.Vertical))
+                g.FillRectangle(sh, b.X + 8, b.Y + 1.5f, b.Width - 16, b.Height * 0.5f);
+            GfxState st = g.Save();                                                                                            // 위로 지나가는 빛줄기
+            g.SetClip(new RectangleF(b.X + 3, b.Y + 3, b.Width - 6, b.Height - 6), CombineMode.Intersect);
+            float sw = ((now % 2600) / 2600f) * (b.Width + 80f) - 40f;
+            g.FillPolygon(_res.Brush(Al(34), 220, 255, 255), new[] { new PointF(b.X + sw, b.Y), new PointF(b.X + sw + 18f, b.Y), new PointF(b.X + sw - 2f, b.Y + b.Height), new PointF(b.X + sw - 20f, b.Y + b.Height) });
+            g.Restore(st);
+            g.DrawPolygon(_res.Pen(Al(235), 8, 16, 24, 3f), body);
+            g.DrawPolygon(_res.Pen(Al((int)(190 + 65 * glow)), c1.R, c1.G, c1.B, 1.5f), Cham(b.X + 1.8f, b.Y + 1.8f, b.Width - 3.6f, b.Height - 3.6f, 6.5f));
+
+            float ix = b.X + 24f, iy = b.Y + b.Height / 2f;                                                                    // 포털 아이콘: 바깥 고리 + 도는 호 + 가운데 빛
+            g.FillEllipse(_res.Brush(Al(70), c1.R, c1.G, c1.B), ix - 14f, iy - 14f, 28f, 28f);
+            g.FillEllipse(_res.Brush(Al(200), 8, 20, 30), ix - 11f, iy - 11f, 22f, 22f);
+            g.DrawEllipse(_res.Pen(Al(235), c1.R, c1.G, c1.B, 1.8f), ix - 11f, iy - 11f, 22f, 22f);
+            float spin = now / 4f;
+            for (int i = 0; i < 2; ++i) g.DrawArc(_res.Pen(Al(255), c2.R, c2.G, c2.B, 2.2f), ix - 6.5f, iy - 6.5f, 13f, 13f, spin + i * 180f, 100f);
+            g.FillEllipse(_res.Brush(Al((int)(170 + 85 * glow)), 255, 255, 255), ix - 2.2f, iy - 2.2f, 4.4f, 4.4f);
+
+            // 이름: 단추 높이의 한가운데에 맞춰(세로 가운데 정렬) 그린다. 그림자를 먼저 깔아 어떤 바탕에서도 읽힌다.
+            RectangleF nm = new RectangleF(b.X + 46f, b.Y, b.Width - 46f - 70f, b.Height);
+            g.DrawString("순간이동", _res.Bold, _res.Brush(Al(190), 0, 12, 20), new RectangleF(nm.X + 1f, nm.Y + 1.5f, nm.Width, nm.Height), _midLeft);
+            g.DrawString("순간이동", _res.Bold, _res.Brush(Al(255), 232, 253, 255), nm, _midLeft);
+
+            // 수량 딱지: 밝은 청록 알약(알림 딱지처럼 눈에 띄게) + 가운데 정렬한 굵은 숫자
+            float bw = 56f, bh = 24f;
+            RectangleF bd = new RectangleF(b.Right - bw - 10f, b.Y + (b.Height - bh) / 2f, bw, bh);
+            PointF[] bp = Cham(bd.X, bd.Y, bd.Width, bd.Height, bh / 2f - 1f);
+            g.FillPolygon(_res.Brush(Al(120), 0, 0, 0), Cham(bd.X, bd.Y + 1.5f, bd.Width, bd.Height, bh / 2f - 1f));
+            using (LinearGradientBrush bb = GfxBrush.Linear(new RectangleF(bd.X, bd.Y, bd.Width, bd.Height + 1f), Color.FromArgb(Al(255), 70, 168, 188), Color.FromArgb(Al(255), 22, 84, 104), LinearGradientMode.Vertical))
+                g.FillPolygon(bb, bp);
+            g.FillRectangle(_res.Brush(Al(70), 255, 255, 255), bd.X + 9f, bd.Y + 2f, bd.Width - 18f, bd.Height * 0.38f);
+            g.DrawPolygon(_res.Pen(Al(255), 170, 244, 252, 1.3f), bp);
+            string cnt = "\u00D7" + _scrolls;
+            g.DrawString(cnt, _res.Bold, _res.Brush(Al(200), 0, 24, 36), new RectangleF(bd.X + 1f, bd.Y + 1f, bd.Width, bd.Height), _mid);
+            g.DrawString(cnt, _res.Bold, _res.Brush(Al(255), 255, 250, 214), bd, _mid);
         }
 
         private void DrawBanner(IGfx g, BossRush r, ViewState v, long now, float pulse, float etaSec, bool outro)
@@ -282,71 +340,112 @@ namespace GameViewer.App.Render
             else { long o = now - _endMs; k = o < OutMs - 280 ? 1f : Math.Max(0f, (OutMs - o) / 280f); }
             if (k <= 0f) return;
             float ease = 1f - (1f - k) * (1f - k);
-            float w = 420f, h = 68f, x = (v.Width - w) / 2f, y = 54f - (1f - ease) * 30f;
+            float w = BannerW, h = BannerH, x = (v.Width - w) / 2f, y = BannerY - (1f - ease) * 30f;
 
-            Color accent, accent2; string title, sub;
+            Color accent, accent2; string title, sub; int mark = 0;                   // mark: 0 = 이동 중, 1 = 도착(체크), 2 = 중단/위험(가위표)
             if (!outro) { if (r.IsPlace) { accent = Color.FromArgb(96, 200, 214); accent2 = Color.FromArgb(176, 236, 240); } else { accent = Color.FromArgb(255, 150, 60); accent2 = Color.FromArgb(255, 226, 150); } title = _name; sub = null; }
             else switch (_endStep)
                 {
-                    case RushStep.Arrived: accent = Color.FromArgb(255, 206, 90); accent2 = Color.FromArgb(255, 244, 190); title = "목표 도착"; sub = _name; break;
-                    case RushStep.Danger: accent = Color.FromArgb(240, 70, 60); accent2 = Color.FromArgb(255, 170, 150); title = "위험 - 돌진 중단"; sub = "체력 물약이 없습니다"; break;
-                    case RushStep.NoBoss: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "보스를 찾지 못했습니다"; sub = "이 존에 보스가 없거나 재출현 대기 중"; break;
-                    case RushStep.TimedOut: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = r.IsPlace ? "이동 중단" : "돌진 중단"; sub = r.IsPlace ? "지점에 닿지 못했습니다" : r.Npc != null ? "만나러 가지 못했습니다" : "보스에게 닿지 못했습니다"; break;
-                    default: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = r.IsPlace ? "이동 중단" : "돌진 중단"; sub = _name; break;
+                    case RushStep.Arrived: accent = Color.FromArgb(255, 206, 90); accent2 = Color.FromArgb(255, 244, 190); title = "목표 도착"; sub = _name; mark = 1; break;
+                    case RushStep.Danger: accent = Color.FromArgb(240, 70, 60); accent2 = Color.FromArgb(255, 170, 150); title = "위험 - 돌진 중단"; sub = "체력 물약이 없습니다"; mark = 2; break;
+                    case RushStep.NoBoss: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = "보스를 찾지 못했습니다"; sub = "이 존에 보스가 없거나 재출현 대기 중"; mark = 2; break;
+                    case RushStep.TimedOut: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = r.IsPlace ? "이동 중단" : "돌진 중단"; sub = r.IsPlace ? "지점에 닿지 못했습니다" : r.Npc != null ? "만나러 가지 못했습니다" : "보스에게 닿지 못했습니다"; mark = 2; break;
+                    default: accent = Color.FromArgb(150, 160, 180); accent2 = Color.FromArgb(215, 222, 235); title = r.IsPlace ? "이동 중단" : "돌진 중단"; sub = _name; mark = 2; break;
                 }
             int Al(int a) { return Resources.Clamp((int)(a * ease)); }
+            Color dark = Color.FromArgb(14, 9, 11), top = Mix(dark, accent, 0.20f), mid = Mix(dark, accent, 0.07f);
 
-            g.FillRectangle(_res.Brush(Al(120), 0, 0, 0), x + 3, y + 5, w, h);       // 그림자 + 금속 판
-            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Color.FromArgb(Al(240), 62, 30, 22), Color.FromArgb(Al(240), 18, 10, 12), LinearGradientMode.Vertical))
-                g.FillRectangle(bg, x, y, w, h);
-            using (LinearGradientBrush sh = GfxBrush.Linear(new RectangleF(x, y, w, h * 0.45f + 1f), Color.FromArgb(Al(55), 255, 220, 180), Color.FromArgb(0, 255, 220, 180), LinearGradientMode.Vertical))
-                g.FillRectangle(sh, x, y, w, h * 0.45f);
-            g.DrawRectangle(_res.Pen(Al(235), 12, 6, 8, 3f), x, y, w, h);
-            g.DrawRectangle(_res.Pen(Al(230), accent.R, accent.G, accent.B, 1.4f), x + 1.5f, y + 1.5f, w - 3f, h - 3f);
-            g.FillRectangle(_res.Brush(Al(255), accent.R, accent.G, accent.B), x + 10, y, w - 20, 2.5f);                  // 위쪽 금띠
-            for (int i = 0; i < 2; ++i)                                                                                    // 좌우 마름모 장식
+            // 판: 그림자 -> 어두운 바탕(위가 accent 로 물든다) -> 윗면 광택 -> 이중 테두리
+            g.FillPolygon(_res.Brush(Al(120), 0, 0, 0), Cham(x + 3, y + 6, w, h, 11f));
+            PointF[] body = Cham(x, y, w, h, 11f);
+            using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Color.FromArgb(Al(244), top.R, top.G, top.B), Color.FromArgb(Al(244), dark.R, dark.G, dark.B), LinearGradientMode.Vertical))
+                g.FillPolygon(bg, body);
+            using (LinearGradientBrush sh = GfxBrush.Linear(new RectangleF(x, y, w, h * 0.42f + 1f), Color.FromArgb(Al(58), 255, 232, 200), Color.FromArgb(0, 255, 232, 200), LinearGradientMode.Vertical))
+                g.FillRectangle(sh, x + 11, y + 2f, w - 22, h * 0.42f);
+            using (LinearGradientBrush sd = GfxBrush.Linear(new RectangleF(x, y, w, h), Color.FromArgb(Al(60), accent.R, accent.G, accent.B), Color.FromArgb(0, accent.R, accent.G, accent.B), LinearGradientMode.Horizontal))
+                g.FillRectangle(sd, x + 11, y + 3f, 90f, h - 6f);                                                                // 왼쪽 emblem 뒤 은은한 번짐
+            g.DrawPolygon(_res.Pen(Al(240), 10, 5, 7, 3.4f), body);
+            g.DrawPolygon(_res.Pen(Al(235), accent.R, accent.G, accent.B, 1.5f), Cham(x + 1.8f, y + 1.8f, w - 3.6f, h - 3.6f, 9.5f));
+            g.DrawPolygon(_res.Pen(Al(70), 255, 240, 220, 1f), Cham(x + 4.6f, y + 4.6f, w - 9.2f, h - 9.2f, 7f));               // 안쪽 가는 금속 선
+            g.FillRectangle(_res.Brush(Al(255), accent2.R, accent2.G, accent2.B), x + 28, y + 0.5f, w - 56, 2.2f);               // 윗 중앙 밝은 띠
+            for (int i = 0; i < 2; ++i)                                                                                         // 좌우 마름모 장식
             {
-                float ox = i == 0 ? x - 5f : x + w + 5f, oy = y + h / 2f;
-                PointF[] d = { new PointF(ox, oy - 8f), new PointF(ox + 6f, oy), new PointF(ox, oy + 8f), new PointF(ox - 6f, oy) };
+                float ox = i == 0 ? x - 6f : x + w + 6f, oy = y + h / 2f;
+                PointF[] d = { new PointF(ox, oy - 9f), new PointF(ox + 6.5f, oy), new PointF(ox, oy + 9f), new PointF(ox - 6.5f, oy) };
                 g.FillPolygon(_res.Brush(Al(255), accent.R, accent.G, accent.B), d);
                 g.DrawPolygon(_res.Pen(Al(255), 20, 8, 8, 1.2f), d);
             }
-            if (!outro)                                                                                                    // 판 위를 가로지르는 빛줄기
+            if (!outro)                                                                                                         // 판 위를 가로지르는 빛줄기
             {
-                float sw = ((now % 2200) / 2200f) * (w + 120f) - 60f;
-                PointF[] band = { new PointF(x + sw, y + 2), new PointF(x + sw + 26f, y + 2), new PointF(x + sw + 6f, y + h - 2), new PointF(x + sw - 20f, y + h - 2) };
+                float sw = ((now % 2400) / 2400f) * (w + 120f) - 60f;
+                PointF[] band = { new PointF(x + sw, y + 3), new PointF(x + sw + 26f, y + 3), new PointF(x + sw + 6f, y + h - 3), new PointF(x + sw - 20f, y + h - 3) };
                 GfxState st = g.Save();
-                g.SetClip(new RectangleF(x + 2, y + 2, w - 4, h - 4), CombineMode.Intersect);
-                g.FillPolygon(_res.Brush(Al(36), 255, 240, 210), band);
+                g.SetClip(new RectangleF(x + 4, y + 4, w - 8, h - 8), CombineMode.Intersect);
+                g.FillPolygon(_res.Brush(Al(34), 255, 240, 210), band);
                 g.Restore(st);
             }
 
-            for (int i = 0; i < 3; ++i)                                                                                    // 왼쪽 큰 화살표 3개(차례로 밝아진다)
+            // 왼쪽 emblem: 어두운 원판 + 고리 + 도는 호, 안에는 흐르는 화살표(도착은 체크, 중단은 가위표)
+            float ex = x + 40f, ey = y + (h - 10f) / 2f + 3f;
+            g.FillEllipse(_res.Brush(Al(60), accent.R, accent.G, accent.B), ex - 28f, ey - 28f, 56f, 56f);
+            g.FillEllipse(_res.Brush(Al(225), 10, 6, 8), ex - 24f, ey - 24f, 48f, 48f);
+            g.DrawEllipse(_res.Pen(Al(255), accent.R, accent.G, accent.B, 2f), ex - 24f, ey - 24f, 48f, 48f);
+            g.DrawEllipse(_res.Pen(Al(70), 255, 240, 220, 1f), ex - 19.5f, ey - 19.5f, 39f, 39f);
+            if (!outro) for (int i = 0; i < 3; ++i) g.DrawArc(_res.Pen(Al(250), accent2.R, accent2.G, accent2.B, 2.6f), ex - 24f, ey - 24f, 48f, 48f, now / 5f + i * 120f, 46f);
+            if (mark == 1)
+                g.DrawLines(_res.Pen(Al(255), accent2.R, accent2.G, accent2.B, 4f), new[] { new PointF(ex - 10f, ey + 1f), new PointF(ex - 3f, ey + 8f), new PointF(ex + 11f, ey - 8f) });
+            else if (mark == 2)
             {
-                float ph = outro ? 0f : (now / 110f - i) % 3f;
-                if (ph < 0f) ph += 3f;
-                int al = outro ? 230 : (int)(70 + 185 * (1f - ph / 3f));
-                float bx = x + 18f + i * 14f, by = y + h / 2f - 3f;
-                PointF[] ch = { new PointF(bx, by - 11f), new PointF(bx + 11f, by), new PointF(bx, by + 11f), new PointF(bx + 4.5f, by) };
-                g.FillPolygon(_res.Brush(Al(al), accent.R, accent.G, accent.B), ch);
+                g.DrawLine(_res.Pen(Al(255), accent2.R, accent2.G, accent2.B, 4f), ex - 8f, ey - 8f, ex + 8f, ey + 8f);
+                g.DrawLine(_res.Pen(Al(255), accent2.R, accent2.G, accent2.B, 4f), ex + 8f, ey - 8f, ex - 8f, ey + 8f);
             }
+            else for (int i = 0; i < 3; ++i)
+                {
+                    float ph = (now / 110f - i) % 3f;
+                    if (ph < 0f) ph += 3f;
+                    int al = (int)(70 + 185 * (1f - ph / 3f));
+                    float bx = ex - 14f + i * 9f, by = ey;
+                    PointF[] ch = { new PointF(bx, by - 9f), new PointF(bx + 9f, by), new PointF(bx, by + 9f), new PointF(bx + 3.6f, by) };
+                    g.FillPolygon(_res.Brush(Al(al), accent.R, accent.G, accent.B), ch);
+                }
 
-            float tx0 = x + 72f;
-            _res.OutlinedText(g, outro ? (sub ?? "") : (r.Npc != null ? (r.Caption.Length > 0 ? r.Caption : "G U I D E") : r.IsPlace ? "M O V E" : "B O S S   R U S H"), _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0, y + 8f, _left);
-            _res.OutlinedText(g, title, _res.Big, Color.FromArgb(Al(255), 255, 244, 224), tx0, y + 27f, _left);
+            float tx0 = x + 78f;
+            string cap = outro ? (sub ?? "") : (r.Npc != null ? (r.Caption.Length > 0 ? r.Caption : "G U I D E") : r.IsPlace ? "M O V E" : "B O S S   R U S H");
+            g.FillRectangle(_res.Brush(Al(255), accent.R, accent.G, accent.B), tx0, y + 12f, 3f, 11f);                          // 작은 글 앞 세로 막대
+            _res.OutlinedText(g, cap, _res.Small, Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), tx0 + 9f, y + 9f, _left);
+            _res.OutlinedText(g, title, _res.Big, Color.FromArgb(Al(255), 255, 246, 228), tx0, y + 27f, _left);
             if (outro) return;
 
-            g.DrawString(_lastDist.ToString("0") + "m", _res.Big, _res.Brush(Al(255), 255, 232, 190), new RectangleF(x + w - 134f, y + 7f, 122f, 24f), _right);
-            if (etaSec > 0f) g.DrawString("약 " + Math.Max(1, (int)Math.Round(etaSec)) + "초", _res.Small, _res.Brush(Al(215), 235, 205, 175), new RectangleF(x + w - 134f, y + 32f, 122f, 16f), _right);
-            float px = x + 5f, pw = w - 10f, py = y + h - 9f, fw = pw * _lastProg;                                          // 진행 막대 + 앞쪽 반짝임
-            g.FillRectangle(_res.Brush(Al(150), 0, 0, 0), px, py, pw, 6f);
-            using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(px, py, Math.Max(2f, fw), 6f), Color.FromArgb(Al(255), 255, 110, 40), Color.FromArgb(Al(255), 255, 214, 120), LinearGradientMode.Horizontal))
-                g.FillRectangle(pb, px, py, fw, 6f);
-            g.FillEllipse(_res.Brush(Al((int)(110 + 100 * pulse)), 255, 240, 200), px + fw - 5f, py - 2.5f, 10f, 10f);
-            if (!r.IsPlace && _scrolls > 0) DrawTeleportButton(g, v, now, Al);
+            // 오른쪽: 세로 가름선 + 거리(큰 숫자 + 작은 m) + 도착 예상
+            float rx = x + w - 148f;
+            g.DrawLine(_res.Pen(Al(90), accent.R, accent.G, accent.B, 1f), rx - 8f, y + 12f, rx - 8f, y + h - 20f);
+            g.DrawString(_lastDist.ToString("0"), _res.Big, _res.Brush(Al(255), 255, 236, 196), new RectangleF(rx - 4f, y + 8f, 110f, 24f), _right);
+            g.DrawString("m", _res.Small, _res.Brush(Al(230), accent2.R, accent2.G, accent2.B), new RectangleF(rx + 108f, y + 14f, 20f, 16f), _left);
+            if (etaSec > 0f) g.DrawString(EtaText(etaSec), _res.Small, _res.Brush(Al(220), 238, 210, 180), new RectangleF(rx - 4f, y + 33f, 132f, 16f), _right);
+
+            // 진행 막대: 파인 홈 + 채움(위 광택, 흐르는 빛) + 25% 눈금 + 앞쪽 불빛
+            float px = x + 14f, pw = w - 28f, py = y + h - 14f, ph2 = 7f, fw = Math.Max(3f, pw * _lastProg);
+            g.FillRectangle(_res.Brush(Al(190), 0, 0, 0), px - 1f, py - 1f, pw + 2f, ph2 + 2f);
+            using (LinearGradientBrush pb = GfxBrush.Linear(new RectangleF(px, py, fw, ph2), Color.FromArgb(Al(255), accent.R, accent.G, accent.B), Color.FromArgb(Al(255), accent2.R, accent2.G, accent2.B), LinearGradientMode.Horizontal))
+                g.FillRectangle(pb, px, py, fw, ph2);
+            g.FillRectangle(_res.Brush(Al(80), 255, 255, 255), px, py, fw, ph2 * 0.42f);
+            GfxState ps = g.Save();
+            g.SetClip(new RectangleF(px, py, fw, ph2), CombineMode.Intersect);
+            float fx = ((now % 1500) / 1500f) * (fw + 60f) - 30f;
+            g.FillPolygon(_res.Brush(Al(110), 255, 255, 255), new[] { new PointF(px + fx, py), new PointF(px + fx + 14f, py), new PointF(px + fx + 6f, py + ph2), new PointF(px + fx - 8f, py + ph2) });
+            g.Restore(ps);
+            for (int i = 1; i < 4; ++i) g.DrawLine(_res.Pen(Al(150), 0, 0, 0, 1f), px + pw * i / 4f, py, px + pw * i / 4f, py + ph2);
+            g.DrawRectangle(_res.Pen(Al(150), accent.R, accent.G, accent.B, 1f), px - 1f, py - 1f, pw + 2f, ph2 + 2f);
+            g.FillEllipse(_res.Brush(Al((int)(60 + 50 * pulse)), 255, 240, 200), px + fw - 9f, py - 5.5f, 18f, 18f);
+            g.FillEllipse(_res.Brush(Al((int)(170 + 85 * pulse)), 255, 250, 225), px + fw - 4.5f, py - 1f, 9f, 9f);
+
+            bool tp = !r.IsPlace && _scrolls > 0;
+            if (tp) DrawTeleportButton(g, v, now, Al);
             long since = _t0 >= 0 ? now - _t0 : 0;
-            int ha = (int)Math.Max(60f, 200f - since / 40f);                                                              // 처음엔 또렷하다가 옅어지는 멈춤 안내
-            _res.OutlinedText(g, "아무 키 / 클릭: 멈춤", _res.Small, Color.FromArgb(Al(ha), 235, 215, 190), x + w / 2f, y + h + 13f, _res.Center);
+            int ha = (int)Math.Max(60f, 200f - since / 40f);                                                                   // 처음엔 또렷하다가 옅어지는 멈춤 안내
+            float hy = tp ? TeleportRect(v).Bottom + 7f : y + h + 8f;
+            g.FillRectangle(_res.Brush(Al(ha / 3), 0, 0, 0), x + w / 2f - 78f, hy, 156f, 18f);
+            _res.OutlinedText(g, "아무 키 / 클릭 : 멈춤", _res.Small, Color.FromArgb(Al(ha), 238, 218, 192), x + w / 2f, hy + 2f, _res.Center);
         }
     }
 }

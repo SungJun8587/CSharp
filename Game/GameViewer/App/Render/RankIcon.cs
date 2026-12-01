@@ -1,5 +1,5 @@
 ﻿//***************************************************************************
-// RankIcon.cs : 계급 휘장. 닉네임 앞에 붙는 작은 그림(16 x 16)이다. Assets/rankicons 의 그림(방패 모양 금속 휘장)을 쓰고,
+// RankIcon.cs : 계급 휘장. 닉네임 앞에 붙는 그림(기본 22 x 22)이다. Assets/rankicons 의 그림(방패 모양 금속 휘장)을 쓰고,
 //   그림 파일이 없으면 아래 도형으로 직접 그린다(그림 파일 없이도 계급이 보인다). 모양은 대한민국 국군 계급장을 따른다(Core/Logic/RankShape):
 //   0 훈련병: 계급장 없음 / 1~4 병: 가로 막대 1~4개 / 5~8 부사관: 무궁화 + 갈매기표 1~4개 / 9 준위: 금색 마름모
 //   10~12 위관: 은색 마름모 1~3개 / 13~15 영관: 무궁화 1~3송이 / 16~19 장성: 별 1~4개
@@ -13,20 +13,23 @@ namespace GameViewer.App.Render
 {
     public static class RankIcon
     {
-        /// <summary>휘장이 차지하는 가로 폭(글자 옆 여백 계산용).</summary>
-        public const float Width = 16f;
+        /// <summary>휘장이 차지하는 기본 가로 폭(글자 옆 여백 계산용). 작은 줄(파티 창, 남의 닉네임)은 Draw 의 size 로 줄인다.</summary>
+        public const float Width = 22f;
 
-        /// <summary>(cx, cy) 를 가운데로 휘장을 그린다. rank &lt; 0 이면 아무것도 그리지 않는다.</summary>
-        public static void Draw(IGfx g, Resources res, int rank, float cx, float cy)
+        /// <summary>(cx, cy) 를 가운데로 size x size 크기의 휘장을 그린다. rank &lt; 0 이면 아무것도 그리지 않는다.</summary>
+        public static void Draw(IGfx g, Resources res, int rank, float cx, float cy, float size = Width)
         {
             if (rank < 0) return;
             int kind, n; RankShape.Of(rank, out kind, out n);
             Bitmap art = RankIcons.Get(kind, n, true);          // 그림 파일이 있으면 그것을(줄여 그릴 때 번지지 않게 고품질 보간)
             if (art != null)
             {
+                // 배경 그림(숲, 잔디)과 섞이지 않게 뒤에 어두운 그림자 판을 깐다.
+                g.FillEllipse(res.Brush(70, 6, 6, 10), cx - size / 2f - 1.5f, cy - size / 2f - 1.5f, size + 3f, size + 3f);
+                g.FillEllipse(res.Brush(95, 6, 6, 10), cx - size / 2f - 0.5f, cy - size / 2f - 0.5f, size + 1f, size + 1f);
                 InterpolationMode old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(art, new RectangleF(cx - Width / 2f, cy - Width / 2f - 0.5f, Width, Width));
+                g.DrawImage(art, new RectangleF(cx - size / 2f, cy - size / 2f - 0.5f, size, size));
                 g.InterpolationMode = old;
                 return;
             }

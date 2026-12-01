@@ -81,15 +81,19 @@ public sealed class AccessoryData
     public bool CanWear(uint kind, uint tier) => Find(kind, tier) != null;
 
     /// <summary>낀 장신구가 주는 능력치 보너스(공격/방어/체력/MP)를 영웅 능력치에 더한다. 안 끼었거나 표에 없는 칸이면 그대로 돌려준다.</summary>
-    public CombatStats ApplyHeroBonus(CombatStats s, uint kind, uint tier)
+    public CombatStats ApplyHeroBonus(CombatStats s, uint kind, uint tier) => ApplyHeroBonus(s, kind, tier, 0, null);
+
+    /// <summary>위와 같고 장신구 묶음의 강화 레벨 보너스를 능력치(공격/방어/체력/MP) 보너스에 곱한다. 획득/속도 보너스에는 곱하지 않는다(AOI 시야 검증이 속도 상한을 전제로 한다).</summary>
+    public CombatStats ApplyHeroBonus(CombatStats s, uint kind, uint tier, uint enhanceLevel, EnhanceData? table)
     {
         AccessoryRow? r = tier == 0 ? null : Find(kind, tier);
         if (r == null)
             return s;
-        s.Attack = CombatStats.AddPermille(s.Attack, r.AttackPermille);
-        s.Defense = CombatStats.AddPermille(s.Defense, r.DefensePermille);
-        s.MaxHp = CombatStats.AddPermille(s.MaxHp, r.HpPermille);
-        s.MaxMp = CombatStats.AddPermille(s.MaxMp, r.MpPermille);
+        uint boost = table != null ? table.BonusOf(enhanceLevel) : 0u;
+        s.Attack = CombatStats.AddPermille(s.Attack, EnhanceData.Scale(r.AttackPermille, boost));
+        s.Defense = CombatStats.AddPermille(s.Defense, EnhanceData.Scale(r.DefensePermille, boost));
+        s.MaxHp = CombatStats.AddPermille(s.MaxHp, EnhanceData.Scale(r.HpPermille, boost));
+        s.MaxMp = CombatStats.AddPermille(s.MaxMp, EnhanceData.Scale(r.MpPermille, boost));
         return s;
     }
 

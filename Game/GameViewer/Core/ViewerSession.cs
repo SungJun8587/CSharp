@@ -150,6 +150,21 @@ namespace GameViewer.Core
         /// <summary>출석을 요청한다(eventId 0 = 오늘 할 수 있는 이벤트 전부). 결과는 ZcAttendanceRes 로 온다(World.LastAttendanceRes).</summary>
         public bool CheckInAttendance(uint eventId) { return State == SessionState.InZone && Send(ZcAttendanceReq.ToBytes(eventId)); }
 
+        /// <summary>성장 이벤트 현황을 요청한다. 답은 ZcGrowthNotify 로 온다(World.Growth).</summary>
+        public bool RequestGrowthState() { return State == SessionState.InZone && Send(ZcGrowthStateReq.ToBytes()); }
+
+        /// <summary>성장 이벤트 보상을 받는다(no 0 = 지금 받을 수 있는 전부). 결과는 ZcGrowthRes 로 온다(World.LastGrowthRes).</summary>
+        public bool ClaimGrowth(uint eventId, uint no) { return State == SessionState.InZone && Send(ZcGrowthReq.ToBytes(eventId, no)); }
+
+        /// <summary>강화 현황을 요청한다. 답은 ZcEnhanceNotify 로 온다(World.EnhanceLevels).</summary>
+        public bool RequestEnhanceState() { return State == SessionState.InZone && Send(ZcEnhanceStateReq.ToBytes()); }
+
+        /// <summary>부위(0~4 장비, 5 장신구 묶음)를 한 번 강화한다. protect 이면 보호권을 쓴다. 결과는 ZcEnhanceRes 로 온다(World.LastEnhanceRes).</summary>
+        public bool Enhance(byte slot, bool protect) { return State == SessionState.InZone && Send(ZcEnhanceReq.ToBytes(slot, protect)); }
+
+        /// <summary>승급한다(category 1 = 장비 부위, 2 = 장신구 종류). 결과는 ZcUpgradeRes 로 온다(World.LastUpgradeRes).</summary>
+        public bool UpgradeEquip(byte category, byte index) { return State == SessionState.InZone && Send(ZcUpgradeReq.ToBytes(category, index)); }
+
         public bool RequestShopState() { return State == SessionState.InZone && Send(ZcShopStateReq.ToBytes()); }
 
         /// <summary>관리(치트) 명령을 요청한다. 서버의 AdminCommands 가 꺼져 있으면 Disabled 로 거절된다. set 이면 value 로 지정하고 아니면 더한다.</summary>

@@ -435,7 +435,7 @@ namespace GameViewer.App.Render
         /// 순간이동 캡슐 칸: 물약 칸 옆에 놓이는 같은 모양의 칸. 보유 수량 배지가 있고, 없으면 흐리다. active(NPC/보스로 이동 중이라 지금 쓸 수 있음)이면
         /// 청록 테두리가 숨 쉬고 칸을 누르면 쓴다. 수량이 늘면 잠깐 커지고, 쓴 직후 빛이 번진다.
         /// </summary>
-        public static void CapsuleSlot(IGfx g, Resources res, float x, float y, float size, uint count, bool active, float pop, float use, long now, bool auto = false)
+        public static void CapsuleSlot(IGfx g, Resources res, float x, float y, float size, uint count, bool active, float pop, float use, long now)
         {
             if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }
             bool has = count > 0;
@@ -472,7 +472,6 @@ namespace GameViewer.App.Render
             if (has && active)                                           // 쓸 수 있을 때: 테두리가 숨 쉰다
                 using (GraphicsPath wp = P.RoundPath(x, y, size, size, 8f))
                     g.DrawPath(res.Pen((int)(90 + 120 * (0.5 + 0.5 * Math.Sin(now / 260.0))), 130, 245, 240, 2f), wp);
-            if (auto && has) PotionAutoGlow(g, res, x, y, size, now);                               // 자동 사용 설정: 물약과 같이 테두리를 따라 빛이 돈다
             Badge(g, res, x + size - 2f, y + size - 2f, count.ToString(), has ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 170, 150, 150));
         }
 

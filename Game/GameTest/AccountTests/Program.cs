@@ -30,6 +30,9 @@ public static class Program
         if (only == null || "shop".Contains(only, StringComparison.OrdinalIgnoreCase)) ShopTests.Run();
         if (only == null || "bag".Contains(only, StringComparison.OrdinalIgnoreCase)) BagTests.Run();
         if (only == null || "attendance".Contains(only, StringComparison.OrdinalIgnoreCase)) AttendanceTests.Run();
+        if (only == null || "growth".Contains(only, StringComparison.OrdinalIgnoreCase)) GrowthTests.Run();
+        if (only == null || "enhance".Contains(only, StringComparison.OrdinalIgnoreCase)) EnhanceTests.Run();
+        if (only == null || "teleport".Contains(only, StringComparison.OrdinalIgnoreCase)) TeleportTests.Run();
         if (only == null || "admin".Contains(only, StringComparison.OrdinalIgnoreCase)) AdminTests.Run();
         if (only == null || "combatsim".Contains(only, StringComparison.OrdinalIgnoreCase)) CombatSimTests.Run();
         if (only == null || "serverinfo".Contains(only, StringComparison.OrdinalIgnoreCase)) ServerInfoTests.Run();

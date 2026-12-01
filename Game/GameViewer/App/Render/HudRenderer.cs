@@ -1013,7 +1013,7 @@ namespace GameViewer.App.Render
             }
             long pa = now - _capPopMs, ua = now - _capUseMs;
             float pop = pa >= 0 && pa < 380 ? (float)Math.Sin(Math.PI * pa / 380) : 0f, use = ua >= 0 && ua < 760 ? 1f - ua / 760f : 0f;
-            BarArt.CapsuleSlot(g, _res, r.X, r.Y, r.Width, have, TeleportScroll.Applicable(v.Rush), pop, use, now, v.Settings.AutoTeleport);
+            BarArt.CapsuleSlot(g, _res, r.X, r.Y, r.Width, have, TeleportScroll.Applicable(v.Rush), pop, use, now);
         }
 
         private void DrawPotions(IGfx g, ViewerSession s, ViewState v, long now)
@@ -1159,7 +1159,9 @@ namespace GameViewer.App.Render
             }
         }
 
-        /// <summary>마우스가 올라간 물약 칸/순간이동 캡슐 칸의 설명(이름, 효과, 보유 수량, 자동 사용 여부)을 칸 위에 띄운다.</summary>
+        /// <summary>마우스가 올라간 물약 칸/순간이동 캡슐 칸의 설명(이름, 짧은 효과, 보유 수량, 재사용 대기)를 칸 위에 간단히 띄운다.</summary>
+        private const int TipDescMax = 16;          // 물약 툴팁에 그대로 싣는 효과 설명의 최대 글자 수
+
         private void DrawPotionTip(IGfx g, ViewerSession s, ViewState v, long now)
         {
             if (!v.HasMouse || v.MapOpen || v.HeroSelectOpen || v.ZoneSelectOpen || v.ChatActive) return;
@@ -1176,23 +1178,19 @@ namespace GameViewer.App.Render
                     GameViewer.Core.Ui.ItemInfo info = WorldModel.ItemInfoOf(id);
                     string key = KeyBindings.KeyName(v.Settings.Keys.Get(hp ? BindAction.PotionHp : BindAction.PotionMp));
                     lines.Add(new TipLine((info != null ? info.Name : (hp ? "체력 물약" : "마나 물약")) + "   [" + key + "]", TipKind.Title));
-                    if (info != null && !string.IsNullOrEmpty(info.Desc)) lines.Add(new TipLine(info.Desc, TipKind.Effect));
-                    uint tot = PotionBar.Total(w, hp), gr = PotionBar.Count(w, hp, true);
-                    lines.Add(new TipLine("보유 " + tot.ToString("N0") + "개" + (gr > 0 ? " (고급 " + gr.ToString("N0") + "개 포함)" : ""), TipKind.Stat));
+                    if (info != null && !string.IsNullOrEmpty(info.Desc) && info.Desc.Length <= TipDescMax) lines.Add(new TipLine(info.Desc, TipKind.Effect));          // 짧은 효과 설명만(길면 툴팁이 커진다)
                     bool auto = PotionAuto(v, k);
                     int pct = hp ? v.Settings.AutoPotionHpPercent : v.Settings.AutoPotionMpPercent;
-                    lines.Add(new TipLine(auto ? "자동 사용 켜짐: " + (hp ? "체력" : "MP") + " " + pct + "% 이하" : "자동 사용 꺼짐", TipKind.Note));
+                    lines.Add(new TipLine("보유 " + PotionBar.Total(w, hp).ToString("N0") + "개" + (auto ? "  ·  자동 " + pct + "%" : ""), TipKind.Stat));
                     long left = w.ItemCooldownLeftMs(id, now);
-                    if (left > 0) lines.Add(new TipLine("재사용 대기 " + (left / 1000.0).ToString("0.0") + "초 남음", TipKind.Note));
-                    lines.Add(new TipLine(auto ? "자동으로 사용합니다 (환경설정 > 아이템)" : "누르면 바로 사용", TipKind.Note));
+                    if (left > 0) lines.Add(new TipLine("재사용 " + (left / 1000.0).ToString("0.0") + "초", TipKind.Note));
                 }
                 else
                 {
                     GameViewer.Core.Ui.ItemInfo info = WorldModel.ItemInfoOf(TeleportScroll.ItemId);
                     lines.Add(new TipLine((info != null ? info.Name : "순간이동 캡슐"), TipKind.Title));
-                    if (info != null && !string.IsNullOrEmpty(info.Desc)) lines.Add(new TipLine(info.Desc, TipKind.Effect));
                     lines.Add(new TipLine("보유 " + w.ItemCount(TeleportScroll.ItemId).ToString("N0") + "개", TipKind.Stat));
-                    lines.Add(new TipLine(v.Settings.AutoTeleport ? "NPC/보스로 이동할 때 자동 사용" : "자동 사용 꺼짐", TipKind.Note));
+                    lines.Add(new TipLine(TeleportScroll.Applicable(v.Rush) ? "누르면 이동" : "NPC/보스 위치를 먼저 누르세요", TipKind.Note));
                 }
                 _tip.Draw(g, lines, r.X + r.Width / 2f, r.Y - 6f, v.Width, v.Height, true);
                 return;

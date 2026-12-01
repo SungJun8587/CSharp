@@ -1,4 +1,4 @@
-{
+﻿{
   "Consumable": [
     {
       "Id": 1001,
@@ -45,6 +45,37 @@
       "PetExp": 100,
       "CooldownMs": 1000,
       "CooldownGroup": 3
+    },
+    {
+      "Id": 1201,
+      "Name": "순간이동 캡슐",
+      "CooldownMs": 3000,
+      "Teleport": true
+    },
+    {
+      "Id": 1301,
+      "Name": "강화석",
+      "Material": true
+    },
+    {
+      "Id": 1302,
+      "Name": "고급 강화석",
+      "Material": true
+    },
+    {
+      "Id": 1303,
+      "Name": "강화 보호권",
+      "Material": true
+    },
+    {
+      "Id": 1311,
+      "Name": "전설 조각",
+      "Material": true
+    },
+    {
+      "Id": 1312,
+      "Name": "신화 조각",
+      "Material": true
     }
   ]
 }

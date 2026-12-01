@@ -11,6 +11,8 @@ public sealed partial class BattleZone
     /// <summary>가방이 차서 우편으로 보내는 보상의 보관 일수(MailRecord.AllowedDays 중 하나).</summary>
     private const uint RewardMailDays = 30;
 
+    private readonly RewardBundle _bundle = new RewardBundle();      // 보상 합산용(이 존의 틱 스레드에서만 쓰고 쓸 때마다 비운다)
+
     /// <summary>
     /// 아이템 보상을 받을 자리를 확인한다(같은 아이템은 합쳐 본다). 가방에 들어가면 true(mailed=false), 안 들어가도 우편함에 자리가 있으면 true(mailed=true),
     /// 둘 다 안 되면 false. 만료된 우편은 먼저 정리한다(그 밖에는 아무것도 바꾸지 않는다).

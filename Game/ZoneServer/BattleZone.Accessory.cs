@@ -37,7 +37,7 @@ public sealed partial class BattleZone
         for (int k = 0; k < AccessoryData.Kinds; ++k)
             player.AccOwned[k] = restore == null ? (byte)0 : (byte)(restore.AccOwned[k] & 0x7E);
         byte kind = restore == null ? (byte)0 : restore.AccKind, tier = restore == null ? (byte)0 : restore.AccTier;
-        if (tier == 0 || kind >= AccessoryData.Kinds || tier > AccessoryData.MaxTier || (player.AccOwned[kind] & (1 << tier)) == 0 || (Accessories.Enabled && !Accessories.CanWear(kind, tier)))
+        if (tier == 0 || kind >= AccessoryData.Kinds || tier > AccessoryData.MaxTier || !TierBits.Has(player.AccOwned[kind], tier) || (Accessories.Enabled && !Accessories.CanWear(kind, tier)))
             kind = tier = 0;
         player.AccKind = kind;
         player.AccTier = tier;
@@ -57,9 +57,9 @@ public sealed partial class BattleZone
     }
 
     /// <summary>그 종류/단계의 장신구를 갖게 한다(끼우지는 않는다). 드롭과 퀘스트 보상이 같이 쓴다.</summary>
-    private static void GiveAccessory(ZonePlayer player, uint kind, uint tier) => player.AccOwned[kind] |= (byte)(1 << (int)tier);
+    private static void GiveAccessory(ZonePlayer player, uint kind, uint tier) => player.AccOwned[kind] = TierBits.With(player.AccOwned[kind], tier);
 
-    private static bool OwnsAccessory(ZonePlayer player, uint kind, uint tier) => (player.AccOwned[kind] & (1 << (int)tier)) != 0;
+    private static bool OwnsAccessory(ZonePlayer player, uint kind, uint tier) => TierBits.Has(player.AccOwned[kind], tier);
 
     /// <summary>전투 중인가: 마지막으로 때리거나 맞은 뒤 AccessoryData.CombatLockMs 가 지나지 않았다(OnEntityDamaged 가 CombatUntilMs 를 정한다).</summary>
     private bool InCombat(ZonePlayer player) => NowMs < player.CombatUntilMs;

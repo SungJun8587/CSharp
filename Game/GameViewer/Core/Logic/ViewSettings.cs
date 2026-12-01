@@ -23,7 +23,6 @@ namespace GameViewer.Core.Logic
         public bool ShowDamageNumbers = true;
         public bool ShowScreenFx = true;        // 저체력 붉은 테두리/피격 번쩍임 (민감한 사람은 끌 수 있다)
         public bool WeatherOn = true;           // 날씨(비/안개/번개)와 낮밤 색조
-        public bool AutoTeleport = false;       // NPC/보스로 이동할 때 순간이동 캡슐이 있으면 묻지 않고 바로 쓴다(끄면 쓸지 묻는다)
         public bool ReduceShake = false;        // 화면 흔들림 약하게
         public bool BgmOn = true;               // 배경음악
         public int BgmVolumePercent = 60;       // 배경음악 크기 0..100 (효과음 크기와 따로)
@@ -100,7 +99,6 @@ namespace GameViewer.Core.Logic
             sb.Append("  \"ShowDamageNumbers\": " + B(ShowDamageNumbers) + ",\r\n");
             sb.Append("  \"ShowScreenFx\": " + B(ShowScreenFx) + ",\r\n");
             sb.Append("  \"WeatherOn\": " + B(WeatherOn) + ",\r\n");
-            sb.Append("  \"AutoTeleport\": " + B(AutoTeleport) + ",\r\n");
             sb.Append("  \"ReduceShake\": " + B(ReduceShake) + ",\r\n");
             sb.Append("  \"BgmOn\": " + B(BgmOn) + ",\r\n");
             sb.Append("  \"BgmVolumePercent\": " + BgmVolumePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
@@ -135,7 +133,6 @@ namespace GameViewer.Core.Logic
                 ShowDamageNumbers = MiniJson.Bool(o, "ShowDamageNumbers", ShowDamageNumbers);
                 ShowScreenFx = MiniJson.Bool(o, "ShowScreenFx", ShowScreenFx);
                 WeatherOn = MiniJson.Bool(o, "WeatherOn", WeatherOn);
-                AutoTeleport = MiniJson.Bool(o, "AutoTeleport", AutoTeleport);
                 ReduceShake = MiniJson.Bool(o, "ReduceShake", ReduceShake);
                 BgmOn = MiniJson.Bool(o, "BgmOn", BgmOn);
                 BgmVolumePercent = (int)MiniJson.Num(o, "BgmVolumePercent", BgmVolumePercent);

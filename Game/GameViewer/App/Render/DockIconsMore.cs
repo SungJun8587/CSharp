@@ -175,5 +175,53 @@ namespace GameViewer.App.Render
             Fill(fl2, C(255, 96, 90), C(150, 24, 32), 0f); Line(fl2, C(90, 14, 20), Ow * 0.6f);
             Sparkle(0.12f, 0.2f, 0.06f, C(255, 250, 210, 220));
         }
+
+        // ------------------------------------------------------------------ 성장 이벤트: 리본 선물상자
+
+        private void GrowthGift()
+        {
+            Floor(0.12f, 0.9f, 0.76f, 0.09f);
+            float rad = 0.04f * _s.Width;
+            using (GraphicsPath body = Rr(R(0.14f, 0.46f, 0.72f, 0.44f), rad)) { Fill(body, C(255, 112, 112), C(150, 22, 50), 90f); Line(body, C(70, 8, 24), Ow); }
+            using (GraphicsPath shade = Rr(R(0.66f, 0.5f, 0.17f, 0.37f), rad)) { using (SolidBrush br = new SolidBrush(C(60, 0, 20, 70))) _g.FillPath(br, shade); }
+            using (GraphicsPath rb = Rr(R(0.43f, 0.46f, 0.14f, 0.44f), 0.02f * _s.Width)) { Fill(rb, C(255, 240, 150), C(206, 136, 24), 0f); Line(rb, C(98, 56, 6), Ow * 0.7f); }
+            using (GraphicsPath lid = Rr(R(0.08f, 0.33f, 0.84f, 0.17f), rad)) { Fill(lid, C(255, 134, 130), C(176, 34, 58), 90f); Line(lid, C(70, 8, 24), Ow); }
+            using (GraphicsPath rl = Rr(R(0.43f, 0.33f, 0.14f, 0.17f), 0.02f * _s.Width)) { Fill(rl, C(255, 244, 164), C(214, 146, 30), 0f); Line(rl, C(98, 56, 6), Ow * 0.7f); }
+            for (int side = 0; side < 2; ++side)                                                                                    // 매듭 양쪽 고리
+            {
+                RectangleF e = side == 0 ? R(0.2f, 0.1f, 0.3f, 0.26f) : R(0.5f, 0.1f, 0.3f, 0.26f);
+                using (GraphicsPath loop = new GraphicsPath())
+                {
+                    loop.AddEllipse(e);
+                    Fill(loop, C(255, 244, 164), C(206, 136, 24), side == 0 ? 45f : 135f); Line(loop, C(98, 56, 6), Ow * 0.8f);
+                }
+                Oval(side == 0 ? R(0.27f, 0.16f, 0.16f, 0.12f) : R(0.57f, 0.16f, 0.16f, 0.12f), C(150, 60, 12, 40));
+            }
+            using (GraphicsPath knot = new GraphicsPath()) { knot.AddEllipse(R(0.42f, 0.2f, 0.16f, 0.16f)); Fill(knot, C(255, 250, 190), C(214, 142, 26), 90f); Line(knot, C(98, 56, 6), Ow * 0.8f); }
+            Gloss(0.17f, 0.5f, 0.2f, 0.2f, 60);
+            Sparkle(0.88f, 0.14f, 0.07f, C(255, 255, 240, 240)); Sparkle(0.12f, 0.2f, 0.045f, C(255, 255, 230, 200)); Sparkle(0.9f, 0.62f, 0.035f, C(255, 255, 240, 180));
+        }
+
+        // ------------------------------------------------------------------ 강화: 모루 위에서 달군 쇳덩이와 올라가는 화살표
+
+        private void Enhance()
+        {
+            Floor(0.1f, 0.9f, 0.8f, 0.09f);
+            PointF[] anvil = { P(0.04f, 0.46f), P(0.3f, 0.4f), P(0.9f, 0.4f), P(0.9f, 0.56f), P(0.68f, 0.58f), P(0.7f, 0.68f), P(0.82f, 0.72f), P(0.86f, 0.88f), P(0.14f, 0.88f), P(0.18f, 0.72f), P(0.3f, 0.68f), P(0.32f, 0.58f), P(0.24f, 0.56f) };
+            Fill(anvil, C(176, 188, 206), C(52, 60, 78), 90f); Line(anvil, C(16, 20, 32), Ow);
+            PointF[] face = { P(0.3f, 0.4f), P(0.9f, 0.4f), P(0.9f, 0.46f), P(0.26f, 0.47f) };                                       // 윗면의 밝은 띠
+            Fill(face, C(236, 242, 252), C(150, 164, 188), 0f);
+            Seg(P(0.2f, 0.8f), P(0.8f, 0.8f), C(255, 120, 130, 150), 1f);
+            using (GraphicsPath bar = Rr(R(0.34f, 0.3f, 0.5f, 0.12f), 0.03f * _s.Width))                                              // 달궈진 쇳덩이
+            {
+                Fill(bar, C(255, 244, 150), C(236, 94, 24), 90f); Line(bar, C(120, 36, 6), Ow * 0.8f);
+            }
+            Oval(R(0.3f, 0.2f, 0.58f, 0.3f), C(255, 160, 40, 36));
+            PointF[] arrow = { P(0.58f, 0.02f), P(0.78f, 0.2f), P(0.66f, 0.2f), P(0.66f, 0.28f), P(0.5f, 0.28f), P(0.5f, 0.2f), P(0.38f, 0.2f) };
+            Fill(arrow, C(190, 255, 150), C(36, 160, 70), 90f); Line(arrow, C(10, 70, 30), Ow * 0.9f);
+            Seg(P(0.54f, 0.08f), P(0.46f, 0.18f), C(200, 255, 255, 255), Math.Max(1f, _s.Width * 0.03f));
+            Sparkle(0.2f, 0.2f, 0.07f, C(255, 255, 220, 120)); Sparkle(0.9f, 0.16f, 0.05f, C(255, 255, 240, 190)); Sparkle(0.12f, 0.36f, 0.035f, C(255, 255, 200, 110));
+            Gloss(0.08f, 0.42f, 0.2f, 0.08f, 80);
+        }
     }
 }

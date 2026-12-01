@@ -42,8 +42,8 @@ namespace GameViewer.Core.Ui
 
             UiPanel det = Add(new UiPanel(new UiRect(UiWindowSize.SideX, 42, UiWindowSize.SideW, UiWindowSize.ListH)));
             _decor = det.Add(new DrawBox(new UiRect(0, 0, UiWindowSize.SideW, UiWindowSize.ListH), DrawDetail));
-            _title = det.Add(new UiLabel("", new UiRect(16, 10, UiWindowSize.SideW - 32 - 86, 26), new UiTextStyle(17, UiTheme.TextTitle, UiAlign.Left, true)));
-            _meta = det.Add(new UiLabel("", new UiRect(16, 36, UiWindowSize.SideW - 32, 16), new UiTextStyle(11, UiTheme.TextDim)));
+            _title = det.Add(new UiLabel("", new UiRect(66, 10, UiWindowSize.SideW - 66 - 16 - 86, 26), new UiTextStyle(17, UiTheme.TextTitle, UiAlign.Left, true)));
+            _meta = det.Add(new UiLabel("", new UiRect(66, 36, UiWindowSize.SideW - 66 - 16, 16), new UiTextStyle(11, UiTheme.TextDim)));
             _body = det.Add(new UiScrollList(new UiRect(16, 68, UiWindowSize.SideW - 32, 66), 19, delegate { return _lines.Count; }) { Plain = true });
             _body.DrawRow = delegate (IUiCanvas c, int i, UiRect r, bool s, bool h) { c.Text(_lines[i], r, new UiTextStyle(13, UiTheme.Text)); };
             _rewards = det.Add(new UiScrollList(new UiRect(18, 174, InnerW - 8, RowH * 5), RowH, delegate { return _rows.Count; }) { Plain = true });
@@ -120,36 +120,49 @@ namespace GameViewer.Core.Ui
             c.Icon(currency ? UiIconKind.Currency : UiIconKind.Item, id, r.Inset(3, 3, 3, 3), grade);
         }
 
+        /// <summary>둥근 메달: 바깥 빛 + 금테 + 어두운 바탕. 아이콘은 안쪽에 그린다.</summary>
+        private static void Medal(IUiCanvas c, UiRect r, bool gold, bool glow)
+        {
+            if (glow) c.Fill(r.Inflate(5), UiTheme.WithAlpha(UiTheme.Gold, 0x24), r.W * 0.5f + 5);
+            c.Gradient(r, unchecked((int)0xFF2A2F3A), unchecked((int)0xFF11141A), r.W * 0.5f);
+            c.Stroke(r, gold ? UiTheme.WithAlpha(UiTheme.Gold, 0xE0) : unchecked((int)0x60FFFFFF), 1.6f, r.W * 0.5f);
+            c.Stroke(r.Inset(3, 3, 3, 3), unchecked((int)0x28FFFFFF), 1f, r.W * 0.5f - 3);
+        }
+
         private void DrawEmptyList(IUiCanvas c, UiRect r)
         {
             if (_box.Mails.Count > 0) return;
-            c.Fill(new UiRect(r.CenterX - 34, r.Y + 120, 68, 68), unchecked((int)0x30000000), 34);
-            c.Icon(UiIconKind.MailOpen, 0, new UiRect(r.CenterX - 24, r.Y + 130, 48, 48), 0);
-            c.Text("도착한 우편이 없습니다", new UiRect(r.X, r.Y + 196, r.W, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Center, true));
-            c.Text("우편은 받은 날부터 정해진 기간 동안 보관됩니다.", new UiRect(r.X + 12, r.Y + 220, r.W - 24, 36), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Center, false, true));
+            UiRect m = new UiRect(r.CenterX - 40, r.Y + 112, 80, 80);
+            Medal(c, m, false, false);
+            c.Icon(UiIconKind.MailOpen, 0, m.Inset(14, 14, 14, 14), 0);
+            c.Text("도착한 우편이 없습니다", new UiRect(r.X, r.Y + 206, r.W, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Center, true));
+            c.Text("우편은 받은 날부터 정해진 기간 동안 보관됩니다.", new UiRect(r.X + 12, r.Y + 232, r.W - 24, 36), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Center, false, true));
         }
 
         private void DrawRow(IUiCanvas c, int i, UiRect r, bool sel, bool hover)
         {
             if (i >= _box.Mails.Count) return;
             UiMail m = _box.Mails[i];
-            if (sel) c.Fill(new UiRect(r.X + 1, r.Y + 8, 3.5f, r.H - 16), UiTheme.Gold, 2);
+            UiRect card = r.Inset(3, 3, 3, 3);
+            int top = sel ? unchecked((int)0x40F0C860) : m.Claimable ? unchecked((int)0x24F0C860) : unchecked((int)0x14FFFFFF);
+            c.Gradient(card, top, unchecked((int)0x10000000), 7);
+            c.Stroke(card, sel ? UiTheme.WithAlpha(UiTheme.Gold, 0xB0) : hover ? unchecked((int)0x50FFFFFF) : unchecked((int)0x20FFFFFF), sel ? 1.4f : 1f, 7);
+            if (sel) c.Fill(new UiRect(card.X + 1, card.Y + 9, 3.5f, card.H - 18), UiTheme.Gold, 2);
             UiIconKind ik = m.Claimable ? UiIconKind.Gift : (m.Read ? UiIconKind.MailOpen : UiIconKind.Mail);
-            UiRect ic = new UiRect(r.X + 9, r.Y + 11, 40, 40);
-            c.Fill(ic, unchecked((int)0x40000000), 20);
-            c.Stroke(ic, m.Claimable ? UiTheme.WithAlpha(UiTheme.Gold, 0xA0) : unchecked((int)0x40FFFFFF), 1.3f, 20);
-            c.Icon(ik, 0, ic.Inset(3, 3, 3, 3), 0);
+            UiRect ic = new UiRect(r.X + 10, r.Y + 11, 40, 40);
+            Medal(c, ic, m.Claimable, m.Claimable && !m.Read);
+            c.Icon(ik, 0, ic.Inset(5, 5, 5, 5), 0);
             int col = m.Read ? UiTheme.TextDim : UiTheme.Text;
-            c.Text(m.Title, new UiRect(r.X + 58, r.Y + 9, r.W - 58 - 22, 20), new UiTextStyle(13, col, UiAlign.Left, !m.Read));
+            c.Text(m.Title, new UiRect(r.X + 60, r.Y + 9, r.W - 60 - 26, 20), new UiTextStyle(13, col, UiAlign.Left, !m.Read));
             bool soon = m.DaysLeft >= 0 && m.DaysLeft <= 3;
             string sub = m.DaysLeft < 0 ? "기한 없음" : m.DaysLeft == 0 ? "오늘 만료" : m.DaysLeft + "일 남음";
-            c.Text(m.Sender + "  ·  " + sub, new UiRect(r.X + 58, r.Y + 33, r.W - 58 - 52, 16), new UiTextStyle(11, soon ? UiTheme.Bad : UiTheme.TextDim));
-            if (m.Claimable) Chip(c, "첨부", new UiRect(r.Right - 46, r.Y + 33, 38, 17), unchecked((int)0xFF5A4A24), UiTheme.Gold, UiTheme.Gold);
-            else if (m.HasItems) Chip(c, "수령", new UiRect(r.Right - 46, r.Y + 33, 38, 17), unchecked((int)0xFF20301F), unchecked((int)0xFF5E8F5E), UiTheme.Good);
+            c.Text(m.Sender + "  ·  " + sub, new UiRect(r.X + 60, r.Y + 34, r.W - 60 - 56, 16), new UiTextStyle(11, soon ? UiTheme.Bad : UiTheme.TextDim));
+            if (m.Claimable) Chip(c, "첨부", new UiRect(r.Right - 50, r.Y + 34, 40, 18), unchecked((int)0xFF5A4A24), UiTheme.Gold, UiTheme.Gold);
+            else if (m.HasItems) Chip(c, "수령", new UiRect(r.Right - 50, r.Y + 34, 40, 18), unchecked((int)0xFF20301F), unchecked((int)0xFF5E8F5E), UiTheme.Good);
             if (!m.Read)
             {
-                c.Fill(new UiRect(r.Right - 20, r.Y + 8, 14, 14), unchecked((int)0x40E0503F), 7);
-                c.Fill(new UiRect(r.Right - 17, r.Y + 11, 8, 8), unchecked((int)0xFFE0503F), 4);
+                c.Fill(new UiRect(r.Right - 24, r.Y + 9, 14, 14), unchecked((int)0x40E0503F), 7);
+                c.Fill(new UiRect(r.Right - 21, r.Y + 12, 8, 8), unchecked((int)0xFFE0503F), 4);
             }
         }
 
@@ -158,11 +171,18 @@ namespace GameViewer.Core.Ui
             UiMail m = Selected;
             if (m == null)
             {
-                c.Fill(new UiRect(r.CenterX - 40, r.Y + 124, 80, 80), unchecked((int)0x28000000), 40);
-                c.Icon(UiIconKind.Mail, 0, new UiRect(r.CenterX - 30, r.Y + 134, 60, 60), 0);
-                c.Text("우편을 선택하세요", new UiRect(r.X, r.Y + 216, r.W, 24), new UiTextStyle(14, UiTheme.TextDim, UiAlign.Center, true));
+                UiRect me = new UiRect(r.CenterX - 46, r.Y + 120, 92, 92);
+                Medal(c, me, true, true);
+                c.Icon(UiIconKind.Mail, 0, me.Inset(14, 14, 14, 14), 0);
+                c.Text("우편을 선택하세요", new UiRect(r.X, r.Y + 228, r.W, 24), new UiTextStyle(14, UiTheme.Text, UiAlign.Center, true));
+                c.Text("왼쪽 목록에서 우편을 누르면 내용과 첨부가 보입니다.", new UiRect(r.X + 24, r.Y + 254, r.W - 48, 20), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Center));
                 return;
             }
+            // 제목줄 배경 띠 + 왼쪽 메달
+            c.Gradient(new UiRect(r.X + 1, r.Y + 1, r.W - 2, 59), m.HasItems && !m.Claimed ? unchecked((int)0x30F0C860) : unchecked((int)0x18FFFFFF), unchecked((int)0x00000000), 7);
+            UiRect hm = new UiRect(r.X + 14, r.Y + 10, 40, 40);
+            Medal(c, hm, m.Claimable, m.Claimable);
+            c.Icon(m.Claimable ? UiIconKind.Gift : (m.Read ? UiIconKind.MailOpen : UiIconKind.Mail), 0, hm.Inset(5, 5, 5, 5), 0);
             // 제목줄 오른쪽 상태 칩
             UiRect chip = new UiRect(r.Right - 16 - 78, r.Y + 13, 78, 22);
             if (m.Claimed) Chip(c, "수령 완료", chip, unchecked((int)0xFF20301F), unchecked((int)0xFF5E8F5E), UiTheme.Good);
@@ -174,8 +194,8 @@ namespace GameViewer.Core.Ui
             UiRect card = new UiRect(r.X + 14, r.Y + 140, r.W - 28, 202);
             c.Gradient(card, unchecked((int)0x501B222B), unchecked((int)0x600A0D12), 7);
             c.Stroke(card, unchecked((int)0x70C8A55A), 1.2f, 7);
-            c.Fill(new UiRect(card.X + 12, card.Y + 12, 8, 8), UiTheme.Gold, 2);
-            c.Text("보상", new UiRect(card.X + 26, card.Y + 6, 60, 20), new UiTextStyle(13, UiTheme.TextTitle, UiAlign.Left, true));
+            c.Icon(UiIconKind.Gift, 0, new UiRect(card.X + 10, card.Y + 5, 20, 20), 0);
+            c.Text("보상", new UiRect(card.X + 36, card.Y + 6, 60, 20), new UiTextStyle(13, UiTheme.TextTitle, UiAlign.Left, true));
             int n = 0; foreach (UiMailRow w in _rows) if (w.Kind == UiMailRow.Reward) ++n;
             c.Text(n + "종", new UiRect(card.Right - 66, card.Y + 6, 54, 20), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Right));
             c.Line(card.X + 10, card.Y + 28, card.Right - 10, card.Y + 28, unchecked((int)0x30FFFFFF), 1f);

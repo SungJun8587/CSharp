@@ -515,12 +515,6 @@
       "template": 4,
       "model3d": "models/Monk.gltf",
       "height": 3.24
-    },
-    {
-      "kind": "tree",
-      "pattern": "trees/{0:000}.png",
-      "angles": 12,
-      "height": 3.6
     }
   ]
 }

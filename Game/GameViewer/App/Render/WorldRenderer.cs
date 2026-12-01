@@ -28,7 +28,6 @@ namespace GameViewer.App.Render
         private readonly GateRenderer _gates;
         private readonly NpcRenderer _npc;
         private readonly MonsterFx _monFx;
-        public readonly TreeRenderer Trees;
         public readonly DesertProps Props;
         public readonly BiomeProps Biome;
         private readonly PondRenderer _ponds;
@@ -66,14 +65,13 @@ namespace GameViewer.App.Render
             _petFx = new PetAttackFx(res, _fx);
             _gates = new GateRenderer(res, _fx);
             _npc = new NpcRenderer(res);
-            Trees = new TreeRenderer(res);
             Props = new DesertProps(res);
             Biome = new BiomeProps(res);
             _ponds = new PondRenderer(res);
             _pools = new BiomePools(res);
         }
 
-        public void Dispose() { _sprites.Dispose(); _fx.Dispose(); Trees.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); }
+        public void Dispose() { _sprites.Dispose(); _fx.Dispose(); Props.Dispose(); Biome.Dispose(); _decor.Dispose(); }
 
         public int SpriteCacheCount { get { return _sprites.Count; } }
 
@@ -192,7 +190,6 @@ namespace GameViewer.App.Render
                     BlockRow b = d.Blocks[dr.Index];
                     if (desert) Props.Draw(g, v, ZoneTheme.PropOf(b.R), b.X, b.Y + b.R * 0.6f, b.R * 0.85f, Noise.Hash(dr.Index, 1, 4), false);
                     else if (biome) Biome.Draw(g, v, kind, ZoneTheme.SizeOf(b.R), b.X, b.Y + b.R * 0.6f, b.R * 0.85f, Noise.Hash(dr.Index, 1, 4));
-                    else Trees.Draw(g, v, b.X, b.Y + b.R * 0.6f, b.R * 0.85f, Noise.Hash(dr.Index, 1, 4), false);
                     Sub(3);
                 }
                 else if (dr.Kind == 2) { _decor.Draw(g, v, _decor.Item(dr.Index)); Sub(4); }
@@ -885,8 +882,9 @@ namespace GameViewer.App.Render
         private void DrawNickname(IGfx g, string nick, Color c, float cx, float cy, bool dead, bool self = true, int rank = -1)
         {
             Font font = self ? _res.Bold : _res.Small;
-            float ic = rank >= 0 ? RankIcon.Width + 2f : 0f;                                  // 계급 휘장 자리(닉네임 앞)
-            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : 16f, x = cx - w / 2f, y = cy - h / 2f;
+            float rs = self ? RankIcon.Width : 19f;                                           // 계급 휘장 크기(남의 닉네임은 판이 낮아 조금 작게)
+            float ic = rank >= 0 ? rs + 2f : 0f;                                              // 계급 휘장 자리(닉네임 앞)
+            float tw = g.MeasureString(nick, font).Width, w = Math.Max(46f, tw + ic + (self ? 30f : 24f)), h = self ? 20f : (rank >= 0 ? 19f : 16f), x = cx - w / 2f, y = cy - h / 2f;
             if (!dead)
             {
                 using (GraphicsPath pl = P.RoundPath(x, y, w, h, h / 2f))
@@ -901,7 +899,7 @@ namespace GameViewer.App.Render
                 g.FillPolygon(_res.Brush(235, 248, 220, 140), new PointF[] { new PointF(dr - 4, dy), new PointF(dr, dy - 4), new PointF(dr + 4, dy), new PointF(dr, dy + 4) });
             }
             _res.OutlinedText(g, nick, font, c, cx + ic / 2f, cy, _res.Center);
-            if (rank >= 0 && !dead) RankIcon.Draw(g, _res, rank, cx + ic / 2f - tw / 2f - RankIcon.Width / 2f - 1f, cy);
+            if (rank >= 0 && !dead) RankIcon.Draw(g, _res, rank, cx + ic / 2f - tw / 2f - rs / 2f - 1f, cy, rs);
         }
 
         private void DrawOverheads(IGfx g, ViewerSession s, ViewState v, long now)

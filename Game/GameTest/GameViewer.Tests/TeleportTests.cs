@@ -21,7 +21,7 @@ namespace GameViewer.Tests
             byte[] rs = new Game.ZoneCommon.ZcTeleportRes { Result = 4, ItemId = 1201, Remaining = 9, CooldownMs = 1500 }.ToArrayForTest();
             ZcTeleportRes r = ZcTeleportRes.Parse(rs);
             T.Check(rs.Length == 20 && (rs[2] | (rs[3] << 8)) == 2096 && r.Result == 4 && r.ItemId == 1201 && r.Remaining == 9 && r.CooldownMs == 1500, "the viewer reads what the server wrote");
-            T.Check(TeleportResult.Text(0) == "" && TeleportResult.Text(1).Length > 0 && TeleportResult.Text(99).Length > 0, "result texts");
+            T.Check(TeleportResult.Text(0) == "" && TeleportResult.Text(1).Length > 0 && TeleportResult.Text(99).Length > 0 && TeleportResult.Text(TeleportResult.Disabled).Length > 0 && TeleportResult.Disabled == (byte)Game.ZoneCommon.TeleportResult.Disabled && TeleportResult.InCombat == (byte)Game.ZoneCommon.TeleportResult.InCombat && TeleportResult.TooClose == (byte)Game.ZoneCommon.TeleportResult.TooClose && TeleportResult.Text(TeleportResult.InCombat).Length > 0 && TeleportResult.Text(TeleportResult.TooClose).Length > 0, "result texts");
         }
 
         static byte[] ToArrayForTest(this Game.ZoneCommon.ZcTeleportRes p) { byte[] b = new byte[Game.ZoneCommon.ZcTeleportRes.Size]; p.Write(b); return b; }

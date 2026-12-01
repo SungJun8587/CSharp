@@ -33,6 +33,11 @@ public sealed class PlayerState
     public const int MailBlockSize = 4 + MaxMails * MailRecord.WireSize;     // 상태 패킷 끝의 우편 블록 크기
     public const int MaxPackages = 8;   // 캐릭터가 구매 기록을 남기는 패키지 수(상점의 패키지 수는 이 값 이하여야 한다)
     public const int MaxAttendance = 6;         // 캐릭터가 출석 기록을 남기는 이벤트 수(출석 표의 이벤트 수는 이 값 이하여야 한다)
+    public const int EnhanceSlots = 6;          // 강화하는 부위 수: 장비 5(무기/갑옷/투구/신발/장갑) + 장신구 묶음 1
+    public const int MaxEnhanceLevel = 30;      // 상태 패킷이 받아들이는 강화 레벨의 상한(강화표의 레벨 수는 이 값 이하여야 한다)
+    public const int EnhanceBlockSize = EnhanceSlots * 2;       // 상태 패킷 맨 끝의 강화 블록: [강화 레벨 u8 x6][연속 실패 u8 x6]
+    public const int MaxGrowth = 6;             // 캐릭터가 기록을 남기는 성장 이벤트 수(성장 표의 이벤트 수는 이 값 이하여야 한다)
+    public const int GrowthBlockSize = 4 + MaxGrowth * 20;          // 상태 패킷 맨 끝의 성장 블록: [count u8][pad 3][(eventId, startDay, daysDone, lastDay, claimedMask 각 u32) x MaxGrowth]
     public const int AttendanceBlockSize = 4 + MaxAttendance * 12;     // 상태 패킷 맨 끝의 출석 블록: [count u8][pad 3][(eventId u32, daysDone u32, lastDay u32) x MaxAttendance]
     public const int MaxQuestActive = 16;       // 동시에 진행하는 퀘스트 수(QuestData.MaxActive 와 같다)
     public const int MaxQuestDone = 128;        // 완료 기록 수(QuestData.MaxQuests 와 같다)
@@ -67,6 +72,9 @@ public sealed class PlayerState
     public byte EquippedPet;            // 장착한 판다 단계(1~MaxPets), 0이면 없음. Pets 에 있는 단계여야 한다
     public readonly List<QuestRecord> Quests = new List<QuestRecord>();             // 진행 중인 퀘스트(받은 순)
     public readonly List<AttendanceRecord> Attendance = new List<AttendanceRecord>();   // 출석 이벤트별 누적 출석 일수와 마지막 출석한 날. 한 번도 출석하지 않은 이벤트는 기록이 없다
+    public readonly byte[] EnhanceLevel = new byte[EnhanceSlots];   // 부위별 강화 레벨(0 = 강화 안 함). 단계(티어)를 바꿔도 이어진다. 부위 순서는 Equip 과 같고 마지막 칸이 장신구 묶음
+    public readonly byte[] EnhanceFail = new byte[EnhanceSlots];    // 부위별 연속 실패 횟수(천장 보정에 쓰고, 성공하면 0)
+    public readonly List<GrowthRecord> Growth = new List<GrowthRecord>();           // 성장 이벤트별 시작한 날, 누적 접속일, 마지막으로 센 날, 받은 보상 기록
     public readonly List<QuestDoneRecord> QuestsDone = new List<QuestDoneRecord>(); // 끝낸 퀘스트(끝낸 순). 일일은 끝낸 날이 오늘일 때만 끝낸 것이다
 }
 
@@ -155,6 +163,25 @@ public struct AttendanceRecord
     }
 }
 
+/// <summary>성장 이벤트 기록: 이벤트 ID, 시작한 날(KST 일 번호, 이벤트를 처음 본 날), 누적 접속일(기간 안에서만 센다), 마지막으로 센 날, 받은 보상 비트(번호 No 의 비트는 No-1, 최고 비트는 기간 종료 정산 표시).</summary>
+public struct GrowthRecord
+{
+    public uint EventId;
+    public uint StartDay;
+    public uint DaysDone;
+    public uint LastDay;
+    public uint ClaimedMask;
+
+    public GrowthRecord(uint eventId, uint startDay, uint daysDone, uint lastDay, uint claimedMask)
+    {
+        EventId = eventId;
+        StartDay = startDay;
+        DaysDone = daysDone;
+        LastDay = lastDay;
+        ClaimedMask = claimedMask;
+    }
+}
+
 /// <summary>패키지 구매 기록: 패키지 ID, 받은 보상의 비트 마스크(보상 번호 No 의 비트는 No-1).</summary>
 public struct PackageRecord
 {
@@ -205,7 +232,7 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize;      // 4744 바이트: 머리 + 기본 값 + 가방/재화/스킬/판다/상점 구매/패키지/우편 블록 + 계급·장비·장신구 블록(28) + 퀘스트 블록(836). 서버가 보내는 패킷 상한(8192) 안이다.
+    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize;      // 머리 + 기본 값 + 가방/재화/스킬/판다/상점 구매/패키지/우편 블록 + 계급·장비·장신구 블록(28) + 퀘스트 블록(836) + 출석 블록 + 성장 블록. 서버가 보내는 패킷 상한(8192) 안이다(AccountTests 가 확인한다).
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
@@ -219,6 +246,8 @@ internal static class PlayerStateWire
     private const int EquipOffset = RankOffset + 8;                                       // 장비 블록: [입은 단계 u8 x 5][갖고 있는 단계 비트 u8 x 5][pad 2]
     private const int AccessoryOffset = EquipOffset + 12;                                 // 장신구 블록: [낀 종류 u8][낀 단계 u8][종류별 갖고 있는 단계 비트 u8 x 6]
     private const int AttendanceOffset = QuestOffset + PlayerState.QuestBlockSize;                  // 출석 블록(맨 끝): [count u8][pad 3][(eventId u32, daysDone u32, lastDay u32) x MaxAttendance]
+    private const int EnhanceOffset = GrowthOffset + PlayerState.GrowthBlockSize;               // 강화 블록(맨 끝): [강화 레벨 u8 x6][연속 실패 u8 x6]
+    private const int GrowthOffset = AttendanceOffset + PlayerState.AttendanceBlockSize;             // 성장 블록(맨 끝): [count u8][pad 3][(eventId, startDay, daysDone, lastDay, claimedMask 각 u32) x MaxGrowth]
     private const int QuestOffset = AccessoryOffset + 8;                                  // 퀘스트 블록: [진행 수 u8][완료 수 u8][pad 2][진행 16 x QuestRecord][완료 128 x QuestDoneRecord]
 
     public static int Write(Span<byte> p, ushort type, PlayerState s)
@@ -357,6 +386,26 @@ internal static class PlayerStateWire
             ++an;
         }
         p[AttendanceOffset] = (byte)an;
+        int gn = 0;
+        for (int i = 0; i < s.Growth.Count && gn < PlayerState.MaxGrowth; ++i)
+        {
+            GrowthRecord r = s.Growth[i];
+            if (r.EventId == 0)
+                continue;
+            int o = GrowthOffset + 4 + gn * 20;
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o), r.EventId);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 4), r.StartDay);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 8), r.DaysDone);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 12), r.LastDay);
+            BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(o + 16), r.ClaimedMask);
+            ++gn;
+        }
+        p[GrowthOffset] = (byte)gn;
+        for (int i = 0; i < PlayerState.EnhanceSlots; ++i)
+        {
+            p[EnhanceOffset + i] = s.EnhanceLevel[i];
+            p[EnhanceOffset + PlayerState.EnhanceSlots + i] = s.EnhanceFail[i];
+        }
         return Size;
     }
 
@@ -383,8 +432,11 @@ internal static class PlayerStateWire
         for (int i = 0; i < PlayerState.AccessoryKinds; ++i)
             if ((p[AccessoryOffset + 2 + i] & 0x81) != 0)
                 return false;
-        if (p[QuestOffset] > PlayerState.MaxQuestActive || p[QuestOffset + 1] > PlayerState.MaxQuestDone || p[AttendanceOffset] > PlayerState.MaxAttendance)
+        if (p[QuestOffset] > PlayerState.MaxQuestActive || p[QuestOffset + 1] > PlayerState.MaxQuestDone || p[AttendanceOffset] > PlayerState.MaxAttendance || p[GrowthOffset] > PlayerState.MaxGrowth)
             return false;
+        for (int i = 0; i < PlayerState.EnhanceSlots; ++i)
+            if (p[EnhanceOffset + i] > PlayerState.MaxEnhanceLevel)
+                return false;
         float ax = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(32)), ay = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(36));
         if (!float.IsFinite(ax) || !float.IsFinite(ay))
             return false;
@@ -455,6 +507,16 @@ internal static class PlayerStateWire
         {
             int o = AttendanceOffset + 4 + i * 12;
             v.Attendance.Add(new AttendanceRecord(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 4)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 8))));
+        }
+        for (int i = 0; i < p[GrowthOffset]; ++i)
+        {
+            int o = GrowthOffset + 4 + i * 20;
+            v.Growth.Add(new GrowthRecord(BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 4)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 8)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 12)), BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o + 16))));
+        }
+        for (int i = 0; i < PlayerState.EnhanceSlots; ++i)
+        {
+            v.EnhanceLevel[i] = p[EnhanceOffset + i];
+            v.EnhanceFail[i] = p[EnhanceOffset + PlayerState.EnhanceSlots + i];
         }
         s = v;
         return true;

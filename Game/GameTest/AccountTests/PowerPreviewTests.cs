@@ -247,7 +247,7 @@ internal static class PowerPreviewTests
         ZcPowerInfoRes a = Ask();
         Program.Check("전투력 정보: 관리 명령이 꺼져 있어도 답하고 지금 값 = 영웅이 받은 전투력", !zone.AdminEnabled && a.Result == 0 && a.Current == p.CombatPower && a.Current > 0 && a.Terms.Total == a.Current);
         Program.Check("전투력 정보: 단계가 올라갈수록 전투력이 줄지 않는다(기본 <= 레벨 <= 판다 <= 장비 <= 계급 <= 지금)", a.Stage0 <= a.Stage1 && a.Stage1 <= a.Stage2 && a.Stage2 <= a.Stage3 && a.Stage3 <= a.Stage4 && a.Stage4 <= a.Current);
-        Program.Check("전투력 정보: 레벨 20 영웅은 레벨과 판다 단계에서 전투력이 오르고 장비/계급은 0 이다", a.Stage1 > a.Stage0 && a.Stage2 > a.Stage1 && a.Stage3 == a.Stage2 && a.Stage4 == a.Stage3);
+        Program.Check("전투력 정보: 레벨 20 영웅은 레벨에서 전투력이 오르고(판다는 1레벨이라 보정이 정수 0으로 내림될 수 있다) 장비/계급은 0 이다", a.Stage1 > a.Stage0 && a.Stage2 >= a.Stage1 && a.Stage3 == a.Stage2 && a.Stage4 == a.Stage3);
         long skillPart = (long)a.Current - a.Stage4;
         Program.Check("전투력 정보: 스킬 몫 = 지금 - 최종 단계(스킬 수 x 가중치와 같다)", skillPart >= 0 && Math.Abs(skillPart - p.Skills.Count * weights.SkillWeight) <= 1);
         bool sorted = a.Count > 0 && a.Count <= ZcPowerInfoRes.MaxPaths, positive = true;

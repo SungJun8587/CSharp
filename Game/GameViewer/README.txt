@@ -189,7 +189,7 @@
   실행 파일 옆 Assets\sprites.json 에 적은 종류만 이미지로 그리고, 나머지는 위의 코드로 그린 그림을 그대로 씁니다. 파일이 없으면 모두 코드 그림입니다.
     { "sprites": [ { "kind": "monster", "template": 5, "pattern": "demon/{0:000}.png", "angles": 18, "height": 4.6 } ] }
     (영웅/몬스터 그림은 height 에 GameViewer.json 의 EntityScale(기본 1.45)을 곱한 크기로 그린다. 지형/나무는 그대로.)
-    kind monster|hero|tree, template = Monster/Hero 시트의 Id (tree 는 없음: Block 의 원 = 나무 전부를 이 이미지로 그림, height 는 반경 1 일 때 높이), pattern = sprites.json 기준 경로({0} = 각도(도)), angles = 방향 수(1..72),
+    kind monster|hero, template = Monster/Hero 시트의 Id, pattern = sprites.json 기준 경로({0} = 각도(도)), angles = 방향 수(1..72),
     height = 그림 내용이 차지할 높이(단위, 0.5..12). 각도 = 번호*360/angles. 0도는 화면 아래(카메라 쪽)를 보는 모습이고
     커질수록 화면 오른쪽 -> 위 -> 왼쪽으로 돕니다. 이미지는 PNG/JPG/GIF/BMP(투명 배경은 PNG)이며 WebP 는 GDI+ 가 못 읽습니다.
   - 모든 방향의 불투명 영역을 합친 상자로 발 밑과 크기를 잡으므로 돌 때 흔들리지 않고, 클릭 판정/체력바 높이도 이 크기를 따릅니다.

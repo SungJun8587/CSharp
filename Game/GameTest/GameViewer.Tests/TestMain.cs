@@ -186,6 +186,16 @@ namespace GameViewer.Tests
             T.Run("attendance: data", AttendanceViewTests.DataTable);
             T.Run("attendance: window", AttendanceViewTests.Window);
             T.Run("attendance: event configurations", AttendanceViewTests.Configurations);
+            T.Run("enhance: packets", EnhanceViewTests.Packets);
+            T.Run("enhance: world", EnhanceViewTests.WorldApplies);
+            T.Run("enhance: data table", EnhanceViewTests.DataTable);
+            T.Run("enhance: rules", EnhanceViewTests.Rules);
+            T.Run("enhance: window", EnhanceViewTests.Window);
+            T.Run("growth: packets", GrowthViewTests.Packets);
+            T.Run("growth: world", GrowthViewTests.WorldApplies);
+            T.Run("growth: data", GrowthViewTests.DataTable);
+            T.Run("growth: rules", GrowthViewTests.Rules);
+            T.Run("growth: window", GrowthViewTests.Window);
             T.Run("items: packets", ItemTests.Packets);
             T.Run("items: world", ItemTests.WorldApplies);
             T.Run("items: potion pick and keys", ItemTests.PotionPick);
