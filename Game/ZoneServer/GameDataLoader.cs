@@ -462,7 +462,7 @@ public static class GameDataLoader
                     ConsumableTemplate t = new ConsumableTemplate
                     {
                         ItemId = r.Id, Name = r.Name, HpHeal = r.HpHeal, MpHeal = r.MpHeal,
-                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup, Teleport = r.Teleport, Material = r.Material,
+                        StatusId = r.StatusId, HotStatusId = r.HotStatusId, HeroExp = r.HeroExp, PetExp = r.PetExp, CooldownMs = r.CooldownMs, CooldownGroup = r.CooldownGroup, Teleport = r.Teleport, Material = r.Material, NoSlot = r.NoSlot,
                     };
                     if (!Registered(data.Add(t), "consumable", r.Id))
                         return false;

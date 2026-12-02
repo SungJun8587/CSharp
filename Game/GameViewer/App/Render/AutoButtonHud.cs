@@ -47,12 +47,14 @@ namespace GameViewer.App.Render
             bool hover = v.HasMouse && AutoButton.Hit(cx, cy, v.MouseX, v.MouseY);
             long age = now - _changeMs;
             float pop = age >= 0 && age < PopMs ? (float)Math.Sin(Math.PI * age / PopMs) : 0f;
-            float k = 1f + 0.12f * pop + (hover ? 0.06f : 0f), R = AutoButton.Radius * k;
+            float baseR = AutoButton.Radius;
+            if (HudFrame.Ready) { float fcx, fcy; HudFrame.Auto(v, out fcx, out fcy, out baseR); }          // 틀 그림이 있으면 그 구멍 크기에 맞춘다
+            float k = 1f + 0.12f * pop + (hover ? 0.06f : 0f), R = baseR * k;
             Color body, rim, glyph; Palette(st, out body, out rim, out glyph);
             bool live = st != AutoButtonState.Off;
             float breath = 0.5f + 0.5f * (float)Math.Sin(now / (st == AutoButtonState.Standby ? 700.0 : 480.0));
 
-            BarArt.OrbRing(g, _res, cx, cy, R + AutoButton.RingPad);                                           // 그림자 + 금속 테두리(구슬과 한 벌)
+            if (!HudFrame.Ready) BarArt.OrbRing(g, _res, cx, cy, R + AutoButton.RingPad);                                           // 그림자 + 금속 테두리(구슬과 한 벌)
             g.FillEllipse(_res.Brush(255, 8, 10, 16), cx - R - 1f, cy - R - 1f, R * 2f + 2f, R * 2f + 2f);     // 테두리 안쪽 홈
             if (live)                                                                                          // 숨 쉬는 광채
                 using (GraphicsPath gp = P.EllipsePath(cx, cy, R * 1.75f, R * 1.75f))

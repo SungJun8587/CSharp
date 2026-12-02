@@ -104,7 +104,7 @@ internal static class PetTests
         st.Pets.Add(new PetRecord { Tier = 1, Level = 3, Exp = 40 });
         st.Pets.Add(new PetRecord { Tier = 2, Level = 1, Exp = 0 });
         byte[] buf = new byte[ZoneStateSave.PacketSize];
-        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize));
+        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize));
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         PlayerState back = got.State;

@@ -126,6 +126,15 @@ namespace Core.Ui
     public class UiWindow : UiWidget
     {
         public const float TitleH = 30;
+        /// <summary>호스트가 창 틀 그림을 갖고 있으면 true 로 둔다(UiIconKind.WindowFrame 으로 요청). 아니면 예전 코드 그림 틀.</summary>
+        public static bool Skinned;
+        /// <summary>틀 그림을 쓰는 최소 크기(이보다 작은 창은 코드 그림 틀).</summary>
+        public const float SkinMinW = 212, SkinMinH = 190;
+        /// <summary>틀 그림은 아래 모서리 장식이 두꺼워서, 틀을 쓰는 창은 지정한 높이보다 이만큼 더 높게 만든다(아래쪽 단추/칸이 장식에 겹치지 않게). 안쪽 배치는 그대로라 아래 여백이 그만큼 늘어난다.</summary>
+        public const float SkinExtraH = 20;
+        /// <summary>틀 그림 종류(0 = 별 배지 기본, 1 = 가방 배지).</summary>
+        public int Variant;
+        private bool UseSkin { get { return Skinned && Bounds.W >= SkinMinW && Bounds.H >= SkinMinH; } }
         public string Id;
         public string Title;
         private bool _closable = true;
@@ -140,7 +149,7 @@ namespace Core.Ui
         public UiWindow(string id, string title, float w, float h)
         {
             Id = id; Title = title;
-            Bounds = new UiRect(0, 0, w, h);
+            Bounds = new UiRect(0, 0, w, h + (Skinned ? SkinExtraH : 0));
             _close = Add(new UiButton("", null) { Style = UiButtonStyle.Close, Name = "close" });
             _close.Click = delegate { Close(); };
             PlaceClose();
@@ -150,8 +159,16 @@ namespace Core.Ui
         internal void SetManager(UiManager m) { _manager = m; }
         public override bool HitSelf { get { return true; } }
 
-        public void SetSize(float w, float h) { Bounds = new UiRect(Bounds.X, Bounds.Y, w, h); PlaceClose(); }
-        private void PlaceClose() { _close.Visible = Closable; _close.Bounds = new UiRect(Bounds.W - 28, 4, 22, 22); }
+        public void SetSize(float w, float h) { Bounds = new UiRect(Bounds.X, Bounds.Y, w, h + (Skinned ? SkinExtraH : 0)); PlaceClose(); }
+        /// <summary>닫기 단추는 제목 막대(높이 TitleH - 6) 안에 들어가는 정사각형이고, 좁은 창에서는 더 작게 한다.</summary>
+        private void PlaceClose()
+        {
+            float side = Bounds.W < 360 ? 16 : 18, bar = TitleH - 6;
+            _close.Visible = Closable;
+            _close.FrameBaked = UseSkin;
+            if (UseSkin) { _close.Bounds = new UiRect(Bounds.W - 39, 6, 30, 30); return; }          // 틀 그림에 구워진 X 단추 자리
+            _close.Bounds = new UiRect(Bounds.W - 5 - 5 - side, 5 + (bar - side) / 2, side, side);
+        }
 
         public UiRect TitleRect { get { return new UiRect(AbsX, AbsY, Bounds.W, TitleH); } }
         /// <summary>창 안쪽(제목줄 아래) 영역. 자식 배치용 로컬 좌표.</summary>
@@ -166,7 +183,16 @@ namespace Core.Ui
 
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
+            if (_close.FrameBaked != UseSkin) PlaceClose();
             UiRect r = AbsBounds;
+            if (UseSkin)
+            {
+                c.Fill(new UiRect(r.X + 6, r.Y + 6, r.W - 12, r.H - 12), unchecked((int)0xF2101822), 10);
+                c.Gradient(new UiRect(r.X + 6, r.Y + 6, r.W - 12, 30), unchecked((int)0x40000000), 0, 8);
+                c.Icon(UiIconKind.WindowFrame, (uint)Variant, r, 0);
+                c.Text(Title, new UiRect(r.X + 54, r.Y + 6, Math.Max(40, r.W / 2 - 98), 26), new UiTextStyle(15, unchecked((int)0xFFF6E2B0), UiAlign.Left, true));
+                return;
+            }
             c.Panel(r, Accent);
             UiRect tb = new UiRect(r.X + 5, r.Y + 5, r.W - 10, TitleH - 6);
             c.Gradient(tb, UiTheme.WithAlpha(Accent, 150), UiTheme.WithAlpha(Accent, 28), 4);

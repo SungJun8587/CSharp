@@ -20,7 +20,8 @@ namespace GameViewer.App.Render
     {
         private const long InMs = 260, OutMs = 1300;        // 배너가 내려오는 시간 / 결과를 보여 주는 시간
         private const float Gap = 34f;                      // 경로 화살표 간격(px)
-        private const float BannerY = 54f, BannerH = 76f, BannerW = 440f, BtnW = 224f, BtnH = 40f;     // 배너 / 순간이동 단추 크기
+        private const float BannerY0 = 54f, BannerH = 76f, BannerW = 440f, BtnW = 224f, BtnH = 40f;     // 배너 / 순간이동 단추 크기
+        private static float BannerY { get { return Math.Max(BannerY0, HudTopFrame.Inset + 8f); } }       // 왼쪽 위 틀이 있으면 그 아래
 
         private readonly Resources _res;
         private readonly List<PointF> _pts = new List<PointF>(32);

@@ -155,14 +155,14 @@ public static class Zone2Map
     {
         const int W = 500, H = 500; const float ts = 2f;
         MapFile m = MapFile.Create(ZoneId, W, H, ts, Grass);
-        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_u_grass", Color = 0x356b33, Priority = 4 });
-        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_u_meadow", Color = 0x4c6839, Priority = 5 });
-        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_u_dirt", Color = 0xb2905c, Priority = 2 });
-        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_u_stone", Color = 0x526a46, Priority = 3 });
-        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_u_trail", Color = 0x30401c, Priority = 1 });
-        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_k_water", Color = 0x325d62, Blocked = true, Priority = 0 });
-        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_k_bridge", Color = 0x5d4d3d, Priority = 9, Blend = false });
-        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_u_forest", Color = 0x1c4020, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_u_grass", Color = 0x9bb518, Priority = 4 });
+        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_u_meadow", Color = 0x64771f, Priority = 5 });
+        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_u_dirt", Color = 0xbda047, Priority = 2 });
+        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_u_stone", Color = 0xa1936e, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_u_trail", Color = 0xd4aa61, Priority = 1 });
+        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_k_water", Color = 0x236278, Blocked = true, Priority = 0 });
+        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_k_bridge", Color = 0x705439, Priority = 9, Blend = false });
+        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_u_forest", Color = 0x3b601c, Priority = 3 });
         Zone1Map.AddTemplates(m, atlas);
         AddNatureTemplates(m, atlas);
         Zone1Map.AddBambooTemplates(m, atlas);

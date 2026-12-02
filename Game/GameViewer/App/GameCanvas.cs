@@ -140,6 +140,8 @@ namespace GameViewer.App
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
             UiDock d = _ui.Dock;
+            UiWindow.Skinned = WindowFrameArt.Available;                        // 창 틀 그림(Assets/ui/window_frame_*.png)이 있으면 모든 창이 그 틀을 쓴다
+            d.Skinned = DockFrameArt.Available; d.SkinScale = 0.5f;             // 틀 그림(hud_menu.png)이 있으면 그 칸/손잡이에 맞춰 그린다
             d.Collapsible = true; d.Columns = 5; d.HandleHotkey = "`";          // 5칸 x 3줄 격자. 오른쪽 끝 손잡이나 ` 키로 격자 전체가 오른쪽으로 미끄러져 숨고 나온다
             Func<string, UiIconKind, int, int, Action, Func<bool>, Func<int>, UiDockItem> add = delegate (string label, UiIconKind icon, int row, int accent, Action click, Func<bool> isOpen, Func<int> badge)
             {
@@ -847,7 +849,7 @@ namespace GameViewer.App
         /// <summary>스킬바에서 (sx,sy) 아래에 있는 스킬 칸 번호(1..), 없거나 기본 공격 칸이면 0.</summary>
         private int SkillSlotAt(int sx, int sy)
         {
-            int count = _session.MySkills.Count, n = Math.Min(9, count);
+            int count = _session.MySkills.Count, n = Math.Min(HudRenderer.MaxSkillSlots, count);
             for (int i = 1; i <= n; ++i) if (HudRenderer.SkillSlotRect(_view, count, i).Contains(sx, sy)) return i;
             return 0;
         }

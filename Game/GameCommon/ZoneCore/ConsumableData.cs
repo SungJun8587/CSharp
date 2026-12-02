@@ -22,6 +22,7 @@ public sealed class ConsumableTemplate
     public uint CooldownMs;         // 사용 뒤 재사용 대기 (0이면 없음)
     public uint CooldownGroup;      // 재사용 대기를 나누는 묶음 (0이면 이 아이템만)
     public bool Material;           // 재료(강화석/조각/보호권 등): 쓰는 아이템이 아니라 강화/승급에서 소모된다. 일반 사용(ZcItemUseReq)은 NotUsable 이고 다른 효과는 없다
+    public bool NoSlot;             // 가방 칸을 차지하지 않는 소모품(일반 물약): 따로 쌓아 두고 칸 수에 세지 않는다. 보관 상한은 MaxItemStack 그대로
     public bool Teleport;           // 순간이동 캡슐: 일반 사용(ZcItemUseReq)으로는 쓸 수 없고, NPC/보스에게 가는 중에 ZcTeleportReq 로 쓴다(다른 효과는 없다)
 
     /// <summary>재사용 대기를 기록하는 키. 그룹이 있으면 그룹 번호, 없으면 아이템 ID(그룹 번호와 겹치지 않게 상위 비트를 켠다).</summary>
@@ -37,6 +38,18 @@ public sealed class ConsumableData
     public int Count => _byId.Count;
 
     /// <summary>소모품을 추가한다. ID가 0이거나 이미 있으면 false.</summary>
+    /// <summary>칸 없음 소모품 종류 수의 상한. 저장 상태/가방 통지의 여유 자리(PlayerState.NoSlotReserve)와 같아야 한다(시험이 확인한다).</summary>
+    public const int MaxNoSlot = 8;
+
+    private int NoSlotCount()
+    {
+        int n = 0;
+        foreach (ConsumableTemplate t in _byId.Values)
+            if (t.NoSlot)
+                ++n;
+        return n;
+    }
+
     public bool Add(ConsumableTemplate t) => t.ItemId != 0 && _byId.TryAdd(t.ItemId, t);
 
     /// <summary>아이템 ID의 소모품 정의. 없으면 null.</summary>
@@ -56,6 +69,16 @@ public sealed class ConsumableData
             if (!t.Teleport && !t.Material && t.HpHeal == 0 && t.MpHeal == 0 && t.StatusId == 0 && t.HotStatusId == 0 && t.HeroExp == 0 && t.PetExp == 0)
             {
                 error = $"consumable {t.ItemId}: has no effect";
+                return false;
+            }
+            if (t.NoSlot && NoSlotCount() > MaxNoSlot)
+            {
+                error = $"consumable {t.ItemId}: too many noSlot consumables (max {MaxNoSlot})";
+                return false;
+            }
+            if (t.NoSlot && (t.Teleport || t.Material))
+            {
+                error = $"consumable {t.ItemId}: noSlot cannot be combined with teleport/material";
                 return false;
             }
             if (t.StatusId != 0 && heroes != null)

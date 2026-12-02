@@ -123,8 +123,8 @@ namespace GameViewer.Tests
             foreach (QuestData.Quest r in w.Data.Roots()) { seen.Add(r.Id); open.Enqueue(r.Id); }
             while (open.Count > 0) foreach (QuestData.Quest n in w.Data.After(open.Dequeue())) if (seen.Add(n.Id)) open.Enqueue(n.Id);
             T.Eq(w.Data.Count, seen.Count, "every quest is reachable from a root");
-            // 일일은 선행 없이 NPC 에게서 받는다.
-            foreach (uint id in w.Data.Ids) { QuestData.Quest q = w.Data.Find(id); if (q.Daily) T.Check(q.PrereqId == 0 && q.GiverNpcId != 0 && q.TurnInNpcId != 0, "daily quest " + id); }
+            // 일일은 선행 없이 NPC 에게서 받고, 목표를 채우면 NPC 를 거치지 않고 바로 완료(보상)된다.
+            foreach (uint id in w.Data.Ids) { QuestData.Quest q = w.Data.Find(id); if (q.Daily) T.Check(q.PrereqId == 0 && q.GiverNpcId != 0 && q.TurnInNpcId == 0 && q.AutoComplete, "daily quest " + id); }
         }
 
         public static void ClientNames()

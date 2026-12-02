@@ -10,7 +10,7 @@ using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Ui
 {
-    public sealed class ServerInventoryBackend : IInventoryBackend, IBagExpander
+    public sealed class ServerInventoryBackend : IInventoryBackend, IBagExpander, IItemUseBackend
     {
         private readonly UiBag _bag;
         private readonly Func<ViewerSession> _session;
@@ -24,7 +24,12 @@ namespace GameViewer.Core.Ui
 
         public void Use(int slot, Action<UiResult> done)
         {
-            uint id = slot >= 0 && slot < _bag.SlotCount ? _bag.Id[slot] : 0;
+            UseItem(slot >= 0 && slot < _bag.SlotCount ? _bag.Id[slot] : 0, done);
+        }
+
+        /// <summary>아이템 번호로 쓴다(물약 줄처럼 칸이 없는 아이템도 쓴다).</summary>
+        public void UseItem(uint id, Action<UiResult> done)
+        {
             ItemInfo info = id != 0 ? _bag.Catalog.Get(id) : null;
             ViewerSession s = _session();
             if (info == null) { done(UiResult.Fail("사용할 수 없는 아이템입니다")); return; }

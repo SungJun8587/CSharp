@@ -17,6 +17,7 @@ namespace GameViewer.Core.Ui
         private readonly UiWallet _wallet;
         private readonly IInventoryBackend _backend;
         private readonly UiSlotGrid _grid;
+        private readonly UiPotionStrip _potions;
         private readonly UiBagView _view;
         private readonly UiIconView _icon;
         private readonly UiLabel _name, _kind, _price, _empty;
@@ -32,22 +33,27 @@ namespace GameViewer.Core.Ui
         /// <param name="equip">장비 현황(없으면 장비 탭에 아이템 표의 장비만 나온다). 장비 탭은 갖고 있는 장비(부위 x 단계)를 칸으로 보여 준다.</param>
         /// <param name="acc">장신구 현황과 장착 요청(없으면 장비 탭에 장신구가 나오지 않는다). 장신구는 장비 부위 5 이후의 번호(EquipNames.AccessorySlot + 종류)로 장비와 같은 칸에 나온다.</param>
         /// <param name="wearEquip">장비 칸의 [장착](더블클릭/우클릭 포함)이 부르는 동작(부위, 단계). 없으면 장비 칸은 보기 전용이다.</param>
-        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend, Func<UiEquipInfo> equip = null, Action<int, int> wearEquip = null, IUiAccessorySource acc = null) : base(WindowId, "가방", UiWindowSize.TallW, UiWindowSize.TallH)
+        /// <summary>가방 창 크기: 옆 여백을 줄이고 칸을 키워(칸 62, 6열 x 5줄) 일반 키 큰 창보다 넓고 높다.</summary>
+        public const float W = 460, H = 610;
+
+        public InventoryWindow(UiBag bag, UiWallet wallet, IInventoryBackend backend, Func<UiEquipInfo> equip = null, Action<int, int> wearEquip = null, IUiAccessorySource acc = null) : base(WindowId, "가방", W, H)
         {
+            Variant = 1;                                                    // 가방 배지 틀
             _bag = bag; _wallet = wallet; _backend = backend; _equip = equip; _wearEquip = wearEquip; _acc = acc;
-            _tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 28), OnTab));
+            _tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, W - 2 * UiWindowSize.Pad, 28), OnTab));
             _view = new UiBagView(bag, equip, acc != null ? (Func<UiAccessoryInfo>)acc.Get : null);
-            _sub = Add(new UiTabBar(SubNames, new UiRect(UiWindowSize.Pad, 70, UiWindowSize.TallW - 2 * UiWindowSize.Pad, 24), OnSub));       // 장비 탭에서만 보이는 부위 보기
+            _sub = Add(new UiTabBar(SubNames, new UiRect(UiWindowSize.Pad, 70, W - 2 * UiWindowSize.Pad, 24), OnSub));       // 장비 탭에서만 보이는 부위 보기
             _sub.Visible = false;
-            const float Cell = 46, Gap = 3, GridW = 7 * Cell + 6 * Gap, PanelW = UiWindowSize.TallW - 2 * UiWindowSize.Pad;
-            _grid = Add(new UiSlotGrid((UiWindowSize.TallW - GridW) / 2, 100, 7, _view) { Cell = Cell, Gap = Gap });       // 7 x 6 = 42칸(끝까지 확장한 크기)이 정보 칸 위에 들어간다, 가운데에 둔다
+            const float Cell = 62, Gap = 4, GridW = 6 * Cell + 5 * Gap, GridH = 5 * Cell + 4 * Gap, PanelW = W - 2 * UiWindowSize.Pad;
+            _grid = Add(new UiSlotGrid((W - GridW) / 2, 100, 6, _view) { Cell = Cell, Gap = Gap, ViewRows = 5 });       // 한 줄 6칸, 5줄이 보이고 42칸(7줄)까지는 휠로 넘긴다. 가운데에 둔다
             _grid.Fit();
+            _potions = Add(new UiPotionStrip(bag, new UiRect(UiWindowSize.Pad, 100 + GridH + 5, PanelW, 26), delegate (uint id) { UsePotion(id); }));
             _grid.SelectChanged = delegate { Refresh(); };
             _grid.Activate = UseSlot;
             _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source != _grid) return; int a = _view.Real(p.Index), b = _view.Real(to); if (a >= 0 && b >= 0 && a != b) _backend.Move(a, b); };
             _grid.DroppedOutside = OnDroppedOutside;
 
-            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 402, PanelW, 84)));
+            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 100 + GridH + 38, PanelW, 84)));
             _icon = info.Add(new UiIconView(new UiRect(12, 14, 56, 56)));
             _name = info.Add(new UiLabel("", new UiRect(80, 8, PanelW - 92, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
             _kind = info.Add(new UiLabel("", new UiRect(80, 30, PanelW - 92, 16), new UiTextStyle(11, UiTheme.TextDim)));
@@ -56,17 +62,21 @@ namespace GameViewer.Core.Ui
             _use = info.Add(new UiButton("사용", new UiRect(PanelW - 10 - 80 - 6 - 80, 54, 80, 24), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
             _discard = info.Add(new UiButton("버리기", new UiRect(PanelW - 10 - 80, 54, 80, 24), delegate { ConfirmDiscard(_grid.Selected); }));
 
-            float row = UiWindowSize.BottomRow(UiWindowSize.TallH, 28);          // 맨 아래 줄: 정렬 | 칸 수 | 재화(재화 줄이 남는 폭을 모두 쓴다. 서로 겹치지 않는다)
-            Add(new UiButton("정렬", new UiRect(UiWindowSize.Pad, row, 56, 28), delegate { _backend.Sort(); }));
-            _expand = Add(new UiButton("", new UiRect(UiWindowSize.Pad + 62, row, 88, 28), delegate { ConfirmExpand(); }));       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
+            float row = UiWindowSize.BottomRow(H, 28) - 10, fx = 40;      // 틀 아래 모서리 장식(배지 보석)에 겹치지 않게 위로 10, 양옆 40 띄운다
+                      // 맨 아래 줄: 정렬 | 칸 수 | 재화(재화 줄이 남는 폭을 모두 쓴다. 서로 겹치지 않는다)
+            Add(new UiButton("정렬", new UiRect(fx, row, 52, 28), delegate { _backend.Sort(); }));
+            _expand = Add(new UiButton("", new UiRect(fx + 56, row, 84, 28), delegate { ConfirmExpand(); }));       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
             RefreshExpand();
-            float cx = UiWindowSize.Pad + 62 + 88 + 8;
-            Add(new UiCurrencyBar(new UiRect(cx, row, UiWindowSize.TallW - UiWindowSize.Pad - cx, 28), delegate { return _wallet.List; }));
+            float cx = fx + 56 + 84 + 6;
+            Add(new UiCurrencyBar(new UiRect(cx, row, W - fx - cx, 28), delegate { return _wallet.List; }));
             _bag.Changed += Refresh;
             Refresh();
         }
 
         public UiSlotGrid Grid { get { return _grid; } }
+
+        /// <summary>칸을 차지하지 않는 물약을 모아 보여 주는 줄(누르면 쓴다).</summary>
+        public UiPotionStrip Potions { get { return _potions; } }
         public UiButton UseButton { get { return _use; } }
 
         public override void OnOpen() { Refresh(); }
@@ -199,6 +209,13 @@ namespace GameViewer.Core.Ui
             _backend.Use(slot, Report);
         }
 
+        private void UsePotion(uint id)
+        {
+            IItemUseBackend b = _backend as IItemUseBackend;
+            if (b == null) { Report(UiResult.Fail("사용할 수 없는 아이템입니다")); return; }
+            b.UseItem(id, Report);
+        }
+
         private void ConfirmDiscard(int viewIndex)
         {
             UiManager m = Manager;
@@ -241,6 +258,64 @@ namespace GameViewer.Core.Ui
     /// 가방 칸 격자가 보는 목록. 탭 필터가 없으면 가방 칸 그대로이고, 있으면 그 종류의 아이템만 앞에서부터 차례로 보여 주고
     /// 나머지는 빈 칸(열린 칸 수까지)과 잠긴 칸으로 채운다. 화면 칸 번호(view)를 실제 가방 칸 번호로 바꾸는 것이 Real 이다.
     /// </summary>
+    /// <summary>물약 보관 줄: 가방 칸을 차지하지 않는 아이템(일반 물약)을 "아이콘 x 수량" 칩으로 보여 주고, 누르면(왼쪽/오른쪽) 쓴다.</summary>
+    public sealed class UiPotionStrip : UiWidget
+    {
+        public const float ChipW = 72;
+        private readonly UiBag _bag;
+        private readonly Action<uint> _use;
+        public UiPotionStrip(UiBag bag, UiRect bounds, Action<uint> use) { _bag = bag; Bounds = bounds; _use = use; }
+        public override bool HitSelf { get { return true; } }
+        public override bool WantsHand { get { return Enabled; } }
+
+        /// <summary>i 번째 물약 칩의 화면 영역(창 좌표 아님, 절대 좌표).</summary>
+        public UiRect ChipRect(int i) { UiRect r = AbsBounds; return new UiRect(r.X + 66 + i * ChipW, r.Y + 2, ChipW - 4, r.H - 4); }
+
+        private int At(float ax, float ay)
+        {
+            for (int i = 0; i < _bag.Potions.Count; ++i) if (ChipRect(i).Contains(ax, ay)) return i;
+            return -1;
+        }
+
+        public override bool OnPointerDown(float ax, float ay, int button) { return button == 0 || button == 1; }
+        public override void OnPointerUp(float ax, float ay, int button)
+        {
+            if (button != 0 && button != 1) return;
+            int i = At(ax, ay);
+            if (i >= 0 && _use != null) _use(_bag.Potions[i].Key);
+        }
+
+        public override object TooltipKey(float ax, float ay) { int i = At(ax, ay); return i < 0 ? null : (object)_bag.Potions[i].Key; }
+        public override UiTooltip BuildTooltip(object key)
+        {
+            uint id = (uint)key;
+            return UiBag.ItemTip(_bag.Catalog.Get(id), id, _bag.CountOf(id)).Add("누르면 사용합니다.", UiTheme.TextDim, 11);
+        }
+
+        protected override void DrawSelf(IUiCanvas c, UiContext ctx)
+        {
+            UiRect r = AbsBounds;
+            c.Gradient(r, unchecked((int)0xFF14181F), unchecked((int)0xFF0D1015), 5);
+            c.Stroke(r, unchecked((int)0xFF3A424E), 1, 5);
+            c.Text("물약 보관", new UiRect(r.X + 10, r.Y, 58, r.H), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, true));
+            if (_bag.Potions.Count == 0)
+            {
+                c.Text("없음", new UiRect(r.X + 66, r.Y, 60, r.H), new UiTextStyle(11, UiTheme.Disabled, UiAlign.Left, false));
+                return;
+            }
+            int hover = ctx != null && IsHover(ctx) ? At(ctx.PointerX, ctx.PointerY) : -1;
+            for (int i = 0; i < _bag.Potions.Count; ++i)
+            {
+                UiRect chip = ChipRect(i);
+                c.Gradient(chip, i == hover ? unchecked((int)0xFF3C4552) : unchecked((int)0xFF222831), unchecked((int)0xFF14181F), chip.H / 2);
+                c.Stroke(chip, i == hover ? unchecked((int)0xFFC9A04A) : unchecked((int)0xFF4A5360), 1, chip.H / 2);
+                ItemInfo info = _bag.Catalog.Get(_bag.Potions[i].Key);
+                c.Icon(UiIconKind.Item, _bag.Potions[i].Key, new UiRect(chip.X + 4, chip.Y + (chip.H - 16) / 2, 16, 16), info != null ? info.Grade : 0);
+                c.Text(_bag.Potions[i].Value.ToString("N0", CultureInfo.InvariantCulture), new UiRect(chip.X + 22, chip.Y, chip.W - 28, chip.H), new UiTextStyle(12, UiTheme.Text, UiAlign.Right, true));
+            }
+        }
+    }
+
     public sealed class UiBagView : IUiSlotSource
     {
         private readonly UiBag _bag;

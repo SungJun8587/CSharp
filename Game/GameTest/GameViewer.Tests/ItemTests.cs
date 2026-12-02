@@ -55,12 +55,12 @@ namespace GameViewer.Tests
             T.Check(back.Result == ItemUseResult.Cooldown && back.ItemId == 1003 && back.Remaining == 4 && back.CooldownGroup == 1 && back.CooldownMs == 750, "use result round trip");
 
             byte[] inv = Inv(1001, 3, 1002, 9);
-            T.Eq(344, inv.Length, "inventory size (8 + 42 entries x 8, same as the server's ZcInventoryNotify.Size)");
+            T.Eq(408, inv.Length, "inventory size (8 + 50 entries x 8, same as the server's ZcInventoryNotify.Size)");
             T.Eq(2042, inv[2] | (inv[3] << 8), "inventory type");
             T.Check(inv[4] == 2 && U32(inv, 8) == 1001 && U32(inv, 12) == 3 && U32(inv, 16) == 1002 && U32(inv, 20) == 9, "inventory layout: count@4 then (item, count) pairs from @8");
             ZcInventoryNotify ib = ZcInventoryNotify.Parse(inv);
             T.Check(ib.ItemIds.Length == 2 && ib.ItemIds[1] == 1002 && ib.Counts[0] == 3, "inventory round trip");
-            byte[] bad = (byte[])inv.Clone(); bad[4] = 43;
+            byte[] bad = (byte[])inv.Clone(); bad[4] = 51;
             bool threw = false; try { ZcInventoryNotify.Parse(bad); } catch (PacketFormatException) { threw = true; }
             T.Check(threw, "an inventory with too many entries is rejected");
 

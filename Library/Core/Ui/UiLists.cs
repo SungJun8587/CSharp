@@ -31,6 +31,8 @@ namespace Core.Ui
         public override bool WantsHand { get { return Enabled; } }
         public int Columns = 6;
         public float Cell = 48, Gap = 4;
+        /// <summary>한 번에 보이는 줄 수(0 = 모두). 칸이 더 많으면 휠로 줄 단위로 넘기고 오른쪽에 가는 막대를 그린다.</summary>
+        public int ViewRows;
         public IUiSlotSource Source;
         public int Selected = -1;
         public Action<int> SelectChanged;
@@ -39,6 +41,7 @@ namespace Core.Ui
         public Action<UiDragPayload> DroppedOutside;
         public const float DragThreshold = 6;
         public const long DoubleClickMs = 350;
+        private int _top;                                                    // 맨 위에 보이는 줄
         private int _downIdx = -1;
         private float _downX, _downY;
         private int _lastClickIdx = -1;
@@ -56,15 +59,36 @@ namespace Core.Ui
         /// <summary>칸 수에 맞춰 크기를 다시 잡는다.</summary>
         public void Fit()
         {
-            int rows = Rows;
+            int rows = VisRows;
+            ClampTop();
             Bounds = new UiRect(Bounds.X, Bounds.Y, Columns * Cell + (Columns - 1) * Gap, Math.Max(0, rows * Cell + (rows - 1) * Gap));
+        }
+
+        private int VisRows { get { int r = Rows; return ViewRows > 0 && r > ViewRows ? ViewRows : r; } }
+        private int MaxTop { get { return Math.Max(0, Rows - VisRows); } }
+        private void ClampTop() { _top = Math.Max(0, Math.Min(MaxTop, _top)); }
+
+        /// <summary>칸 i 가 있는 줄이 보이도록 넘긴다.</summary>
+        public void EnsureVisible(int i)
+        {
+            if (i < 0 || Columns <= 0) return;
+            int row = i / Columns, vis = VisRows;
+            if (row < _top) _top = row; else if (row >= _top + vis) _top = row - vis + 1;
+            ClampTop();
+        }
+
+        public override bool OnWheel(float ax, float ay, int delta)
+        {
+            if (MaxTop <= 0) return false;
+            _top += delta > 0 ? -1 : 1; ClampTop();
+            return true;
         }
 
         public override bool HitSelf { get { return true; } }
 
         public UiRect SlotRect(int i)
         {
-            int cx = i % Columns, cy = i / Columns;
+            int cx = i % Columns, cy = i / Columns - _top;
             return new UiRect(AbsX + cx * (Cell + Gap), AbsY + cy * (Cell + Gap), Cell, Cell);
         }
 
@@ -75,8 +99,8 @@ namespace Core.Ui
             if (lx < 0 || ly < 0) return -1;
             float step = Cell + Gap;
             int cx = (int)(lx / step), cy = (int)(ly / step);
-            if (cx >= Columns || lx - cx * step >= Cell || ly - cy * step >= Cell) return -1;
-            int i = cy * Columns + cx;
+            if (cx >= Columns || cy >= VisRows || lx - cx * step >= Cell || ly - cy * step >= Cell) return -1;
+            int i = (cy + _top) * Columns + cx;
             return i < Source.SlotCount ? i : -1;
         }
 
@@ -85,7 +109,7 @@ namespace Core.Ui
         public void SelectSlot(int i)
         {
             if (i == Selected) return;
-            Selected = i;
+            Selected = i; EnsureVisible(i);
             if (SelectChanged != null) SelectChanged(i);
         }
 
@@ -151,7 +175,8 @@ namespace Core.Ui
             UiDragPayload drag = m != null ? m.Drag : null;
             int hover = IsHover(ctx) ? SlotAt(ctx.PointerX, ctx.PointerY) : -1;
             int n = Source.SlotCount;
-            for (int i = 0; i < n; ++i)
+            int from = _top * Columns, to = Math.Min(n, (_top + VisRows) * Columns);
+            for (int i = from; i < to; ++i)
             {
                 UiRect r = SlotRect(i);
                 UiSlotView v = Source.GetSlot(i);
@@ -180,6 +205,13 @@ namespace Core.Ui
                 if (i == Selected) c.Stroke(r.Inflate(0.5f), UiTheme.Select, 2.2f, 5);
                 // 끌어 온 것을 놓을 수 있는 칸 표시
                 if (drag != null && i == hover && !v.Locked) c.Stroke(r.Inflate(0.5f), UiTheme.Good, 2.2f, 5);
+            }
+            if (MaxTop > 0)                                                  // 넘길 줄이 있으면 오른쪽에 가는 막대로 위치를 보인다
+            {
+                UiRect ab = AbsBounds;
+                float x = ab.Right + 5, th = Math.Max(20, ab.H * VisRows / (float)Rows);
+                c.Fill(new UiRect(x, ab.Y, 4, ab.H), unchecked((int)0x30FFFFFF), 2);
+                c.Fill(new UiRect(x, ab.Y + (ab.H - th) * _top / MaxTop, 4, th), unchecked((int)0xA0FFFFFF), 2);
             }
         }
     }

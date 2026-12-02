@@ -70,11 +70,11 @@ namespace GameViewer.Core.Protocol
         }
     }
 
-    /// <summary>가방 전체 현황(Zone -> Client, 2042). [헤더 4][count u8][bagStep u8][pad 2][(itemId u32, count u32) x 42]. bagStep 은 가방 확장 단계다.</summary>
+    /// <summary>가방 전체 현황(Zone -> Client, 2042). [헤더 4][count u8][bagStep u8][pad 2][(itemId u32, count u32) x 50]. bagStep 은 가방 확장 단계다.</summary>
     public sealed class ZcInventoryNotify
     {
         public const ushort Type = 2042;
-        public const int MaxEntries = 42;
+        public const int MaxEntries = 50;           // 가방 칸 끝(42) + 칸 없음 아이템 여유(8)
         public const int Size = 8 + MaxEntries * 8;
 
         public byte BagStep;

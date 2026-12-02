@@ -188,25 +188,37 @@ internal static class AttendanceTests
         PlayerState st3 = new PlayerState { CharId = C3, HeroId = 1, Level = 12 };
         for (uint i = 0; i < 24; ++i)
             st3.Items.Add(new KeyValuePair<uint, uint>(5000 + i, 1));
-        st3.Attendance.Add(new AttendanceRecord(1, 1, (uint)day - 1));
+        st3.Attendance.Add(new AttendanceRecord(4, 1, (uint)day - 1));          // 4번 이벤트 2일째 보상은 고급 체력 물약(가방 칸을 쓴다)
         zone.HandleRestore(st3);
         zone.HandleEnter(S3, C3, 1);
         ZonePlayer p3 = (ZonePlayer)zone.FindEntityBase(C3)!;
-        Check(S3, 1);
-        Program.Check("출석 존: 가방이 가득하면 물약 보상이 우편으로 가고 출석은 올라간다", link.LastRes(S3).Result == 0 && link.LastRes(S3).Mailed == 1 && p3.Mails.Count == 1 && p3.Inventory.GetCount(1001) == 0 && p3.Attendance[0].DaysDone == 2);
+        Check(S3, 4);
+        Program.Check("출석 존: 가방이 가득하면 칸을 쓰는 보상은 우편으로 가고 출석은 올라간다", link.LastRes(S3).Result == 0 && link.LastRes(S3).Mailed == 1 && p3.Mails.Count == 1 && p3.Inventory.GetCount(1003) == 0 && p3.Attendance[0].DaysDone == 2);
+
+        // 일반 물약은 칸을 쓰지 않으니 가방이 가득해도 바로 받는다(우편으로 가지 않는다).
+        const ulong S3b = 9513, C3b = 990713;
+        PlayerState st3b = new PlayerState { CharId = C3b, HeroId = 1, Level = 12 };
+        for (uint i = 0; i < 24; ++i)
+            st3b.Items.Add(new KeyValuePair<uint, uint>(5000 + i, 1));
+        st3b.Attendance.Add(new AttendanceRecord(1, 1, (uint)day - 1));
+        zone.HandleRestore(st3b);
+        zone.HandleEnter(S3b, C3b, 1);
+        ZonePlayer p3b = (ZonePlayer)zone.FindEntityBase(C3b)!;
+        Check(S3b, 1);
+        Program.Check("출석 존: 가방이 가득해도 일반 물약 보상은 바로 받는다(칸 없음)", link.LastRes(S3b).Result == 0 && link.LastRes(S3b).Mailed == 0 && p3b.Mails.Count == 0 && p3b.Inventory.GetCount(1001) == 10 && p3b.Inventory.SlotCount == 24);
 
         // 우편함도 가득이면 아무것도 바뀌지 않는다.
         const ulong S4 = 9504, C4 = 990704;
         PlayerState st4 = new PlayerState { CharId = C4, HeroId = 1, Level = 12 };
         for (uint i = 0; i < 24; ++i)
             st4.Items.Add(new KeyValuePair<uint, uint>(5000 + i, 1));
-        st4.Attendance.Add(new AttendanceRecord(1, 1, (uint)day - 1));
+        st4.Attendance.Add(new AttendanceRecord(4, 1, (uint)day - 1));
         for (int i = 0; i < PlayerState.MaxMails; ++i)
             st4.Mails.Add(new MailRecord { MailId = (uint)(i + 1), Kind = MailKind.Item, ExpireAt = 0 });
         zone.HandleRestore(st4);
         zone.HandleEnter(S4, C4, 1);
         ZonePlayer p4 = (ZonePlayer)zone.FindEntityBase(C4)!;
-        Check(S4, 1);
+        Check(S4, 4);
         Program.Check("출석 존: 우편함도 가득이면 MailFull 이고 출석이 올라가지 않는다", link.LastRes(S4).Result == (byte)AttendanceResult.MailFull && p4.Attendance[0].DaysDone == 1 && p4.Mails.Count == PlayerState.MaxMails);
 
         // 출석 표가 없는 서버는 저장된 기록을 지우지 않고 그대로 돌려준다.

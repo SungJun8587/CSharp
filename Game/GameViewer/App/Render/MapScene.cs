@@ -288,7 +288,12 @@ namespace GameViewer.App.Render
                 p[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry));
             }
             float sx = v.ToScreenX(o.X), sy = v.ToScreenY(o.Y), foot = t.FootRadius * o.Scale * (float)v.Scale;
-            if (!NoShadow(t.Sprite))                                                              // 발밑 + 오른쪽 아래로 드리우는 그림자: 영웅/나무와 같은 색, 방향(존 분위기와 시간대를 따른다)
+            if (IsBuilding(t.Sprite))                                                              // 가판/집: 그림 밑변을 따라 넓게 깔리는 그림자(떠 보이지 않게 땅에 붙인다)
+            {
+                float bw = p[1].X - p[0].X, bh = p[2].Y - p[0].Y;
+                ShadowStyle.Base(g, _res, (p[0].X + p[1].X) / 2f, p[2].Y - bh * 0.015f, bw * 0.55f, bh * 0.17f, 78f);
+            }
+            else if (!NoShadow(t.Sprite))                                                              // 발밑 + 오른쪽 아래로 드리우는 그림자: 영웅/나무와 같은 색, 방향(존 분위기와 시간대를 따른다)
             {
                 float half = Math.Max(foot * 1.15f, (p[1].X - p[0].X) * 0.2f);
                 float shy = sy;
@@ -321,6 +326,8 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>바닥에 붙은 작은 장식은 그림자를 그리지 않는다.</summary>
+        private static bool IsBuilding(string sprite) { return sprite.StartsWith("shop_") || sprite.StartsWith("house_"); }
+
         private static bool NoShadow(string sprite) { return sprite == "tuft" || sprite == "mushrooms" || sprite.StartsWith("flowers_") || sprite == "campfire"; }
 
         /// <summary>바람에 흔들리는 식물의 윗변 가로 이동량(화면 픽셀). 나무/덤불/풀/꽃만, 높이에 비례하고 오브젝트마다 위상이 다르다. 0 이면 흔들리지 않는다.</summary>

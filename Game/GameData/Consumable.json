@@ -6,14 +6,16 @@
       "HpHeal": 100,
       "CooldownMs": 1000,
       "CooldownGroup": 1,
-      "HotStatusId": 18
+      "HotStatusId": 18,
+      "NoSlot": true
     },
     {
       "Id": 1002,
       "Name": "마나 물약",
       "MpHeal": 200,
       "CooldownMs": 1000,
-      "CooldownGroup": 2
+      "CooldownGroup": 2,
+      "NoSlot": true
     },
     {
       "Id": 1003,

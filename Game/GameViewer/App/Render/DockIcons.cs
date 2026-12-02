@@ -51,7 +51,16 @@ namespace GameViewer.App.Render
                 case UiIconKind.Growth: GrowthGift(); break;
                 case UiIconKind.Enhance: Enhance(); break;
                 case UiIconKind.Npc: NpcPortrait(r, grade, (int)id); break;
-                case UiIconKind.Equip: EquipItem((int)id, grade); break;
+                case UiIconKind.Equip:
+                    {
+                        Bitmap art = EquipIcons.Get((int)id, grade);                  // 그림 파일이 있으면 그것을(장비/장신구 단계 1~6), 없거나 빈 칸(0)이면 코드로 그린다
+                        if (art == null) { EquipItem((int)id, grade); break; }
+                        System.Drawing.Drawing2D.InterpolationMode old = _g.InterpolationMode;
+                        _g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        _g.DrawImage(art, _s);
+                        _g.InterpolationMode = old;
+                        break;
+                    }
             }
         }
 

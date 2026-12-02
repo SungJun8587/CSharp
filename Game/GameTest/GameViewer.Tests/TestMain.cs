@@ -326,6 +326,7 @@ namespace GameViewer.Tests
             T.Run("ui: dialogs", UiTests.Dialogs);
             T.Run("ui: inventory", UiTests.InventoryScreen);
             T.Run("ui: bag expand", UiTests.BagExpand);
+            T.Run("ui: potion row (no slot)", UiTests.PotionRow);
             T.Run("ui: shop", UiTests.ShopScreen);
             T.Run("ui: shop packages", UiTests.ShopPackages);
             T.Run("ui: shop server data", UiTests.ShopServerData);

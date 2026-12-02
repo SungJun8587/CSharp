@@ -264,7 +264,7 @@ internal static class ShopTests
         byte[] buf = new byte[ZoneStateSave.PacketSize];
         new ZoneStateSave { State = st }.Write(buf);
         bool ok2 = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
-        Program.Check("패키지 저장: 와이어 왕복(우편 블록 앞까지 760)", ok2 && ZoneStateSave.PacketSize == 760 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) && got.State.Packages.Count == 2 && got.State.Packages[0].PackageId == 2 && got.State.Packages[0].ClaimedMask == 0b1011 && got.State.Packages[1].PackageId == 3);
+        Program.Check("패키지 저장: 와이어 왕복(우편 블록 앞까지 760)", ok2 && ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) && got.State.Packages.Count == 2 && got.State.Packages[0].PackageId == 2 && got.State.Packages[0].ClaimedMask == 0b1011 && got.State.Packages[1].PackageId == 3);
         buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8)] = (byte)(PlayerState.MaxPackages + 1);
         Program.Check("패키지 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         PlayerState copy = PlayerStateCopy.Clone(st);

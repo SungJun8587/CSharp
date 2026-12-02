@@ -622,7 +622,6 @@
       "Done": "\"훌륭하다! 내일도 훈련은 계속된다.\"",
       "MinLevel": 5,
       "GiverNpcId": 4,
-      "TurnInNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -634,7 +633,6 @@
       "Done": "\"손놀림이 빨라졌구나. 마나 관리가 관건이니 잊지 말도록.\"",
       "MinLevel": 5,
       "GiverNpcId": 4,
-      "TurnInNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -646,7 +644,6 @@
       "Done": "\"대단하다! 이건 오늘의 특별 포상이다.\"",
       "MinLevel": 8,
       "GiverNpcId": 4,
-      "TurnInNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -658,7 +655,6 @@
       "Done": "\"준비성이 좋군. 이건 보급 비용이다.\"",
       "MinLevel": 5,
       "GiverNpcId": 3,
-      "TurnInNpcId": 3,
       "Repeat": "Daily"
     },
     {

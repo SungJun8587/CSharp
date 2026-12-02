@@ -50,7 +50,7 @@ namespace GameViewer.Core.Data
         public readonly List<ShopPackageRewardRow> Rewards = new List<ShopPackageRewardRow>();
     }
     /// <summary>소모품 효과(Consumable 표). 가방/상점의 이름과 설명을 만드는 데 쓴다.</summary>
-    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; public bool Teleport, Material; }
+    public sealed class ConsumableInfoRow { public uint Id; public string Name = ""; public int HpHeal, MpHeal; public uint HeroExp, PetExp; public bool Teleport, Material, NoSlot; }
     /// <summary>퀘스트 목표 한 줄(QuestObjective 표). 진행은 서버가 판정하고 뷰어는 글(Text)과 목표 수량(Count)만 쓴다. ZoneId 가 0이 아니면 이동 안내 지점이다.</summary>
     public sealed class QuestObjectiveRow { public uint No, TargetId, Count = 1, ZoneId; public string Kind = "", Target = "", Text = "", Tip = ""; public float X, Y, Radius; }
     /// <summary>퀘스트 보상 한 줄(QuestReward 표): 재화, 소모품, 영웅 경험치, 장비(부위 0~4 + 단계), 장신구(종류 0~5 + 단계) 중 하나.</summary>
@@ -303,7 +303,7 @@ namespace GameViewer.Core.Data
             {
                 ConsumableInfoRow r = new ConsumableInfoRow { Id = U(o, "Id") };
                 if (r.Id == 0) continue;
-                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp"); r.Teleport = MiniJson.Bool(o, "Teleport", false); r.Material = MiniJson.Bool(o, "Material", false);
+                r.Name = MiniJson.Str(o, "Name", "#" + r.Id); r.HpHeal = (int)MiniJson.Num(o, "HpHeal", 0); r.MpHeal = (int)MiniJson.Num(o, "MpHeal", 0); r.HeroExp = U(o, "HeroExp"); r.PetExp = U(o, "PetExp"); r.Teleport = MiniJson.Bool(o, "Teleport", false); r.Material = MiniJson.Bool(o, "Material", false); r.NoSlot = MiniJson.Bool(o, "NoSlot", false);
                 d.Consumables[r.Id] = r;
             }
             foreach (Dictionary<string, object> o in Rows(d, readTable, "Shop", true))

@@ -1,4 +1,5 @@
 ﻿// Inventory.cs : 플레이어의 메모리 인벤토리. 접속 중의 상태이며, 저장은 PlayerState 의 가방 구역(CopyTo)으로 한다.
+using System;
 using System.Collections.Generic;
 using Game.Generated;
 
@@ -15,8 +16,25 @@ public sealed class Inventory
     /// <summary>이 가방의 칸 수(가방 확장 단계에 따라 정해진다). 이미 채운 종류는 줄지 않는다.</summary>
     public int Capacity { get; set; } = (int)GameConsts.BaseInventorySlots;
 
-    /// <summary>보유 중인 아이템 종류 수.</summary>
-    public int SlotCount => _items.Count;
+    /// <summary>칸을 차지하지 않는 아이템인가(일반 물약 등). 없으면 모든 아이템이 칸을 쓴다. 보관 수량 상한(MaxItemStack)은 그대로 적용된다.</summary>
+    public Func<uint, bool>? NoSlot { get; set; }
+
+    private bool Takes(uint itemId) => NoSlot == null || !NoSlot(itemId);
+
+    /// <summary>가방 칸을 차지하는 아이템 종류 수(칸을 쓰지 않는 아이템은 세지 않는다).</summary>
+    public int SlotCount
+    {
+        get
+        {
+            if (NoSlot == null)
+                return _items.Count;
+            int n = 0;
+            foreach (uint id in _items.Keys)
+                if (!NoSlot(id))
+                    ++n;
+            return n;
+        }
+    }
 
     /// <summary>아이템 수량. 없으면 0.</summary>
     public uint GetCount(uint itemId) => _items.TryGetValue(itemId, out uint c) ? c : 0;
@@ -30,7 +48,7 @@ public sealed class Inventory
             return false;
 
         _items.TryGetValue(itemId, out uint current);
-        if (current == 0 && _items.Count >= Capacity)
+        if (current == 0 && Takes(itemId) && SlotCount >= Capacity)
             return false;
 
         ulong sum = (ulong)current + count;
@@ -54,7 +72,7 @@ public sealed class Inventory
             if (one.Key == 0 || one.Value == 0)
                 return false;
             _items.TryGetValue(one.Key, out uint have);
-            return (ulong)have + one.Value <= GameConsts.MaxItemStack && (have != 0 || _items.Count < Capacity);
+            return (ulong)have + one.Value <= GameConsts.MaxItemStack && (have != 0 || !Takes(one.Key) || SlotCount < Capacity);
         }
         Dictionary<uint, ulong> add = new Dictionary<uint, ulong>();
         foreach (KeyValuePair<uint, uint> it in items)
@@ -64,11 +82,11 @@ public sealed class Inventory
             add.TryGetValue(it.Key, out ulong have);
             add[it.Key] = have + it.Value;
         }
-        int slots = _items.Count;
+        int slots = SlotCount;
         foreach (KeyValuePair<uint, ulong> a in add)
         {
             _items.TryGetValue(a.Key, out uint current);
-            if (current == 0)
+            if (current == 0 && Takes(a.Key))
                 ++slots;
             if ((ulong)current + a.Value > GameConsts.MaxItemStack)
                 return false;

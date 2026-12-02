@@ -20,7 +20,8 @@ public static class PlayerStatePacketType
 /// <summary>존을 넘어 가져가는 플레이어 상태. 체력/MP, 레벨/경험치, 재화, 가방, 관문 도착 지점이다.</summary>
 public sealed class PlayerState
 {
-    public const int MaxItems = 42;     // GameConsts.MaxInventorySlots 이상이어야 한다(가방을 끝까지 늘렸을 때의 칸 수)
+    public const int NoSlotReserve = 8; // 가방 칸을 차지하지 않는 아이템(일반 물약 등: 소모품 표의 NoSlot)을 담는 여유 자리. NoSlot 소모품 종류 수는 이 값 이하여야 한다
+    public const int MaxItems = 42 + NoSlotReserve;     // GameConsts.MaxInventorySlots(가방을 끝까지 늘렸을 때의 칸 수) + NoSlotReserve 이상이어야 한다
     public const int MaxCurrencies = 4; // 한 캐릭터가 가질 수 있는 재화 종류 수
     public const int MaxSkills = 32;    // 한 캐릭터가 가질 수 있는 스킬 수(영웅 4종 x 8)
     public const int MaxEquipped = 8;   // 장착 칸 수(1~6 고정 칸, 7~8 상점 칸)

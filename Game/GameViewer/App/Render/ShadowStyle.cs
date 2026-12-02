@@ -44,6 +44,16 @@ namespace GameViewer.App.Render
             }
         }
 
+        /// <summary>건물(가판/집)의 밑면 그림자: 그림 밑변을 따라 가로로 넓고 낮은 타원 세 겹. 건물이 바닥에 붙어 보이게 한다. halfW/halfH 는 가장 바깥 타원의 반폭/반높이(화면 픽셀).</summary>
+        public static void Base(IGfx g, Resources res, float x, float y, float halfW, float halfH, float a)
+        {
+            int r, gg, b; float mul, lm; Lit(out r, out gg, out b, out mul, out lm);
+            a *= mul;
+            g.FillEllipse(res.Brush((int)Math.Min(255f, a * 0.55f), r, gg, b), x - halfW, y - halfH, halfW * 2f, halfH * 2f);
+            g.FillEllipse(res.Brush((int)Math.Min(255f, a * 0.8f), r, gg, b), x - halfW * 0.88f, y - halfH * 0.78f, halfW * 1.76f, halfH * 1.56f);
+            g.FillEllipse(res.Brush((int)Math.Min(255f, a * 1.1f), r, gg, b), x - halfW * 0.72f, y - halfH * 0.52f, halfW * 1.44f, halfH * 1.04f);
+        }
+
         /// <summary>바닥에 놓인 물체의 그림자: 밑동 타원 두 겹 + 오른쪽 아래로 길게 드리우는 두 겹. half 는 밑동 반폭, cast 는 드리우는 길이(둘 다 화면 픽셀), a 는 기본 알파.</summary>
         public static void Object(IGfx g, Resources res, float x, float y, float half, float cast, float a)
         {

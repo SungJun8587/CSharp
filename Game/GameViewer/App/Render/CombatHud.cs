@@ -54,7 +54,7 @@ namespace GameViewer.App.Render
             DrawTargetFrame(g, s, v, now);
             DrawPartyFrames(g, s, v, now);
             DrawOffscreenBoss(g, s, v, now);
-            DrawDanger(g, s, v, now, boss != null ? 124 + HudRenderer.BossDrop : 20);
+            DrawDanger(g, s, v, now, boss != null ? 124 + HudRenderer.BossDrop : Math.Max(20f, HudTopFrame.Inset - 4f));
             DrawBanners(g, s, v, now);
         }
 
@@ -181,7 +181,7 @@ namespace GameViewer.App.Render
             if (t == null) return;
             float x = 10, y = HudRenderer.LeftStackBottom + 8f, w = 250, h = 62;          // 왼쪽 위 막대와 정보 카드 아래
             TargetBottom = y + h;
-            TargetCloseRect = new RectangleF(x + w - 25f, y + 5f, 20f, 20f);
+            TargetCloseRect = new RectangleF(x + w - 23f, y + 5f, 17f, 17f);
             Ui.Frame(g, _res, x, y, w, h, 10, t.IsBoss ? Color.FromArgb(222, 188, 112) : (t.IsMonster ? Color.FromArgb(214, 110, 96) : Color.FromArgb(120, 170, 230)));
             string name = s.World.NameOf(t);
             Color nc = t.IsBoss ? Color.FromArgb(255, 214, 90) : (t.IsMonster ? Color.FromArgb(255, 200, 200) : Color.FromArgb(190, 225, 255));
@@ -235,8 +235,8 @@ namespace GameViewer.App.Render
                 float ghost = e.MaxHp > 0 ? Math.Max(ratio, Math.Min(1f, e.GhostHp / (float)e.MaxHp)) : ratio;
                 Color nc = e.Dead ? Color.FromArgb(140, 140, 140) : Color.FromArgb(190, 225, 255);
                 int rk = w.RankIconOf(e, s.Data.Ranks.Count > 0);
-                if (rk >= 0) RankIcon.Draw(g, _res, rk, x + 14, yy + 8);
-                _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + (rk >= 0 ? 24 : 12), yy + 2, _left);
+                if (rk >= 0) RankIcon.Draw(g, _res, rk, x + 15, yy + 9, 20f);
+                _res.OutlinedText(g, w.NameOf(e), _res.Small, nc, x + (rk >= 0 ? 28 : 12), yy + 2, _left);
                 Color pt, pb;
                 if (e.Dead) { pt = Color.FromArgb(120, 120, 124); pb = Color.FromArgb(50, 50, 56); } else Ui.HpColors(ratio, out pt, out pb);
                 Ui.HpBar(g, _res, x + 108, yy + 3, 132, 11, ratio, ghost, pt, pb, true);

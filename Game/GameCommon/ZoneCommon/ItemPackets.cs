@@ -95,7 +95,7 @@ public struct ZcItemUseResNotify : IPacket
 /// <summary>가방 전체 현황. 아이템 종류마다 (itemId, count). [헤더 4][count u8][bagStep u8][pad 2][(itemId u32, count u32) x MaxEntries]. bagStep 은 가방 확장 단계(칸 수 = BagRules.SlotsAt)다.</summary>
 public struct ZcInventoryNotify : IPacket
 {
-    public const int MaxEntries = (int)GameConsts.MaxInventorySlots;
+    public const int MaxEntries = (int)GameConsts.MaxInventorySlots + PlayerState.NoSlotReserve;
     public const int Size = 8 + MaxEntries * 8;
     static int IPacket.PacketSize => Size;
 

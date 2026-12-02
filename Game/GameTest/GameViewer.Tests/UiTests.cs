@@ -390,6 +390,54 @@ namespace GameViewer.Tests
             bag.SetStep(99); T.Eq(42, bag.Unlocked, "SetStep clamps to the maximum");
         }
 
+        /// <summary>칸 없음 물약: 가방 칸에 들어가지 않고 물약 줄에 모이며, 줄을 누르면 번호로 쓴다.</summary>
+        public static void PotionRow()
+        {
+            ItemCatalog cat = new ItemCatalog();
+            cat.Add(new ItemInfo { Id = 1001, Name = "체력 물약", Kind = ItemKind.Consumable, NoSlot = true, MaxStack = 9999 });
+            cat.Add(new ItemInfo { Id = 1002, Name = "마나 물약", Kind = ItemKind.Consumable, NoSlot = true, MaxStack = 9999 });
+            cat.Add(new ItemInfo { Id = 1003, Name = "고급 체력 물약", Kind = ItemKind.Consumable, MaxStack = 99 });
+            UiBag bag = new UiBag(cat, 30, 6);
+            Dictionary<uint, uint> own = new Dictionary<uint, uint> { { 1002, 7 }, { 1001, 120 }, { 1003, 4 } };
+            bag.SyncFrom(own);
+            T.Eq(1, bag.Used, "only the slot-taking item fills a bag slot");
+            T.Eq(2, bag.Potions.Count, "the other two go to the potion row");
+            T.Check(bag.Potions[0].Key == 1001 && bag.Potions[0].Value == 120 && bag.Potions[1].Key == 1002, "potion row is ordered by item id and keeps the full count (no 99 split)");
+            T.Eq(120u, bag.CountOf(1001), "CountOf includes the potion row");
+            int changes = 0; bag.Changed += delegate { ++changes; };
+            bag.SyncFrom(own); T.Eq(0, changes, "an unchanged potion row does not notify");
+            own[1001] = 119; bag.SyncFrom(own); T.Check(changes == 1 && bag.Potions[0].Value == 119, "a changed count updates the row");
+            own.Remove(1002); bag.SyncFrom(own); T.Eq(1, bag.Potions.Count, "a used-up potion leaves the row");
+
+            string used = "";
+            ServerLikeBackend be = new ServerLikeBackend(bag, delegate (uint id) { used += id + ","; });
+            UiManager m = NewManager();
+            UiWallet wal = DemoWallet();
+            m.Register(InventoryWindow.WindowId, () => new InventoryWindow(bag, wal, be));
+            InventoryWindow w = (InventoryWindow)m.Open(InventoryWindow.WindowId);
+            UiPotionStrip strip = w.Potions;
+            T.Check(strip.Bounds.Y >= w.Grid.Bounds.Bottom, "the potion row sits below the bag grid");
+            UiRect chip = strip.ChipRect(0);
+            Click(m, chip.CenterX, chip.CenterY);
+            T.Eq("1001,", used, "clicking a potion chip uses it by item id");
+            Click(m, chip.CenterX, chip.CenterY, 1);
+            T.Eq("1001,1001,", used, "right click uses it too");
+            Move(m, chip.CenterX, chip.CenterY); Tick(m, UiManager.TipDelayMs + 20);
+            T.Check(m.CurrentTooltip != null && m.CurrentTooltip.Lines[0].Text == "체력 물약", "the chip has a tooltip");
+            m.Close(InventoryWindow.WindowId);
+        }
+
+        private sealed class ServerLikeBackend : IInventoryBackend, IItemUseBackend
+        {
+            private readonly UiBag _bag; private readonly Action<uint> _use;
+            public ServerLikeBackend(UiBag bag, Action<uint> use) { _bag = bag; _use = use; }
+            public void Move(int from, int to) { _bag.Move(from, to); }
+            public void Use(int slot, Action<UiResult> done) { }
+            public void UseItem(uint itemId, Action<UiResult> done) { _use(itemId); done(UiResult.Success()); }
+            public void Discard(int slot, uint count, Action<UiResult> done) { }
+            public void Sort() { _bag.Sort(); }
+        }
+
         public static void InventoryScreen()
         {
             UiManager m = NewManager();
@@ -398,7 +446,7 @@ namespace GameViewer.Tests
             InventoryWindow w = (InventoryWindow)m.Open(InventoryWindow.WindowId);
             UiSlotGrid g = w.Grid;
             T.Eq(5, g.Rows, "30 slots in 7 columns = 5 rows");
-            T.Check(Math.Abs(g.Bounds.W - (7 * 46 + 6 * 3)) < 0.01f, "grid width from cell size");
+            T.Check(Math.Abs(g.Bounds.W - (7 * 42 + 6 * 3)) < 0.01f, "grid width from cell size");
 
             // 선택 / 툴팁
             UiRect s0 = g.SlotRect(0);

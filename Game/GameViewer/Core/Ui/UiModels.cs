@@ -23,6 +23,7 @@ namespace GameViewer.Core.Ui
     public sealed class ItemInfo
     {
         public uint Id; public string Name; public ItemKind Kind; public int Grade;
+        public bool NoSlot;                                  // 가방 칸을 차지하지 않는 아이템(일반 물약): 칸 대신 '물약 보관' 줄에 쌓인다
         public uint MaxStack = 9999; public uint BuyPrice; public uint SellPrice; public string Desc = "";
         public bool Usable { get { return Kind == ItemKind.Consumable || Kind == ItemKind.Equip; } }
         public static string KindName(ItemKind k)
@@ -53,7 +54,8 @@ namespace GameViewer.Core.Ui
                 if (r.PetExp > 0) parts.Add("장착한 판다가 경험치 " + r.PetExp.ToString("N0", CultureInfo.InvariantCulture) + "을 얻는다.");
                 if (r.Teleport) parts.Add("NPC나 보스 위치를 골라 이동하는 중에 전투창의 캡슐 칸을 누르면, 그 곁으로 곧바로 순간이동한다(전투 중이거나 가까운 곳에는 쓸 수 없다).");
                 if (r.Material) parts.Add("강화와 승급에 쓰는 재료다. 직접 쓸 수는 없다.");
-                Add(new ItemInfo { Id = r.Id, Name = r.Name, Kind = r.Material ? ItemKind.Material : ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0 || r.Teleport || r.Material) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
+                if (r.NoSlot) parts.Add("가방 칸을 차지하지 않고 따로 보관된다.");
+                Add(new ItemInfo { Id = r.Id, Name = r.Name, NoSlot = r.NoSlot, Kind = r.Material ? ItemKind.Material : ItemKind.Consumable, Grade = (r.HeroExp > 0 || r.PetExp > 0 || r.Teleport || r.Material) ? 1 : 0, Desc = string.Join(" ", parts.ToArray()) });
             }
 
             AddEnhanceMaterials();
@@ -124,6 +126,10 @@ namespace GameViewer.Core.Ui
         public readonly ItemCatalog Catalog;
         public ItemKind? Filter;                    // 탭 필터: 가방 창(UiBagView)은 그 종류의 아이템만 앞에서부터 보여 준다(다른 종류는 아예 감춘다)
         public event Action Changed;
+        private readonly List<KeyValuePair<uint, uint>> _potions = new List<KeyValuePair<uint, uint>>();
+
+        /// <summary>칸을 차지하지 않는 아이템(일반 물약)의 보유 목록(아이템 번호순). 가방 칸(Id/Cnt)에는 들어가지 않는다.</summary>
+        public IList<KeyValuePair<uint, uint>> Potions { get { return _potions.AsReadOnly(); } }
 
         public UiBag(ItemCatalog catalog, int capacity, int unlocked)
         {
@@ -174,6 +180,7 @@ namespace GameViewer.Core.Ui
         public void Clear()
         {
             for (int i = 0; i < Id.Length; ++i) { Id[i] = 0; Cnt[i] = 0; }
+            _potions.Clear();
             Notify();
         }
 
@@ -184,7 +191,18 @@ namespace GameViewer.Core.Ui
         {
             bool changed = false;
             Dictionary<uint, ulong> left = new Dictionary<uint, ulong>();
-            foreach (KeyValuePair<uint, uint> kv in owned) if (kv.Value > 0 && kv.Key != 0) left[kv.Key] = kv.Value;
+            List<KeyValuePair<uint, uint>> pots = new List<KeyValuePair<uint, uint>>();
+            foreach (KeyValuePair<uint, uint> kv in owned)
+            {
+                if (kv.Value == 0 || kv.Key == 0) continue;
+                ItemInfo pi = Catalog.Get(kv.Key);
+                if (pi != null && pi.NoSlot) pots.Add(kv);                 // 칸을 쓰지 않는 아이템은 가방 칸이 아니라 물약 줄로 간다
+                else left[kv.Key] = kv.Value;
+            }
+            pots.Sort(delegate (KeyValuePair<uint, uint> a, KeyValuePair<uint, uint> b) { return a.Key.CompareTo(b.Key); });
+            bool samePots = pots.Count == _potions.Count;
+            for (int i = 0; samePots && i < pots.Count; ++i) samePots = pots[i].Key == _potions[i].Key && pots[i].Value == _potions[i].Value;
+            if (!samePots) { _potions.Clear(); _potions.AddRange(pots); changed = true; }
             for (int i = 0; i < Unlocked; ++i)
             {
                 if (Id[i] == 0) continue;
@@ -213,13 +231,20 @@ namespace GameViewer.Core.Ui
             if (changed) Notify();
         }
 
-        public uint CountOf(uint itemId) { uint n = 0; for (int i = 0; i < Unlocked; ++i) if (Id[i] == itemId) n += Cnt[i]; return n; }
+        public uint CountOf(uint itemId)
+        {
+            uint n = 0;
+            for (int i = 0; i < Unlocked; ++i) if (Id[i] == itemId) n += Cnt[i];
+            for (int i = 0; i < _potions.Count; ++i) if (_potions[i].Key == itemId) n += _potions[i].Value;
+            return n;
+        }
 
         /// <summary>count 개를 넣을 공간이 있는가.</summary>
         public bool CanAdd(uint itemId, uint count)
         {
             ItemInfo info = Catalog.Get(itemId);
             uint max = info != null ? info.MaxStack : 9999;
+            if (info != null && info.NoSlot) return (ulong)CountOf(itemId) + count <= max;       // 칸을 쓰지 않으니 상한만 본다
             ulong room = 0;
             int free = 0;
             for (int i = 0; i < Unlocked; ++i)
@@ -237,6 +262,14 @@ namespace GameViewer.Core.Ui
             if (itemId == 0 || count == 0 || !CanAdd(itemId, count)) return false;
             ItemInfo info = Catalog.Get(itemId);
             uint max = info != null ? info.MaxStack : 9999;
+            if (info != null && info.NoSlot)
+            {
+                int k = _potions.FindIndex(delegate (KeyValuePair<uint, uint> kv) { return kv.Key == itemId; });
+                if (k >= 0) _potions[k] = new KeyValuePair<uint, uint>(itemId, _potions[k].Value + count);
+                else { _potions.Add(new KeyValuePair<uint, uint>(itemId, count)); _potions.Sort(delegate (KeyValuePair<uint, uint> x, KeyValuePair<uint, uint> y) { return x.Key.CompareTo(y.Key); }); }
+                Notify();
+                return true;
+            }
             for (int i = 0; i < Unlocked && count > 0; ++i)
                 if (Id[i] == itemId && Cnt[i] < max) { uint put = Math.Min(count, max - Cnt[i]); Cnt[i] += put; count -= put; }
             for (int i = 0; i < Unlocked && count > 0; ++i)
@@ -310,6 +343,12 @@ namespace GameViewer.Core.Ui
         void Use(int slot, Action<UiResult> done);
         void Discard(int slot, uint count, Action<UiResult> done);
         void Sort();
+    }
+
+    /// <summary>칸을 차지하지 않는 아이템(물약 줄)을 아이템 번호로 쓰는 백엔드.</summary>
+    public interface IItemUseBackend
+    {
+        void UseItem(uint itemId, Action<UiResult> done);
     }
 
     /// <summary>상점 상품 한 줄. ProductId 는 서버 Shop 표의 상품 ID, Count 는 한 묶음에 든 개수(Price 는 묶음 하나의 값), DailyLimit 이 0이 아니면 하루에 살 수 있는 묶음 수이고 DailyLeft 는 오늘 남은 수(모르거나 한도가 없으면 uint.MaxValue)다.</summary>

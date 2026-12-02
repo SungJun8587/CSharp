@@ -28,6 +28,7 @@ namespace Core.Ui
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect r = AbsBounds;
+            if (UiWindow.Skinned && (Fill >> 24) != 0 && (Fill >> 24) < 0x80 && Border != 0) { UiSkin.Panel(c, r, Fill, Math.Max(Radius, 8)); return; }          // 반투명 상자 패널만(진한 바탕을 직접 정한 패널은 그대로)
             if ((Fill >> 24) != 0) c.Gradient(r, UiTheme.WithAlpha(Fill, Math.Min(255, ((Fill >> 24) & 255) + 20)), Fill, Radius);
             if (Border != 0) { c.Stroke(r, unchecked((int)0x90000000), 1.4f, Radius); c.Stroke(r.Inflate(-1.2f), Border, 1, Radius); }
         }
@@ -41,6 +42,8 @@ namespace Core.Ui
         public string Text;
         public Action Click;
         public UiButtonStyle Style = UiButtonStyle.Normal;
+        /// <summary>닫기 단추의 X 가 창 틀 그림에 이미 그려져 있다: 올렸을 때의 빛만 그린다.</summary>
+        public bool FrameBaked;
         public UiButton(string text, Action click) { Text = text; Click = click; }
         public UiButton(string text, UiRect bounds, Action click) { Text = text; Bounds = bounds; Click = click; }
         public override bool HitSelf { get { return true; } }
@@ -55,7 +58,20 @@ namespace Core.Ui
         {
             UiRect r = AbsBounds;
             bool hover = IsHover(ctx) && Enabled, down = IsPressed(ctx) && hover;
-            if (Style == UiButtonStyle.Close) { DrawClose(c, r, hover, down); return; }
+            if (Style == UiButtonStyle.Close)
+            {
+                if (FrameBaked) { if (hover) c.Fill(r.Inflate(-1), down ? unchecked((int)0x70A01C18) : unchecked((int)0x50FF8A60), r.W / 2); return; }
+                DrawClose(c, r, hover, down); return;
+            }
+            if (UiWindow.Skinned && (Style == UiButtonStyle.Normal || Style == UiButtonStyle.Primary || Style == UiButtonStyle.Danger))
+            {
+                if (Style == UiButtonStyle.Primary) UiSkin.Gold(c, r, 6, hover, down, Enabled);
+                else if (Style == UiButtonStyle.Danger) UiSkin.Red(c, r, 6, hover, down, Enabled);
+                else UiSkin.Steel(c, r, 6, hover, down, Enabled);
+                int stx = !Enabled ? UiTheme.Disabled : unchecked((int)0xFFFFFFFF);
+                c.Text(Text, down ? r.Offset(0, 1) : r, new UiTextStyle(13, stx, UiAlign.Center, Style != UiButtonStyle.Normal));
+                return;
+            }
             int top, bot, border, txt = UiTheme.Text;
             switch (Style)
             {
@@ -150,7 +166,11 @@ namespace Core.Ui
             {
                 UiRect t = new UiRect(r.X + i * w + 1, r.Y, w - 2, r.H);
                 bool sel = i == Selected;
-                if (sel)
+                if (UiWindow.Skinned)
+                {
+                    if (sel) UiSkin.Gold(c, t, 6, false, false); else UiSkin.Steel(c, t, 6, hoverTab == i, false);
+                }
+                else if (sel)
                 {
                     c.Gradient(t, UiTheme.WithAlpha(UiTheme.Accent, 190), UiTheme.WithAlpha(UiTheme.Accent, 50), 5);
                     c.Gradient(new UiRect(t.X + 1, t.Y + 1, t.W - 2, t.H * 0.45f), unchecked((int)0x34FFFFFF), unchecked((int)0x04FFFFFF), 4);
@@ -162,7 +182,7 @@ namespace Core.Ui
                     c.Fill(t, hoverTab == i ? unchecked((int)0x30FFFFFF) : unchecked((int)0x16FFFFFF), 5);
                     c.Stroke(t, unchecked((int)0x30FFFFFF), 1, 5);
                 }
-                c.Text(Tabs[i], t, new UiTextStyle(13, sel ? unchecked((int)0xFFFFFFFF) : UiTheme.TextDim, UiAlign.Center, sel));
+                c.Text(Tabs[i], t, new UiTextStyle(13, sel ? unchecked((int)0xFFFFFFFF) : (UiWindow.Skinned ? unchecked((int)0xFFC9D2E0) : UiTheme.TextDim), UiAlign.Center, sel));
                 int n = Badge != null ? Badge(i) : 0;
                 if (n > 0)
                 {

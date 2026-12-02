@@ -31,7 +31,7 @@ public static class BagRules
 {
     // 가방 상수(Definitions.xlsx Const 표)가 어긋나면 컴파일이 멈춘다(상수 나눗셈): 저장 상태가 끝까지 늘린 칸 수를 담을 수 있고(PlayerState.MaxItems),
     // 확장이 한 번에 BagExpandSlots(1 이상)칸씩 정확히 MaxInventorySlots 에 닿는다.
-    private const int LimitsMatch = 1 / (PlayerState.MaxItems >= GameConsts.MaxInventorySlots && GameConsts.BagExpandSlots > 0
+    private const int LimitsMatch = 1 / (PlayerState.MaxItems >= GameConsts.MaxInventorySlots + PlayerState.NoSlotReserve && GameConsts.BagExpandSlots > 0
         && GameConsts.MaxInventorySlots >= GameConsts.BaseInventorySlots && (GameConsts.MaxInventorySlots - GameConsts.BaseInventorySlots) % GameConsts.BagExpandSlots == 0 ? 1 : 0);
 
     /// <summary>끝까지 늘렸을 때의 단계.</summary>

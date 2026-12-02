@@ -10,6 +10,7 @@ namespace Core.Ui
         /// <summary>아이템/스킬 칸의 틀. 빈 칸은 안쪽이 파인 느낌, 찬 칸은 등급색 안쪽 빛과 모서리 광택.</summary>
         public static void SlotFrame(IUiCanvas c, UiRect r, bool filled, int grade, float radius = 5)
         {
+            if (UiWindow.Skinned) { UiSkin.Slot(c, r, filled, grade, radius); return; }
             c.Fill(r.Offset(0, 1), unchecked((int)0x50000000), radius);
             c.Gradient(r, unchecked((int)0xFF0A0D12), unchecked((int)0xFF191F28), radius);                // 파인 바탕(위가 더 어둡다)
             if (filled)

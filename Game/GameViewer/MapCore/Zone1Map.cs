@@ -101,6 +101,8 @@ public static class Zone1Map
 
     /// <summary>존 1 의 집(이끼 지붕 목조집 house_k5) 두 채: 마을 광장 북동쪽 길가(마을 빈터 안쪽)의 죽림 노인 하오의 집, 대나무 숲 쉼터 북쪽의 대나무 숲지기 린의 집. 놓는 점은 집 아래쪽 가운데이고,
     /// NPC 는 집 문 앞 (놓는 점 + (0, 3.4))에 선다(NPC 하오 (150, 65.4), 린 (606, 219)). 월드는 y 순서로 그려서 NPC 의 y 가 집보다 커야 NPC 가 집에 가려지지 않는다.</summary>
+    /// <summary>잡화 상인 도의 집(붉은 지붕 house_k1): 마을 광장 가까이이며 문 앞 (놓는 점 + (0, 3.4))에 도(140, 134.5)가 선다. 예전 가판 그림은 바닥에 붙어 보이지 않아 집으로 바꿨다.</summary>
+    internal const float MerchantHouseX = 140f, MerchantHouseY = 131.1f;
     internal static readonly (float X, float Y, bool Flip)[] Houses = { (150f, 62f, false), (606f, 215.6f, true) };
 
     /// <summary>훈련교관 뒤의 훈련소(training_yard 존 1, training_camp 존 2): 건물과 마당이 한 장인 그림이다(가로 약 24 단위). 그림 속 바닥은 흙/돌이라 아래 타일도 흙(StampDirt)으로 깔고,
@@ -303,19 +305,18 @@ public static class Zone1Map
     {
         const int W = 500, H = 500; const float ts = 2f;
         MapFile m = MapFile.Create(ZoneId, W, H, ts, Grass);
-        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_s_grass", Color = 0xaab550, Priority = 4 });
-        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_s_meadow", Color = 0x909854, Priority = 5 });
-        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_s_dirt", Color = 0xc8a771, Priority = 2 });
-        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_s_stone", Color = 0x8e875f, Priority = 3 });
-        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_k_sand", Color = 0xb59a6e, Priority = 1 });
-        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_k_water", Color = 0x325d62, Blocked = true, Priority = 0 });
-        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_k_bridge", Color = 0x5d4d3d, Priority = 9, Blend = false });
-        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_s_forest", Color = 0x60662e, Priority = 3 });
-        m.TileDefs.Add(new TileDef { Id = Blossom, Name = "petal floor", Sprite = "tile_s_petal", Color = 0x4a5e37, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_s_grass", Color = 0x768a1f, Priority = 4 });
+        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_s_meadow", Color = 0x94ab34, Priority = 5 });
+        m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_s_dirt", Color = 0x6a4d2e, Priority = 2 });
+        m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_s_stone", Color = 0x9a8b5e, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_k_sand", Color = 0xb7955a, Priority = 1 });
+        m.TileDefs.Add(new TileDef { Id = Water, Name = "water", Sprite = "tile_k_water", Color = 0x236278, Blocked = true, Priority = 0 });
+        m.TileDefs.Add(new TileDef { Id = Bridge, Name = "bridge", Sprite = "tile_k_bridge", Color = 0x705439, Priority = 9, Blend = false });
+        m.TileDefs.Add(new TileDef { Id = Forest, Name = "forest floor", Sprite = "tile_s_forest", Color = 0x4d6714, Priority = 3 });
+        m.TileDefs.Add(new TileDef { Id = Blossom, Name = "petal floor", Sprite = "tile_s_petal", Color = 0x5b6c27, Priority = 3 });
         AddTemplates(m, atlas);
         AddSpringTemplates(m, atlas);
         AddTraining(m, atlas, "training_yard");
-        AddShop(m, atlas, "shop_general");                                                                  // 잡화 상인 도의 가판(NPC 뒤)
         AddBambooTemplates(m, atlas);
 
         // ---- 도로, 강, 호수
@@ -384,9 +385,8 @@ public static class Zone1Map
         void Obj(string tpl, float x, float y, float rot = 0f, bool flip = false) { m.Objects.Add(new MapObject { Template = tpl, X = x, Y = y, Rotation = rot, Flip = flip }); }
         Obj("training_yard", TrainingX, TrainingY);
         foreach ((float X, float Y, bool Flip) h in Houses) Obj("house_k5", h.X, h.Y, 0, h.Flip);                  // 집은 두 채뿐이고, 집마다 그 앞에 NPC 가 선다(Houses 설명)
-        Obj("shop_general", 140, 132.4f);                                                                     // 잡화 상인 도(140, 134.5) 바로 뒤
+        Obj("house_k1", MerchantHouseX, MerchantHouseY);                                                   // 잡화 상인 도의 집(붉은 지붕): 문 앞 (140, 134.5)에 도가 선다
         StampHouses(m);                                                                                       // 마을 집은 흙 위에 선다
-        StampDirtShape(m, 140f, 131.6f, 6.5f, 3.2f);                                                         // 잡화 상인 가판(건물이 그림에 들어 있다)도 흙 위에 선다
         Obj("well", 116, 86); Obj("sign", 124, 108); Obj("sign", 556, 556);
         Obj("crate", 72, 82); Obj("crate", 74.5f, 85f, 8f); Obj("crate", 158, 158); Obj("crate", 530, 566); Obj("crate", 585, 570, -10f); Obj("crate", 588, 632);
         for (int i = 0; i < 9; ++i) { double a = i * Math.PI * 2 / 9; Obj(i % 2 == 0 ? "rock_k1" : "rock_k2", 500f + (float)Math.Cos(a) * 15f, 300f + (float)Math.Sin(a) * 15f); }       // 고인돌 둥근 터(중앙 북쪽)

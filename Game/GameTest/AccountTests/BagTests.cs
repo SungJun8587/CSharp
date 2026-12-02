@@ -76,7 +76,7 @@ internal static class BagTests
 
         Program.Check("가방 규칙: 24 -> 30 -> 36 -> 42, 범위 밖은 보정", BagRules.MaxStep == 3 && BagRules.SlotsAt(0) == 24 && BagRules.SlotsAt(1) == 30 && BagRules.SlotsAt(3) == 42 && BagRules.SlotsAt(99) == 42 && BagRules.SlotsAt(-1) == 24);
         Program.Check("가방 규칙: 비용은 기본값 x 단계(50/100/150), 끝에서는 0", BagRules.CostToNext(0) == 50 && BagRules.CostToNext(1) == 100 && BagRules.CostToNext(2) == 150 && BagRules.CostToNext(3) == 0);
-        Program.Check("가방 규칙: 가장 큰 칸 수가 저장/통지 크기와 맞다", GameConsts.MaxInventorySlots == 42 && PlayerState.MaxItems >= GameConsts.MaxInventorySlots && ZcInventoryNotify.MaxEntries == (int)GameConsts.MaxInventorySlots && GameConsts.BagExpandCurrencyId == 3);
+        Program.Check("가방 규칙: 가장 큰 칸 수가 저장/통지 크기와 맞다", GameConsts.MaxInventorySlots == 42 && PlayerState.MaxItems >= GameConsts.MaxInventorySlots + PlayerState.NoSlotReserve && ZcInventoryNotify.MaxEntries == (int)GameConsts.MaxInventorySlots + PlayerState.NoSlotReserve && GameConsts.BagExpandCurrencyId == 3);
 
         ZcInventoryNotify n = new ZcInventoryNotify { Count = 1, BagStep = 2, ItemIds = new uint[] { 1001 }, Counts = new uint[] { 3 } };
         byte[] nb = new byte[ZcInventoryNotify.Size];

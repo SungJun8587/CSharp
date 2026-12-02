@@ -1,5 +1,5 @@
 ﻿//***************************************************************************
-// ItemGlyph.cs : 아이템 종류별 작은 그림(물약 병 / 귀환 주문서 / 장비 / 등급 색 보석).
+// ItemGlyph.cs : 아이템 종류별 작은 그림(그림 파일이 있으면 그 그림, 없으면 물약 병 / 귀환 주문서 / 장비 / 등급 색 보석을 코드로 그린다).
 //***************************************************************************
 using System;
 using System.Drawing;
@@ -12,6 +12,16 @@ namespace GameViewer.App.Render
         /// <summary>아이템 종류별 그림(물약 병/주문서/장비/보석). (cx, cy)가 그림의 가운데, r 은 기준 크기. 바닥 아이템, 줍기 연출, 획득 알림이 같이 쓴다.</summary>
         public static void Draw(IGfx g, Resources _res, uint id, GameViewer.Core.Ui.ItemInfo info, int grade, float cx, float cy, float r)
         {
+            Bitmap art = ItemIcons.Get(id);          // 그림 파일이 있는 아이템(물약/캡슐/강화 재료)은 가방 칸과 같은 그림으로 그린다
+            if (art != null)
+            {
+                float side = r * 2.3f;
+                var old = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(art, cx - side / 2f, cy - side / 2f, side, side);
+                g.InterpolationMode = old;
+                return;
+            }
             if (BambooArt.Is(id)) { BambooArt.Draw(g, _res, id, cx, cy, r * 1.05f, Environment.TickCount); return; }
             if (ExpPotionArt.Is(id)) { ExpPotionArt.Draw(g, _res, id, cx, cy, r * 1.0f, Environment.TickCount); return; }      // 영웅/판다 경험치 물약
             if (id == 1001 || id == 1002 || id == 1003 || id == 1005)

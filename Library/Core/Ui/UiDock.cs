@@ -93,17 +93,30 @@ namespace Core.Ui
         private int RowCount() { int r = 0; for (int i = 0; i < Items.Count; ++i) r = Math.Max(r, Items[i].Row + 1); return r; }
         private int ColOf(int i) { int c = 0; for (int k = 0; k < i; ++k) if (Items[k].Row == Items[i].Row) ++c; return c; }
         /// <summary>단추 영역의 크기(받침 판 여백 빼고).</summary>
+        // ---- 그림 틀(skin): 호스트가 UiIconKind.DockFrame 으로 그려 주는 틀 그림(583x408)에 격자 칸과 접기 손잡이를 맞춘다. 좌표는 틀 그림 기준.
+        public bool Skinned;                       // true 면 칸 자리/판/손잡이를 틀 그림 기준으로 계산한다(기본 false: 예전 코드 그림 판)
+        public float SkinScale = 0.5f;             // 틀 그림을 화면에 놓는 배율
+        private const float SkW = 583f, SkH = 408f, SkX0 = 59f, SkY0 = 69f, SkPX = 91.75f, SkPY = 96f, SkCell = 76f;   // 틀 크기, 첫 칸 위치, 칸 간격, 칸 한 변
+        private const float SkTrX = 521f, SkTrY = 51f, SkTrW = 32f, SkTrH = 308f, SkKnX = 540f, SkKnY = 212f, SkKnR = 23f;   // 오른쪽 홈(손잡이 영역)과 그 안의 금 단추
+        private float PanelX(float sw) { return sw - Margin - SkW * SkinScale; }
+        private float SkinAway() { return Collapsible ? Eased() * (SkW * SkinScale + Margin + 6f) : 0f; }     // 접히면 판 전체가 화면 밖으로 미끄러진다(손잡이는 화면 가장자리의 코드 그림 막대가 맡는다)
+
         public float GridWidth() { int n = Grid() ? Columns : Items.Count; return n * Size + Math.Max(0, n - 1) * Gap; }
-        public float GridHeight() { int r = Grid() ? Math.Max(1, RowCount()) : 1; return r * Size + (r - 1) * Gap; }
+        public float GridHeight() { if (Skinned) return SkH * SkinScale; int r = Grid() ? Math.Max(1, RowCount()) : 1; return r * Size + (r - 1) * Gap; }
         private float RowWidth() { return GridWidth(); }
         private float RightEdge(float sw) { return sw - Margin - (Collapsible ? HandleW + HandleGap : 0f); }
         private float Eased() { float s = _slide; return s * s * (3f - 2f * s); }
 
         /// <summary>펴진 상태에서 단추 줄(받침 판 포함)의 왼쪽 끝. 접기/펴기 미끄러짐과 상관없이 같은 값이라 재화 줄 같은 옆 요소가 흔들리지 않는다.</summary>
-        public float LeftEdge(float screenWidth) { return RightEdge(screenWidth) - RowWidth() - (Grid() ? TrayPad : 0f); }
+        public float LeftEdge(float screenWidth) { if (Skinned) return PanelX(screenWidth); return RightEdge(screenWidth) - RowWidth() - (Grid() ? TrayPad : 0f); }
 
         public UiRect RectOf(int i, float screenWidth)
         {
+            if (Skinned)
+            {
+                float k = SkinScale;
+                return new UiRect(PanelX(screenWidth) + SkinAway() + (SkX0 + ColOf(i) * SkPX) * k, Top + (SkY0 + Items[i].Row * SkPY) * k, SkCell * k, SkCell * k);
+            }
             int col = Grid() ? ColOf(i) : i, row = Grid() ? Items[i].Row : 0;
             float x = RightEdge(screenWidth) - RowWidth() + col * (Size + Gap);
             float away = Collapsible ? Eased() * (RowWidth() + Margin + HandleW + HandleGap + 2 * TrayPad) : 0f;     // 완전히 접히면 화면 밖(손잡이만 남는다)
@@ -111,12 +124,16 @@ namespace Core.Ui
         }
 
         /// <summary>접기/펴기 손잡이 자리(Collapsible 일 때만 의미 있다).</summary>
-        public UiRect HandleRect(float screenWidth) { return new UiRect(screenWidth - Margin - HandleW, Top, HandleW, GridHeight()); }
+        public UiRect HandleRect(float screenWidth)
+        {
+            if (Skinned && _slide <= 0f) { float k = SkinScale; return new UiRect(PanelX(screenWidth) + SkTrX * k - 2f, Top + SkTrY * k, SkTrW * k + 4f, SkTrH * k); }       // 펴진 판: 그림의 오른쪽 홈이 손잡이
+            if (Skinned) { float k = SkinScale; return new UiRect(screenWidth - Margin - (SkTrW + 12f) * k, Top + (SkTrY - 6f) * k, (SkTrW + 12f) * k, (SkTrH + 12f) * k); }       // 미끄러지는 중/접힌 상태: 같은 홈 그림을 화면 가장자리에 놓는다
+            return new UiRect(screenWidth - Margin - HandleW, Top, HandleW, GridHeight()); }
         public bool HandleAt(float x, float y, float screenWidth) { return Visible && Collapsible && HandleRect(screenWidth).Contains(x, y); }
 
         public int IndexAt(float x, float y, float screenWidth)
         {
-            if (!Visible) return -1;
+            if (!Visible || (Skinned && _slide >= 1f)) return -1;                    // 틀 그림 판은 접히면 칸이 화면 가장자리에 걸쳐 있어서 누름 판정을 끈다
             for (int i = 0; i < Items.Count; ++i) if (RectOf(i, screenWidth).Contains(x, y)) return i;
             return -1;
         }
@@ -134,6 +151,12 @@ namespace Core.Ui
 
         private void DrawTrays(IUiCanvas c, float screenWidth)
         {
+            if (Skinned)                                                          // 틀 그림 판: 호스트가 그린다(접혀도 오른쪽 홈은 화면 가장자리에 남는다)
+            {
+                if (!Grid() || Items.Count == 0) return;
+                c.Icon(UiIconKind.DockFrame, 0, new UiRect(PanelX(screenWidth) + SkinAway(), Top, SkW * SkinScale, SkH * SkinScale), 0);
+                return;
+            }
             if (!Grid() || Items.Count == 0 || _slide >= 1f) return;
             float x = RightEdge(screenWidth) - RowWidth() + Eased() * (RowWidth() + Margin + HandleW + HandleGap + 2 * TrayPad);
             UiRect t = new UiRect(x - TrayPad, Top - TrayPad, RowWidth() + 2 * TrayPad, GridHeight() + 2 * TrayPad);
@@ -184,26 +207,42 @@ namespace Core.Ui
             c.Stroke(gem, unchecked((int)0xFF3A2A0C), 0.8f, 2.5f);
         }
 
+        /// <summary>색의 투명도에 k(0..1)를 곱한다.</summary>
+        private static int Fade(int argb, float k)
+        {
+            if (k >= 1f) return argb;
+            int a = (int)(((argb >> 24) & 255) * (k < 0f ? 0f : k));
+            return (a << 24) | (argb & 0xFFFFFF);
+        }
+
         private void DrawHandle(IUiCanvas c, float screenWidth)
         {
             UiRect r = HandleRect(screenWidth);
             float hv = HandleHover ? 1f : 0f;
-            c.Fill(r.Offset(0, 3f), unchecked((int)0x60000000), 8);
-            c.Gradient(r, Mix(unchecked((int)0xF23A4458), unchecked((int)0xF2566480), hv), Mix(unchecked((int)0xF2121722), unchecked((int)0xF2222A3A), hv), 8);
-            c.Gradient(new UiRect(r.X + 2, r.Y + 2, r.W - 4, r.H * 0.4f), unchecked((int)0x34FFFFFF), unchecked((int)0x04FFFFFF), 6);
-            c.Stroke(r, unchecked((int)0xFF07090E), 2f, 8);
-            c.Stroke(r.Inset(1.5f, 1.5f, 1.5f, 1.5f), HandleHover ? UiTheme.Gold : unchecked((int)0xFFB8924A), 1.2f, 6.5f);
+            bool baked = Skinned && _slide <= 0f;                            // 펴진 틀 그림 판: 홈과 테두리는 판 그림에 있고, 금 단추만 코드가 그린다
+            float fa = 1f;
+            if (Skinned && !baked) c.Icon(UiIconKind.DockFrame, 1, r, 0);    // 미끄러지는 중/접힌 상태: 판 그림의 홈과 같은 그림(id 1)을 화면 가장자리에 그린다. 모양이 펴진 상태와 똑같다
+            else if (!Skinned)
+            {
+                c.Fill(r.Offset(0, 3f), unchecked((int)0x60000000), 8);
+                c.Gradient(r, Mix(unchecked((int)0xF23A4458), unchecked((int)0xF2566480), hv), Mix(unchecked((int)0xF2121722), unchecked((int)0xF2222A3A), hv), 8);
+                c.Gradient(new UiRect(r.X + 2, r.Y + 2, r.W - 4, r.H * 0.4f), unchecked((int)0x34FFFFFF), unchecked((int)0x04FFFFFF), 6);
+                c.Stroke(r, unchecked((int)0xFF07090E), 2f, 8);
+                c.Stroke(r.Inset(1.5f, 1.5f, 1.5f, 1.5f), HandleHover ? UiTheme.Gold : unchecked((int)0xFFB8924A), 1.2f, 6.5f);
+            }
             // 가운데 둥근 금 단추(그 안에 화살표): 펴져 있으면 오른쪽(밀어 넣기), 접혀 있으면 왼쪽(꺼내기). 접혀 있을 땐 살짝 숨 쉬어 눈에 띈다.
             float dir = _collapsed ? -1f : 1f, cx = r.CenterX, cy = r.CenterY;
+            if (baked) { cx = PanelX(screenWidth) + SkKnX * SkinScale; cy = Top + SkKnY * SkinScale; }
+            else if (Skinned) { cx = r.X + (SkKnX - (SkTrX - 6f)) * SkinScale; cy = Top + SkKnY * SkinScale; }
             float breath = _collapsed ? 0.5f + 0.5f * (float)Math.Sin(_lastMs / 350.0) : 0f;
-            float d = 16f; UiRect kn = new UiRect(cx - d / 2, cy - d / 2, d, d);
-            if (_collapsed) c.Fill(new UiRect(kn.X - 3, kn.Y - 3, d + 6, d + 6), UiTheme.WithAlpha(UiTheme.Gold, (int)(30 + 60 * breath)), d / 2 + 3);
-            c.Fill(kn.Offset(0, 1.5f), unchecked((int)0x90000000), d / 2);
-            c.Gradient(kn, HandleHover ? unchecked((int)0xFFFFF0B8) : unchecked((int)0xFFF0CC70), unchecked((int)0xFF9A7428), d / 2);
-            c.Stroke(kn, unchecked((int)0xFF3A2A0C), 1f, d / 2);
+            float d = Skinned ? SkKnR * SkinScale * 2f : 16f; UiRect kn = new UiRect(cx - d / 2, cy - d / 2, d, d);
+            if (_collapsed) c.Fill(new UiRect(kn.X - 3, kn.Y - 3, d + 6, d + 6), Fade(UiTheme.WithAlpha(UiTheme.Gold, (int)(30 + 60 * breath)), fa), d / 2 + 3);
+            c.Fill(kn.Offset(0, 1.5f), Fade(unchecked((int)0x90000000), fa), d / 2);
+            c.Gradient(kn, Fade(HandleHover ? unchecked((int)0xFFFFF0B8) : unchecked((int)0xFFF0CC70), fa), Fade(unchecked((int)0xFF9A7428), fa), d / 2);
+            c.Stroke(kn, Fade(unchecked((int)0xFF3A2A0C), fa), 1f, d / 2);
             float ah = 4.6f, aw = 2.8f;
-            c.Line(cx - dir * aw + dir * 0.8f, cy - ah, cx + dir * aw + dir * 0.8f, cy, unchecked((int)0xFF2A1C06), 2.2f);
-            c.Line(cx + dir * aw + dir * 0.8f, cy, cx - dir * aw + dir * 0.8f, cy + ah, unchecked((int)0xFF2A1C06), 2.2f);
+            c.Line(cx - dir * aw + dir * 0.8f, cy - ah, cx + dir * aw + dir * 0.8f, cy, Fade(unchecked((int)0xFF2A1C06), fa), 2.2f);
+            c.Line(cx + dir * aw + dir * 0.8f, cy, cx - dir * aw + dir * 0.8f, cy + ah, Fade(unchecked((int)0xFF2A1C06), fa), 2.2f);
             if (HandleHover)
             {
                 string label = _collapsed ? "창 버튼 펴기" : "창 버튼 접기", hk = HandleHotkey ?? "";

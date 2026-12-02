@@ -28,6 +28,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private readonly LevelData _levels;
     private readonly CurrencyData _currencies;
     private readonly ConsumableData _consumables;
+
+    private bool IsNoSlotItem(uint itemId) => _consumables.Find(itemId)?.NoSlot == true;
     private readonly CombatPowerData _combatPower;
     private readonly PetData _pets;
     private readonly NpcData _npcs;
@@ -363,6 +365,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
         ZonePlayer player = new ZonePlayer(charId, clientSessionId, this, hero.Id);
         player.Name = charName ?? "";
+        player.Inventory.NoSlot = IsNoSlotItem;                 // 일반 물약 등은 가방 칸을 차지하지 않는다(복원 전에 연결해야 복원 때도 칸을 세지 않는다)
         player.SetSpawnPos(_spawnPos);              // 죽으면 존의 기본 리스폰 위치에서 부활한다
         player.SetStartPos(startPos);
         player.SetSpeed(hero.Speed);

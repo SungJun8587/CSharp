@@ -578,12 +578,12 @@ public static class Program
         foreach (TileDef d in m.TileDefs) Check(d.Sprite.StartsWith("tile_"), "tile " + d.Name + " names a sprite");
         foreach (ObjectTemplate t in m.Templates.Values) Check(t.Sprite.Length > 0, "template " + t.Name + " names a sprite");
 
-        // 집은 이끼 지붕 집(house_k5) 두 채뿐이고, 집마다 문 앞(아래쪽 3.4 단위)에 NPC 가 선다: 죽림 노인 하오 (150, 65.4), 대나무 숲지기 린 (606, 219)
+        // 집은 이끼 지붕 집(house_k5) 두 채와 잡화 상인 도의 붉은 지붕 집(house_k1) 한 채이고, 집마다 문 앞(아래쪽 3.4 단위)에 NPC 가 선다: 죽림 노인 하오 (150, 65.4), 대나무 숲지기 린 (606, 219), 잡화 상인 도 (140, 134.5)
         List<MapObject> houses1 = new List<MapObject>(); foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_")) houses1.Add(o);
-        Check(houses1.Count == 2 && houses1[0].Template == "house_k5" && houses1[1].Template == "house_k5", "zone 1 has exactly two houses of the moss-roof kind (" + houses1.Count + ")");
-        bool front1 = false, front1b = false; foreach (MapObject o in houses1) { if (Math.Abs(o.X - 150f) < 1f && Math.Abs(65.4f - o.Y - 3.4f) < 0.5f) front1 = true; if (Math.Abs(o.X - 606f) < 1f && Math.Abs(219f - o.Y - 3.4f) < 0.5f) front1b = true; }
-        Check(front1 && front1b, "each zone 1 house has its NPC standing in front, below its anchor");
-        CheckSolidBuildings(m, "zone 1", new[] { "house_k5", "training_yard" });
+        Check(houses1.Count == 3 && houses1[0].Template == "house_k5" && houses1[1].Template == "house_k5" && houses1[2].Template == "house_k1", "zone 1 has two moss-roof houses and the merchant house (" + houses1.Count + ")");
+        bool front1 = false, front1b = false, front1c = false; foreach (MapObject o in houses1) { if (Math.Abs(o.X - 150f) < 1f && Math.Abs(65.4f - o.Y - 3.4f) < 0.5f) front1 = true; if (Math.Abs(o.X - 606f) < 1f && Math.Abs(219f - o.Y - 3.4f) < 0.5f) front1b = true; if (Math.Abs(o.X - 140f) < 1f && Math.Abs(134.5f - o.Y - 3.4f) < 0.5f) front1c = true; }
+        Check(front1 && front1b && front1c, "each zone 1 house has its NPC standing in front, below its anchor");
+        CheckSolidBuildings(m, "zone 1", new[] { "house_k5", "house_k1", "training_yard" });
 
         // 존 1 은 봄 그림(tile_s_*, tree_s*, bush_s*)을 쓰고, 예전 둥근 나무/소나무/덤불/바위/바닥 그림은 템플릿에도 타일에도 없다
         HashSet<string> used1 = new HashSet<string>(); foreach (MapObject o in m.Objects) used1.Add(o.Template);

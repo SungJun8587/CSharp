@@ -1,5 +1,5 @@
 ﻿// ConsumableRows.cs : Consumable.json 의 행 형식. 엑셀 변환기가 만드는 파일(Generated)이 아니라 손으로 쓴 파일이다.
-// 시트 헤더(Hero.xlsx): Consumable(Id:uint[1..], Name:string, HpHeal:int[0..]?, MpHeal:int[0..]?, StatusId:uint?, CooldownMs:uint?, CooldownGroup:uint?, HotStatusId:uint?, HeroExp:uint?, PetExp:uint?, Teleport:bool?, Material:bool?).
+// 시트 헤더(Hero.xlsx): Consumable(Id:uint[1..], Name:string, HpHeal:int[0..]?, MpHeal:int[0..]?, StatusId:uint?, CooldownMs:uint?, CooldownGroup:uint?, HotStatusId:uint?, HeroExp:uint?, PetExp:uint?, Teleport:bool?, Material:bool?, NoSlot:bool?).
 using System.Collections.Generic;
 
 namespace Game.ZoneServer;
@@ -19,6 +19,7 @@ public sealed class ConsumableRow
     public uint CooldownMs { get; set; }        // 사용 뒤 재사용 대기
     public uint CooldownGroup { get; set; }     // 같은 번호끼리 재사용 대기를 공유 (0이면 이 아이템만)
     public bool Teleport { get; set; }          // 순간이동 캡슐(1). 효과 열은 모두 비운다
+    public bool NoSlot { get; set; }            // 칸 없음(1): 가방 칸을 차지하지 않고 따로 쌓인다(일반 물약)
     public bool Material { get; set; }          // 재료(1): 강화석/조각/보호권. 효과 열은 모두 비운다(쓸 수 없고 강화/승급에서 소모된다)
 }
 

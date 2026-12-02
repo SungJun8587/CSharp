@@ -19,7 +19,7 @@ namespace GameViewer.App.Render
         public NpcGuideHud(Resources res) { _res = res; }
 
         /// <summary>배너의 화면 영역(눌림 판정과 그리기가 같이 쓴다). 보스 돌진 배너와 같은 자리다.</summary>
-        public static RectangleF Rect(ViewState v) { return new RectangleF((v.Width - 420f) / 2f, 54f, 420f, 68f); }
+        public static RectangleF Rect(ViewState v) { return new RectangleF((v.Width - 420f) / 2f, Math.Max(54f, HudTopFrame.Inset + 8f), 420f, 68f); }
 
         public void Draw(IGfx g, ViewerSession s, ViewState v, long now)
         {
