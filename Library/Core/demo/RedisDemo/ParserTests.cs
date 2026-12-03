@@ -245,21 +245,21 @@ internal static class ParserTests
             check(ok, $"parser: 중첩 {arrays}단계는 {(allowed ? "허용" : "거부")}(일괄 입력과 한 바이트씩 입력이 같다)");
         }
 
-        // 큰 배열 선언: 새 상한은 4194304, 넘으면 거부. 선언만으로 큰 할당이 일어나지 않는다.
+        // 큰 배열 선언: 전체 값 상한은 200000 (루트 포함), 넘으면 거부. 선언만으로 큰 할당이 일어나지 않는다.
         {
             var p = new RedisParser();
             p.Feed(Encoding.ASCII.GetBytes("*5000\r\n"));
             check(p.TryParse(out _) == RedisParseResult.NeedMoreData, "parser: 원소 5000개 배열(예전 상한 초과)은 정상 진행");
 
             var pmax = new RedisParser();
-            pmax.Feed(Encoding.ASCII.GetBytes("*4194304\r\n:1\r\n"));
+            pmax.Feed(Encoding.ASCII.GetBytes("*199999\r\n:1\r\n"));
             long a0 = GC.GetAllocatedBytesForCurrentThread();
             RedisParseResult rmax = pmax.TryParse(out _);
             long allocated = GC.GetAllocatedBytesForCurrentThread() - a0;
             check(rmax == RedisParseResult.NeedMoreData && allocated < 1_000_000, $"parser: 최대 원소 수를 선언해도 대량 할당이 없다({allocated}B)");
 
             var pover = new RedisParser();
-            pover.Feed(Encoding.ASCII.GetBytes("*4194305\r\n"));
+            pover.Feed(Encoding.ASCII.GetBytes("*200000\r\n"));
             check(pover.TryParse(out _) == RedisParseResult.ProtocolError, "parser: 상한을 넘는 배열 선언은 거부");
         }
     }

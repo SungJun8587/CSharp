@@ -64,12 +64,15 @@ namespace GameViewer.Core.Ui
         /// <summary>이 NPC 가 지금 내줄 퀘스트가 있는가(NPC 를 눌렀을 때 이 창을 열지 대화창을 열지 가린다).</summary>
         public static bool HasOffers(UiQuestLog log, uint npcId) { return log.OffersOf(npcId).Count > 0; }
 
+        /// <summary>이 NPC 의 일 중 대화창이 필요한 것(바로 하지 않는 것)이 있는가.</summary>
+        public static bool HasDialogOffers(UiQuestLog log, uint npcId) { foreach (UiQuest q in log.OffersOf(npcId)) if (QuestQuick.NeedsDialog(q)) return true; return false; }
+
         private void Rebuild()
         {
             uint keep = _focus != 0 ? _focus : Current != null ? Current.Id : 0;
             _focus = 0;
             _offers = _log.OffersOf(_talk.Npc != null ? _talk.Npc.Id : 0);
-            _offers.RemoveAll(q => _hidden.Contains(q.Id));
+            _offers.RemoveAll(q => _hidden.Contains(q.Id) || (_talk.QuickQuests && !QuestQuick.NeedsDialog(q)));
             if (_offers.Count == 0) { _rows.Clear(); Close(); return; }
             int at = keep == 0 ? -1 : _offers.FindIndex(q => q.Id == keep);
             _index = at >= 0 ? at : Math.Min(_index, _offers.Count - 1);

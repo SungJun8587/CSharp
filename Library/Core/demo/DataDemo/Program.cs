@@ -51,7 +51,7 @@ public static class Program
         int outage = 0;
         for (int i = 0; i < 3; ++i)
         {
-            try { await db.WithConnectionAsync("t", (c, t) => Task.FromResult(1), CancellationToken.None); }
+            try { await db.QueryWithRetryAsync("t", (c, t) => Task.FromResult(1), CancellationToken.None); }
             catch (Exception e) when (!(e is CircuitOpenException)) { if (MySqlDb.IsOutage(e)) ++outage; else Console.WriteLine("  (not classified as outage: " + e.GetType().Name + " " + (e as MySqlException)?.Number + ")"); }
         }
         Check(outage == 3, "unreachable server counts as outage (3 of 3)");
@@ -59,7 +59,7 @@ public static class Program
 
         Stopwatch sw = Stopwatch.StartNew();
         bool rejected = false;
-        try { await db.WithConnectionAsync("t", (c, t) => Task.FromResult(1), CancellationToken.None); }
+        try { await db.QueryWithRetryAsync("t", (c, t) => Task.FromResult(1), CancellationToken.None); }
         catch (CircuitOpenException) { rejected = true; }
         Check(rejected && sw.ElapsedMilliseconds < 200 && m.Rejected == 1, "open circuit rejects immediately without connecting");
 
@@ -76,12 +76,12 @@ public static class Program
         MySqlConnectionStringBuilder b = new MySqlConnectionStringBuilder(cs) { MaximumPoolSize = 1, MinimumPoolSize = 0, ConnectionTimeout = 1, Pooling = true, ConnectionReset = false };
         DbMetrics m = new DbMetrics(new MetricRegistry(), 0, null, "t_pool");
         using MySqlDb pdb = new MySqlDb(b.ConnectionString, new RetryPolicy(maxAttempts: 1), m, new CircuitBreaker(2, 60_000), "pooltest");
-        Task<int> hold = pdb.WithConnectionAsync("hold", async (c, t) => { await using MySqlCommand q = new MySqlCommand("SELECT SLEEP(3)", c); await q.ExecuteScalarAsync(t); return 1; }, CancellationToken.None);
+        Task<int> hold = pdb.QueryWithRetryAsync("hold", async (c, t) => { await using MySqlCommand q = new MySqlCommand("SELECT SLEEP(3)", c); await q.ExecuteScalarAsync(t); return 1; }, CancellationToken.None);
         await Task.Delay(300);
         Exception? err = null;
         for (int i = 0; i < 3; ++i)
         {
-            try { await pdb.WithConnectionAsync("wait", (c, t) => Task.FromResult(1), CancellationToken.None); }
+            try { await pdb.QueryWithRetryAsync("wait", (c, t) => Task.FromResult(1), CancellationToken.None); }
             catch (Exception e) { err = e; }
         }
         await hold;
@@ -100,7 +100,7 @@ public static class Program
         {
             try
             {
-                await tdb.WithConnectionAsync("slow", async (c, t) =>
+                await tdb.QueryWithRetryAsync("slow", async (c, t) =>
                 {
                     ++attempts;
                     await using MySqlCommand q = new MySqlCommand("SELECT SLEEP(3)", c) { CommandTimeout = 1 };
@@ -378,7 +378,7 @@ public static class Program
     private static async Task TestMetrics(MySqlDb db, DbMetrics m, List<string> slowLog)
     {
         long slow0 = m.Slow;
-        await db.WithConnectionAsync("t.slow", async (c, t) =>
+        await db.QueryWithRetryAsync("t.slow", async (c, t) =>
         {
             await using MySqlCommand q = new MySqlCommand("SELECT SLEEP(0.06)", c);
             return await q.ExecuteScalarAsync(t);

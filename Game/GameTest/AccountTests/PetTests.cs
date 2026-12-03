@@ -104,12 +104,12 @@ internal static class PetTests
         st.Pets.Add(new PetRecord { Tier = 1, Level = 3, Exp = 40 });
         st.Pets.Add(new PetRecord { Tier = 2, Level = 1, Exp = 0 });
         byte[] buf = new byte[ZoneStateSave.PacketSize];
-        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize));
+        Program.Check("판다 저장: 크기(우편 블록 앞까지 760)", ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize + PlayerState.VersionBlockSize));
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
         PlayerState back = got.State;
         Program.Check("판다 저장: 와이어 왕복", ok && back.EquippedPet == 2 && back.Pets.Count == 2 && back.Pets[0].Tier == 1 && back.Pets[0].Level == 3 && back.Pets[0].Exp == 40);
-        int petCountPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12) - 4 - PlayerState.MaxPets * 8 + 1;       // 펫 블록은 구매 기록/패키지 블록 앞이다
+        int petCountPos = buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize + PlayerState.VersionBlockSize) - PlayerState.MailBlockSize - (4 + PlayerState.MaxPackages * 8) - (4 + PlayerState.MaxShopLimits * 12) - 4 - PlayerState.MaxPets * 8 + 1;       // 펫 블록은 구매 기록/패키지 블록 앞이다
         buf[petCountPos] = 9;     // count > MaxPets
         Program.Check("판다 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
         ZcPetFeedNotify f = new ZcPetFeedNotify { FoodEntityId = 5, ItemId = 5001, Tier = 1, Level = 2, Gained = 4, Exp = 2, ExpToNext = 20, X = 1, Y = 2, ArriveMs = 300 };

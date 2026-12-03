@@ -135,9 +135,9 @@ namespace GameViewer.Tests
             QuestRow first = d.FindQuest(1);
             T.Check(first != null && first.Name == "죽림의 첫 인사" && first.AutoStart && first.AutoComplete && first.Skippable && !first.CanAbandon && first.Story.Length == 2, "quest 1: auto start/complete, skippable, two story pages");
             QuestRow daily1 = d.FindQuest(201);
-            T.Check(daily1 != null && daily1.IsDaily && daily1.CanAbandon && !daily1.AutoStart, "quest 201 is a daily quest taken from an NPC");
+            T.Check(daily1 != null && daily1.IsDaily && !daily1.CanAbandon && daily1.AutoStart, "quest 201 is a daily quest that starts by itself and cannot be abandoned");
             QuestRow side1 = d.FindQuest(341);
-            T.Check(side1 != null && side1.CanAbandon && side1.GiverNpcId == 3 && side1.TurnInNpcId == 3 && side1.PrereqId == 3 && side1.MinLevel == 3, "quest 341: side quest of NPC 3 after quest 3");
+            T.Check(side1 != null && side1.CanAbandon && side1.GiverNpcId == 3 && side1.TurnInNpcId == 0 && side1.PrereqId == 3 && side1.MinLevel == 3, "quest 341: side quest of NPC 3 after quest 3");
             QuestRow main1 = d.FindQuest(102);
             T.Check(main1 != null && !main1.CanAbandon && QuestRow.CategoryName(main1.Category) == "본편", "a main quest cannot be abandoned");
             bool equipReward = false, expReward = false, itemReward = false, currencyReward = false;
@@ -222,7 +222,7 @@ namespace GameViewer.Tests
             QuestViewBuilder.Build(log, d, cat, new List<QuestEntry>(), doneDaily, 10, true);
             T.Check(log.Find(201) == null, "a daily quest finished today is not open");
             QuestViewBuilder.Build(log, d, cat, new List<QuestEntry>(), done, 10, true);
-            T.Check(log.Find(201) != null && log.Find(201).Daily, "a daily quest is open again on a new day");
+            T.Check(log.Find(201) == null, "a daily quest that starts by itself is not listed as open (the server starts it on a new day)");
 
             // 건너뛰기: 건너뛸 수 있는 첫 걸음이 모두 끝나면 사라진다
             List<ushort> all = new List<ushort>();
@@ -626,8 +626,8 @@ namespace GameViewer.Tests
             aq.Objectives[0].Value = aq.Objectives[0].Count;
             T.Check(QuestGuide.SpotOf(aq, ko.ZoneId, d) == null, "a finished objective is not pointed to");
             aq.Objectives[0].Value = 0;
-            QuestRow turn = d.Quests.Find(q => q.TurnInNpcId != 0 && d.FindNpc(q.TurnInNpcId) != null);
-            T.Check(turn != null, "the table has a quest turned in at a known npc");
+            QuestRow turn = new QuestRow { Id = 102, Name = "turn-in test", TurnInNpcId = 1 };          // 표의 퀘스트는 모두 목표를 채우면 바로 완료되므로, 완료 NPC 가 있는 퀘스트는 직접 만든다
+            T.Check(d.FindNpc(turn.TurnInNpcId) != null, "the table has the npc used as a turn-in npc");
             UiQuest rq = new UiQuest { Id = turn.Id, Name = turn.Name, State = UiQuestState.Ready, TurnInNpcId = turn.TurnInNpcId };
             QuestSpot rs = QuestGuide.SpotOf(rq, 1, d); NpcRow tn = d.FindNpc(turn.TurnInNpcId);
             T.Check(rs != null && rs.NpcId == tn.Id && rs.X == tn.X && rs.Y == tn.Y && rs.Label == "완료하러 가기: " + tn.Name, "a finished quest points to its turn-in npc");

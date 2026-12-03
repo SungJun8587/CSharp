@@ -29,6 +29,12 @@ ZONE_MONSTERS = {
     25: ('Blob_Chicken', 'Idle', 0.2, False),           # 닭 요괴
     26: ('Flying_Pigeon', 'Idle', 0.2, False),          # 전령 비둘기
     101: ('Blob_GreenBlob', 'Idle', 0.2, True),         # 왕 슬라임(보스)
+    # 존 2 의 몬스터(월드맵 서식지에 보이는 아이콘). 모델은 Assets/sprites.json 의 template 과 같다.
+    5: ('Blob_Mushnub', 'Idle', 0.2, False),            # 독버섯
+    14: ('Blob_GreenSpikyBlob', 'Idle', 0.2, False),    # 폭탄 괴물
+    27: ('Blob_Pigeon', 'Idle', 0.2, False),            # 들비둘기
+    28: ('Blob_Birb', 'Idle', 0.2, False),              # 꼬마 새
+    29: ('Blob_PinkBlob', 'Idle', 0.2, False),          # 분홍 슬라임
 }
 
 

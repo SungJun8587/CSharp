@@ -9,7 +9,7 @@
 //   스폰: Spawn 표의 존 2 행과 같다(폭탄 괴물 14 / 들비둘기 27 / 꼬마 새 28 / 분홍 슬라임 29 / 독버섯 5, 보스 공터에 왕 슬라임 101).
 //   대나무 군락: 남서쪽 초원 끝(285, 858)의 타원 숲(존 1 의 군락과 다른 곳). 도로 W 끝에서 오솔길이 숲을 가로지르고 쉼터 공터에 대나무 장인 죽봉(NPC 6)이 있다.
 //   지역 이름: 약초 들판, 버섯 늪, 바위 언덕, 버섯 숲, 남서쪽 대나무 군락(미니맵/월드맵에 이름이 보이고 들어서면 알림).
-//   여름 느낌: 바닥은 tile_u_*(풀/꽃 핀 풀/흙/이끼 낀 돌/어두운 숲 바닥, 물가는 풀 섞인 진흙길), 나무는 푸른 활엽수 10종(tree_u)과 덤불 10종(bush_u)이다(Tools/AddSummerArt.py 가 Atlas 에 덧붙인다).
+//   여름 느낌: 바닥은 tile_u_*(풀/흙/이끼 낀 돌/어두운 숲 바닥, 물가는 풀 섞인 진흙길), 나무는 푸른 활엽수 8종(tree_u, 꽃 핀 벚꽃/흰꽃 나무 2종은 뺐다)과 덤불 10종(bush_u)이다(Tools/AddSummerArt.py 가 Atlas 에 덧붙인다).
 //   식생 그림: 소나무 7종(pine_k), 풀 3종(bush_k3..5), 바위 5종(rock_k)은 시트에서 잘라 Atlas 에 덧붙인 것이다(Tools/AddKoreanNatureArt.py). 가을 단풍나무(tree_k)와 노란 덤불(bush_k1, bush_k2)은 더 이상 쓰지 않지만 Atlas 에는 남아 있다.
 using System;
 using System.Collections.Generic;
@@ -27,7 +27,7 @@ public static class Zone2Map
 
     // 존 2 식생 그림(AddNatureTemplates). 이름 앞부분(pine_/tree_/bush_)은 그리기 코드의 바람 흔들림 규칙과 같다.
     private static readonly string[] Pines = { "pine_k1", "pine_k2", "pine_k3", "pine_k4", "pine_k5", "pine_k6", "pine_k7" };
-    private static readonly string[] Leafy = { "tree_u1", "tree_u2", "tree_u3", "tree_u4", "tree_u5", "tree_u6", "tree_u7", "tree_u8", "tree_u9", "tree_u10" };
+    private static readonly string[] Leafy = { "tree_u1", "tree_u2", "tree_u3", "tree_u4", "tree_u5", "tree_u6", "tree_u9", "tree_u10" };         // tree_u7(분홍)/tree_u8(흰색)은 꽃 핀 나무라 여름 맵에 쓰지 않는다
     private static readonly string[] Shrubs = { "bush_u1", "bush_u2", "bush_u3", "bush_u4", "bush_u5", "bush_u6", "bush_u7", "bush_u8", "bush_u9", "bush_u10" };
     private static readonly string[] Grasses = { "bush_k3", "bush_k4", "bush_k5" };
     private static readonly string[] Rocks = { "rock_k1", "rock_k2", "rock_k3", "rock_k4", "rock_k5" };
@@ -51,7 +51,7 @@ public static class Zone2Map
         };
         foreach (var p in pines) Add(Zone1Map.Tpl(p.N, a, p.W, p.H, 0.97f, p.Wt, p.R, true, Zone1Map.Circle(0, -0.4f, p.C)));
         // 여름 활엽수(tree_u*, 시트에서 잘라 Atlas 에 덧붙인 것: Tools/AddSummerArt.py)와 덤불(bush_u*). 크기는 그림에서 읽고, 충돌은 줄기 아래쪽의 작은 원이다.
-        for (int i = 1; i <= 10; ++i) Add(Zone1Map.Tpl("tree_u" + i, a, 7f, 8.5f, 0.97f, 1.2f, 2.6f, true, Zone1Map.Circle(0, -0.4f, 0.75f)));
+        for (int i = 1; i <= 10; ++i) if (i != 7 && i != 8) Add(Zone1Map.Tpl("tree_u" + i, a, 7f, 8.5f, 0.97f, 1.2f, 2.6f, true, Zone1Map.Circle(0, -0.4f, 0.75f)));
         for (int i = 1; i <= 10; ++i) { bool big = i <= 3; Add(Zone1Map.Tpl("bush_u" + i, a, 4.5f, 4f, 0.92f, 2f, big ? 1.9f : 1.3f, false, Zone1Map.Circle(0, -0.5f, big ? 1.1f : 0.8f))); }
         Add(Zone1Map.Tpl("bush_k3", a, 4.1f, 3.3f, 0.92f, 1.5f, 1.0f, false));                       // 풀 무더기(걸을 수 있다)
         Add(Zone1Map.Tpl("bush_k4", a, 5.4f, 3.6f, 0.92f, 1.5f, 1.2f, false));
@@ -78,6 +78,19 @@ public static class Zone2Map
 
     internal const float TrainingX = 69.6f, TrainingY = 525.4f;
 
+    /// <summary>들판 꽃의 색을 여름 들꽃으로 섞는다: 흰 꽃 약 4할, 노랑 3할, 연보라 1.5할, 분홍 1.5할(분홍만 많으면 봄 들판처럼 보인다). 칸 위치로만 정해 같은 씨앗이면 늘 같다.</summary>
+    private static void SummerFlowerMix(MapFile m)
+    {
+        for (int i = 0; i < m.Objects.Count; ++i)
+        {
+            MapObject o = m.Objects[i];
+            if (o.Template != "flowers_a" && o.Template != "flowers_b") continue;
+            int h = (int)((uint)(o.X * 7.31f + o.Y * 13.17f) * 2654435761u >> 24) % 100;        // 0..99, 위치에서 정해지는 값
+            if (o.Template == "flowers_b") o.Template = h < 30 ? "flowers_b" : (h < 70 ? "flowers_c" : "flowers_d");
+            else if (h < 25) o.Template = "flowers_c";
+        }
+    }
+
     private const ushort Grass = Zone1Map.Grass, Meadow = Zone1Map.Meadow, Dirt = Zone1Map.Dirt, Stone = Zone1Map.Stone, Sand = Zone1Map.Sand, Water = Zone1Map.Water, Bridge = Zone1Map.Bridge, Forest = Zone1Map.Forest;
 
     // 남서쪽 대나무 군락(존 1 의 군락과 다른 곳): 남서쪽 초원 끝의 타원 숲. 도로 W 의 끝에서 오솔길이 숲을 가로지르고 가운데 쉼터 공터에 숲지기가 산다.
@@ -101,7 +114,7 @@ public static class Zone2Map
         float cx0 = BambooNpcX - 4f, cy0 = BambooNpcY + 2f;
         Func<float, float, float> trailDist = (x, y) => Math.Min(Zone1Map.DistTo(trail, x, y), (float)Math.Sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0)) - (BambooClearingR - TrailHalf));
         m.Objects.RemoveAll(o => o.Template.StartsWith("bamboo_"));
-        string[] cleared = Join(new[] { "stump", "log", "flowers_a", "flowers_b", "mushrooms" }, Pines, Leafy, Shrubs, Grasses, Rocks);
+        string[] cleared = Join(new[] { "stump", "log", "flowers_a", "flowers_b", "flowers_c", "flowers_d", "mushrooms" }, Pines, Leafy, Shrubs, Grasses, Rocks);
         m.Objects.RemoveAll(o => Array.IndexOf(cleared, o.Template) >= 0 && (InBamboo(o.X, o.Y, ts, seed) || trailDist(o.X, o.Y) < TrailHalf + 2.2f));
         m.Objects.RemoveAll(o => (o.Template == "tuft" || o.Template == "mushrooms") && trailDist(o.X, o.Y) < TrailHalf);
         float x0 = BambooX - BambooRx * 1.3f, x1 = BambooX + BambooRx * 1.3f, y0 = BambooY - BambooRy * 1.3f, y1 = BambooY + BambooRy * 1.3f;
@@ -156,7 +169,7 @@ public static class Zone2Map
         const int W = 500, H = 500; const float ts = 2f;
         MapFile m = MapFile.Create(ZoneId, W, H, ts, Grass);
         m.TileDefs.Add(new TileDef { Id = Grass, Name = "grass", Sprite = "tile_u_grass", Color = 0x9bb518, Priority = 4 });
-        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_u_meadow", Color = 0x64771f, Priority = 5 });
+        m.TileDefs.Add(new TileDef { Id = Meadow, Name = "meadow", Sprite = "tile_u_grass", Color = 0x9bb518, Priority = 5 });
         m.TileDefs.Add(new TileDef { Id = Dirt, Name = "dirt", Sprite = "tile_u_dirt", Color = 0xbda047, Priority = 2 });
         m.TileDefs.Add(new TileDef { Id = Stone, Name = "stone", Sprite = "tile_u_stone", Color = 0xa1936e, Priority = 3 });
         m.TileDefs.Add(new TileDef { Id = Sand, Name = "sand", Sprite = "tile_u_trail", Color = 0xd4aa61, Priority = 1 });
@@ -294,11 +307,12 @@ public static class Zone2Map
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 1000, MaxY = 1000, Density = 1.15f, Seed = seed * 13 + 7,
             Reject = (x, y) => reject(x, y) || hillZone(x, y) || marshZone(x, y) || gladeZone(x, y) || groveAt(x, y) < 0.68f, Only = Join(Pines, Leafy, Shrubs) }));
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 0, MinY = 0, MaxX = 1000, MaxY = 1000, Density = 0.2f, Seed = seed * 13 + 8,
-            Reject = (x, y) => reject(x, y) || hillZone(x, y) || marshZone(x, y) || gladeZone(x, y) || groveAt(x, y) >= 0.68f, Only = new[] { "pine_k3", "pine_k5", "tree_u7", "tree_u8", "tree_u9", "tree_u10", "bush_u8", "bush_u9", "bush_u10" } }));
-        // 서쪽 약초 들판: 꽃 가득
-        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 20, MinY = 20, MaxX = 430, MaxY = 980, Density = 1.6f, Seed = seed * 13 + 9,
+            Reject = (x, y) => reject(x, y) || hillZone(x, y) || marshZone(x, y) || gladeZone(x, y) || groveAt(x, y) >= 0.68f, Only = new[] { "pine_k3", "pine_k5", "tree_u5", "tree_u6", "tree_u9", "tree_u10", "bush_u8", "bush_u9", "bush_u10" } }));
+        // 서쪽 약초 들판: 꽃은 드문드문(여름 풀밭), 풀숲은 촘촘히
+        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 20, MinY = 20, MaxX = 430, MaxY = 980, Density = 0.3f, Seed = seed * 13 + 9,
             Reject = (x, y) => reject(x, y) || m.TileAt((int)(x / ts), (int)(y / ts)) != Meadow, Only = new[] { "flowers_a", "flowers_b" } }));
-        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 20, MinY = 20, MaxX = 430, MaxY = 980, Density = 0.35f, Seed = seed * 13 + 18,
+        SummerFlowerMix(m);
+        m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 20, MinY = 20, MaxX = 430, MaxY = 980, Density = 0.9f, Seed = seed * 13 + 18,
             Reject = (x, y) => reject(x, y) || m.TileAt((int)(x / ts), (int)(y / ts)) != Meadow, Only = Grasses }));
         // 버섯 늪: 버섯, 그루터기, 통나무, 덤불, 마른 나무
         m.Objects.AddRange(ForestFill.Fill(m, new FillRules { MinX = 540, MinY = 600, MaxX = 1000, MaxY = 1000, Density = 1.5f, Seed = seed * 13 + 10,

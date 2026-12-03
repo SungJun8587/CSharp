@@ -11,7 +11,9 @@ public static class PlayerStateCopy
     {
         PlayerState c = new PlayerState
         {
-            CharId = s.CharId, HeroId = s.HeroId, HasVitals = s.HasVitals, Hp = s.Hp, Mp = s.Mp,
+            OwnershipEpoch = s.OwnershipEpoch,
+            SaveRevision = s.SaveRevision,
+            Interim = s.Interim, CharId = s.CharId, HeroId = s.HeroId, HasVitals = s.HasVitals, Hp = s.Hp, Mp = s.Mp,
             ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp, Rank = s.Rank, Merit = s.Merit, BagStep = s.BagStep,
         };
         foreach (KeyValuePair<uint, uint> kv in s.Wallet)

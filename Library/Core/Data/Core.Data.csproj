@@ -14,10 +14,11 @@
   <!-- MySqlConnector NuGet이 없는 환경에서는 -p:SkipMySql=true 로 MySQL 의존 파일(MySqlDb.cs, MigrationRunner.cs)을 빼고 빌드한다(SqlBuilder, SqlScript, DbMetrics 등 순수 코드는 그대로 쓸 수 있다). -->
   <ItemGroup Condition="'$(SkipMySql)' == 'true'">
     <Compile Remove="MySqlDb.cs" />
+    <Compile Remove="OperationLedger.cs" />
     <Compile Remove="MigrationRunner.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="MySqlConnector" Version="3.0.0" />
+  <ItemGroup Condition="'$(SkipMySql)' != 'true'">
+    <PackageReference Include="MySqlConnector" Version="$(CoreMySqlConnectorVersion)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -27,6 +27,23 @@ public sealed class CircuitBreaker
     private long _openedAtMs;
     private bool _probing;
     private long _probeStartedMs;
+    private long _generation;
+    private long _probeId;
+
+    public readonly struct Permit
+    {
+        internal readonly CircuitBreaker Owner;
+        internal readonly long Generation;
+        internal readonly long ProbeId;
+        private readonly Completion? _completion;
+        private sealed class Completion { internal int Done; }
+        internal bool TryComplete() => _completion != null && System.Threading.Interlocked.Exchange(ref _completion.Done, 1) == 0;
+        internal Permit(CircuitBreaker owner, long generation, long probeId)
+        { Owner = owner; Generation = generation; ProbeId = probeId; _completion = new Completion(); }
+    }
+
+    private bool Matches(Permit p) => ReferenceEquals(p.Owner, this) && p.Generation == _generation &&
+        (_state == CircuitState.Closed ? p.ProbeId == 0 : _state == CircuitState.HalfOpen && _probing && p.ProbeId == _probeId);
 
     public CircuitBreaker(int failureThreshold = 5, int openMs = 10_000, Func<long>? clock = null)
     {
@@ -50,12 +67,16 @@ public sealed class CircuitBreaker
     }
 
     /// <summary>호출해도 되는지. true면 호출 뒤 <see cref="OnSuccess"/>나 <see cref="OnFailure"/> 중 하나를 반드시 부른다.</summary>
-    public bool TryAllow()
+    public bool TryAllow(out Permit permit)
     {
         lock (_lock)
         {
+            permit = default;
             if (_state == CircuitState.Closed)
+            {
+                permit = new Permit(this, _generation, 0);
                 return true;
+            }
             if (_state == CircuitState.Open)
             {
                 if (_clock() - _openedAtMs < _openMs)
@@ -69,39 +90,42 @@ public sealed class CircuitBreaker
                 return false;
             _probing = true;
             _probeStartedMs = now;
+            permit = new Permit(this, _generation, ++_probeId);
             return true;
         }
     }
 
     /// <summary>성공을 보고한다. 이미 열린 뒤에 늦게 도착한 성공(열리기 전에 시작한 호출)은 무시한다 — 시험 호출 없이 닫히면 안 된다.</summary>
-    public void OnSuccess()
+    public void OnSuccess(Permit permit)
     {
         lock (_lock)
         {
-            if (_state == CircuitState.Open)
+            if (!Matches(permit) || !permit.TryComplete())
                 return;
             _failures = 0;
             _probing = false;
+            if (_state == CircuitState.HalfOpen) ++_generation;
             _state = CircuitState.Closed;
         }
     }
 
     /// <summary>호출이 성공도 실패도 아닌 경우(취소, 호출자 인자 오류 등). 상태는 그대로 두고 반열림 시험 호출 자리만 돌려준다.</summary>
-    public void OnNeutral()
+    public void OnNeutral(Permit permit)
     {
         lock (_lock)
-            _probing = false;
+            if (Matches(permit) && permit.TryComplete()) _probing = false;
     }
 
-    public void OnFailure()
+    public void OnFailure(Permit permit)
     {
         lock (_lock)
         {
-            if (_state == CircuitState.Open)
+            if (!Matches(permit) || !permit.TryComplete())
                 return;         // 열린 뒤에 늦게 도착한 실패로 열림 시간이 다시 시작되면 안 된다
             _probing = false;
             if (_state == CircuitState.HalfOpen || ++_failures >= _threshold)
             {
+                ++_generation;
                 _state = CircuitState.Open;
                 _openedAtMs = _clock();
                 _failures = 0;
@@ -115,34 +139,34 @@ public sealed class CircuitBreaker
     /// <summary>서킷을 거쳐 실행한다. 열려 있으면 <see cref="CircuitOpenException"/>. isFailure가 false를 돌려주는 예외는 실패로 세지 않고 그대로 던진다.</summary>
     public T Execute<T>(Func<T> action, Func<Exception, bool>? isFailure = null)
     {
-        if (!TryAllow())
+        if (!TryAllow(out Permit permit))
             throw new CircuitOpenException();
         try
         {
             T r = action();
-            OnSuccess();
+            OnSuccess(permit);
             return r;
         }
         catch (Exception ex)
         {
-            if ((isFailure ?? DefaultIsFailure)(ex)) OnFailure(); else OnNeutral();
+            if ((isFailure ?? DefaultIsFailure)(ex)) OnFailure(permit); else OnNeutral(permit);
             throw;
         }
     }
 
     public async Task<T> ExecuteAsync<T>(Func<Task<T>> action, Func<Exception, bool>? isFailure = null)
     {
-        if (!TryAllow())
+        if (!TryAllow(out Permit permit))
             throw new CircuitOpenException();
         try
         {
             T r = await action().ConfigureAwait(false);
-            OnSuccess();
+            OnSuccess(permit);
             return r;
         }
         catch (Exception ex)
         {
-            if ((isFailure ?? DefaultIsFailure)(ex)) OnFailure(); else OnNeutral();
+            if ((isFailure ?? DefaultIsFailure)(ex)) OnFailure(permit); else OnNeutral(permit);
             throw;
         }
     }

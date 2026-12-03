@@ -229,6 +229,7 @@ namespace Core.Ui
         public Func<int, UiTooltip> RowTooltip;
         /// <summary>true 면 행 배경/선택/올림 표시 없이 내용만 그리고 스크롤만 한다(본문 읽기).</summary>
         public bool Plain;
+        public Action<int> RowClick;                                       // Plain 목록에서 행을 눌렀을 때(선택은 하지 않는다)
         public float Scroll;                                               // 현재 위 오프셋(px)
         private float _target;
         private long _lastMs;
@@ -306,7 +307,7 @@ namespace Core.Ui
                 else ScrollTo(_target + (ay < t.Y ? -r.H : r.H));            // 트랙을 누르면 한 쪽씩
                 return true;
             }
-            if (Plain) return true;
+            if (Plain) { int pr = RowAt(ay); if (pr >= 0 && RowClick != null) RowClick(pr); return true; }
             int row = RowAt(ay);
             if (row < 0) return true;
             SelectRow(row, false);

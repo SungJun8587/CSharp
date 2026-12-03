@@ -504,6 +504,8 @@ public static class Program
         int summerTrees = 0, summerBushes = 0, autumn = 0; foreach (string n in used) { if (n.StartsWith("tree_u")) ++summerTrees; if (n.StartsWith("bush_u")) ++summerBushes; if (n.StartsWith("tree_k") || n == "bush_k1" || n == "bush_k2") ++autumn; }
         Check(used.Contains("pine_k1") && used.Contains("rock_k2") && summerTrees >= 8 && summerBushes >= 6, "zone 2 plants its own pines, summer broadleaf trees, rocks and shrubs (" + summerTrees + " tree kinds, " + summerBushes + " bush kinds)");
         bool autumnTpl = false; foreach (string n in m.Templates.Keys) if (n.StartsWith("tree_k") || n == "bush_k1" || n == "bush_k2") autumnTpl = true;
+        bool blossom = used.Contains("tree_u7") || used.Contains("tree_u8") || m.Templates.ContainsKey("tree_u7") || m.Templates.ContainsKey("tree_u8");
+        Check(!blossom, "zone 2 has no flowering (pink/white blossom) trees");
         Check(autumn == 0 && !autumnTpl, "zone 2 has no autumn maples or yellow shrubs (objects or templates)");
         Check(used.Contains("house_k5") && used.Contains("shop_alchemy") && used.Contains("jar_k9") && used.Contains("jar_k5"), "zone 2 has its alchemy stall and jars");
         Check(!used.Contains("shop_general") && !used.Contains("stall_k1"), "zone 2 keeps only its own stall type, and the old stalls are gone");

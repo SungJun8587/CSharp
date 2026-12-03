@@ -221,6 +221,8 @@ public sealed class QuestBook
             return Result.NotActive;
         if (q.Category != QuestData.CategorySide && q.Category != QuestData.CategoryDaily)
             return Result.NotAllowed;
+        if (q.AutoStart)
+            return Result.NotAllowed;                 // 저절로 시작하는 일일은 버려도 바로 다시 시작하므로 포기하지 못한다
         _active.Remove(p);
         return Result.Ok;
     }

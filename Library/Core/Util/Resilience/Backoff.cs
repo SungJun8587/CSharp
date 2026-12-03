@@ -59,14 +59,15 @@ public sealed class BackoffState
     /// </summary>
     public static long ComputeDelayMs(int failCount, long baseMs, long maxMs, int maxShift, int jitterMs = 0)
     {
-        int shift = Math.Max(0, Math.Min(failCount - 1, Math.Min(maxShift, 62)));
+        if (baseMs < 0 || maxMs < baseMs || maxShift < 0 || jitterMs < 0) throw new ArgumentOutOfRangeException(nameof(baseMs));
+        int shift = Math.Min(failCount <= 1 ? 0 : failCount - 1, Math.Min(maxShift, 62));
         long delay = baseMs > (long.MaxValue >> shift) ? maxMs : Math.Min(baseMs << shift, maxMs);
         if (jitterMs > 0)
         {
             // 상한을 넘기지 않으면서 지터를 유지한다: 상한에 닿은 구간은 [max-jitter, max] 로 아래쪽에 분산한다.
             // (더한 뒤 상한으로 자르면 상한 도달 후 지터가 사라져 모든 클라이언트가 같은 간격으로 동시에 재시도한다)
-            long j = Random.Shared.Next(0, jitterMs + 1);
-            delay = delay + j > maxMs ? Math.Max(0, maxMs - j) : delay + j;
+            long j = Random.Shared.NextInt64(0, (long)jitterMs + 1);
+            delay = j > maxMs - delay ? Math.Max(0, maxMs - j) : delay + j;
         }
         return delay;
     }

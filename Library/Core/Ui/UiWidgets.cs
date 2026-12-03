@@ -44,6 +44,8 @@ namespace Core.Ui
         public UiButtonStyle Style = UiButtonStyle.Normal;
         /// <summary>닫기 단추의 X 가 창 틀 그림에 이미 그려져 있다: 올렸을 때의 빛만 그린다.</summary>
         public bool FrameBaked;
+        /// <summary>글자 앞에 붙일 아이콘 번호(UiGlyph, 틀 그림을 쓸 때만 보인다). -1 이면 없음.</summary>
+        public int Glyph = -1;
         public UiButton(string text, Action click) { Text = text; Click = click; }
         public UiButton(string text, UiRect bounds, Action click) { Text = text; Bounds = bounds; Click = click; }
         public override bool HitSelf { get { return true; } }
@@ -69,7 +71,15 @@ namespace Core.Ui
                 else if (Style == UiButtonStyle.Danger) UiSkin.Red(c, r, 6, hover, down, Enabled);
                 else UiSkin.Steel(c, r, 6, hover, down, Enabled);
                 int stx = !Enabled ? UiTheme.Disabled : unchecked((int)0xFFFFFFFF);
-                c.Text(Text, down ? r.Offset(0, 1) : r, new UiTextStyle(13, stx, UiAlign.Center, Style != UiButtonStyle.Normal));
+                UiRect tr = down ? r.Offset(0, 1) : r;
+                if (Glyph >= 0 && UiSkin.GlyphOn)
+                {
+                    float gs = Math.Min(20, r.H - 8), tw = UiTextMetrics.Width(Text, 13), total = gs + (Text.Length > 0 ? 5 + tw : 0), gx = tr.X + (tr.W - total) / 2f;
+                    UiSkin.Glyph(c, gx, tr.Y + (tr.H - gs) / 2f, gs, Glyph);
+                    if (Text.Length > 0) c.Text(Text, new UiRect(gx + gs + 5, tr.Y, tw + 4, tr.H), new UiTextStyle(13, stx, UiAlign.Left, Style != UiButtonStyle.Normal));
+                    return;
+                }
+                c.Text(Text, tr, new UiTextStyle(13, stx, UiAlign.Center, Style != UiButtonStyle.Normal));
                 return;
             }
             int top, bot, border, txt = UiTheme.Text;

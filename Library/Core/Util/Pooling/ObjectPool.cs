@@ -64,16 +64,21 @@ public sealed class ObjectPool<T> where T : class
 }
 
 /// <summary><see cref="ObjectPool{T}.Lease"/>가 돌려주는 임대 표지. Dispose에서 풀에 돌려준다.</summary>
-public readonly struct PooledObject<T> : IDisposable where T : class
+public sealed class PooledObject<T> : IPoolLease<T> where T : class
 {
-    private readonly ObjectPool<T>? _pool;
-    public T Value { get; }
+    private readonly ObjectPool<T> _pool;
+    private T? _value;
+    public T Value => PoolLease.Get(ref _value, nameof(PooledObject<T>));
 
     internal PooledObject(ObjectPool<T> pool, T value)
     {
         _pool = pool;
-        Value = value;
+        _value = value;
     }
 
-    public void Dispose() => _pool?.Return(Value);
+    public void Dispose()
+    {
+        T? value = PoolLease.Take(ref _value);
+        if (value != null) _pool.Return(value);
+    }
 }

@@ -24,19 +24,21 @@ public sealed class LogManagerNetLogger : INetLogger
         _manager = manager ?? LogManager.Instance;
     }
 
-    public bool IsEnabled(NetLogLevel level) => level >= _minLevel;
+    public bool IsEnabled(NetLogLevel level) => level >= _minLevel && _manager.IsEnabled(ToLogType(level));
+
+    private static LogType ToLogType(NetLogLevel level) => level switch
+    {
+        NetLogLevel.Trace => LogType.Trace,
+        NetLogLevel.Debug => LogType.Debug,
+        NetLogLevel.Info => LogType.Info,
+        NetLogLevel.Warning => LogType.Warning,
+        _ => LogType.Error,
+    };
 
     public void Log(NetLogLevel level, string message, Exception? exception = null)
     {
-        LogType type = level switch
-        {
-            NetLogLevel.Trace => LogType.Trace,
-            NetLogLevel.Debug => LogType.Debug,
-            NetLogLevel.Info => LogType.Info,
-            NetLogLevel.Warning => LogType.Warning,
-            _ => LogType.Error,
-        };
-
+        if (!IsEnabled(level)) return;
+        LogType type = ToLogType(level);
         string text = exception == null ? message : message + " | " + exception;
 
         // 메시지에 '{' 가 있어도 서식으로 해석되지 않도록 항상 인자로 넘긴다.

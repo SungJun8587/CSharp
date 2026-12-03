@@ -424,7 +424,13 @@ namespace GameViewer.Core.Ui
 
             UiRect cp = Z(o, ZCpBox);
             c.Text("전투력", new UiRect(cp.X, cp.Y, cp.W, 16), CpLabel);
-            c.Text(CombatPowerText(h.CombatPower), new UiRect(cp.X, cp.Y + 14, cp.W, 36), CpValue);
+            string cps = CombatPowerText(h.CombatPower);
+            if (UiSkin.GlyphOn)
+            {
+                float tw = UiTextMetrics.Width(cps, 26) + 4;
+                UiSkin.Glyph(c, cp.Right - tw - 32, cp.Y + 16, 28, UiGlyph.CombatPower);
+            }
+            c.Text(cps, new UiRect(cp.X, cp.Y + 14, cp.W, 36), CpValue);
 
             // 경험치 막대
             UiRect eb = Z(o, ZExpBar);
@@ -450,7 +456,9 @@ namespace GameViewer.Core.Ui
             c.Text("계급", new UiRect(r.X + 62, r.Y + 6, 50, 14), Dim11);
             c.Text(h.RankName, new UiRect(r.X + 62, r.Y + 19, 120, 24), RankName17);
             c.Text("공적치", new UiRect(r.Right - 128, r.Y + 6, 118, 14), CpLabel);
-            c.Text(Num(h.Merit), new UiRect(r.Right - 128, r.Y + 17, 118, 26), MeritValue);
+            string ms = Num(h.Merit);
+            if (UiSkin.GlyphOn) UiSkin.Glyph(c, r.Right - 10 - UiTextMetrics.Width(ms, 20) - 28, r.Y + 20, 22, UiGlyph.Merit);
+            c.Text(ms, new UiRect(r.Right - 128, r.Y + 17, 118, 26), MeritValue);
             UiRect bar = new UiRect(r.X + 62, r.Bottom - 17, r.W - 62 - 10, 12);
             if (h.NextRankName.Length == 0) Bar(c, bar, 1f, unchecked((int)0xFFF0C860), unchecked((int)0xFFA8802C), "최고 계급", SmallBar);
             else
@@ -464,6 +472,7 @@ namespace GameViewer.Core.Ui
         private void DrawVitals(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
             UiRect hb = Z(o, ZHpBar), mb = Z(o, ZMpBar);
+            if (UiSkin.GlyphOn) { UiSkin.Glyph(c, hb.X + 6, hb.Y + (hb.H - 18) / 2f, 18, UiGlyph.Hp); UiSkin.Glyph(c, mb.X + 6, mb.Y + (mb.H - 18) / 2f, 18, UiGlyph.Mp); }
             Bar(c, hb, h.MaxHp > 0 ? Math.Min(1f, Math.Max(0f, h.Hp / (float)h.MaxHp)) : 0f, unchecked((int)0xFFE8645A), unchecked((int)0xFF9E2F2A), "체력  " + Num(h.Hp) + " / " + Num(h.MaxHp));
             if (h.MaxMp > 0)
                 Bar(c, mb, Math.Min(1f, Math.Max(0f, h.Mp / (float)h.MaxMp)), unchecked((int)0xFF5AA0F0), unchecked((int)0xFF2A5AA8), "MP  " + Num(h.Mp) + " / " + Num(h.MaxMp));
@@ -490,7 +499,15 @@ namespace GameViewer.Core.Ui
         {
             UiRect r = Z(o, ZStats);
             Box(c, r);
-            c.Text("능력치" + (h.StatsFromServer ? "" : "  (서버 값 대기 중)"), new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
+            if (UiSkin.GlyphOn)
+            {
+                string st = "능력치" + (h.StatsFromServer ? "" : "  (서버 값 대기 중)");
+                float tw = UiTextMetrics.Width(st, 13) + 16, mid = r.X + r.W / 2f;
+                c.Text(st, new UiRect(mid - tw / 2, r.Y + 4, tw, 20), new UiTextStyle(13, UiTheme.TextTitle, UiAlign.Center, true));
+                c.Line(r.X + 30, r.Y + 14, mid - tw / 2 - 4, r.Y + 14, unchecked((int)0x70D2A24A), 1.2f); c.Line(mid + tw / 2 + 4, r.Y + 14, r.Right - 30, r.Y + 14, unchecked((int)0x70D2A24A), 1.2f);
+            }
+            else c.Text("능력치" + (h.StatsFromServer ? "" : "  (서버 값 대기 중)"), new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
+            int[] gl = { UiGlyph.Attack, UiGlyph.Dps, UiGlyph.Defense, UiGlyph.MoveSpeed, UiGlyph.AttackSpeed, UiGlyph.HpRegen, UiGlyph.Range, UiGlyph.MpRegen };
             string[] left =
             {
                 "공격력", Num(h.Attack),
@@ -509,14 +526,15 @@ namespace GameViewer.Core.Ui
             {
                 float y = r.Y + 28 + i * 21;
                 float colw = (r.W - 30f) / 2f;
-                Row(c, new UiRect(r.X + 10, y, colw, 19), left[i * 2], left[i * 2 + 1]);
-                Row(c, new UiRect(r.X + 20 + colw, y, colw, 19), right[i * 2], right[i * 2 + 1]);
+                Row(c, new UiRect(r.X + 10, y, colw, 19), left[i * 2], left[i * 2 + 1], gl[i * 2]);
+                Row(c, new UiRect(r.X + 20 + colw, y, colw, 19), right[i * 2], right[i * 2 + 1], gl[i * 2 + 1]);
             }
         }
 
-        private static void Row(IUiCanvas c, UiRect r, string label, string value)
+        private static void Row(IUiCanvas c, UiRect r, string label, string value, int glyph = -1)
         {
-            c.Text(label, r, Dim12);
+            if (glyph >= 0 && UiSkin.GlyphOn) { UiSkin.Glyph(c, r.X + 1, r.Y + 1, 17, glyph); c.Text(label, new UiRect(r.X + 22, r.Y, r.W - 22, r.H), Dim12); }
+            else c.Text(label, r, Dim12);
             c.Text(value, r, Val13);
             c.Line(r.X, r.Bottom + 0.5f, r.Right, r.Bottom + 0.5f, unchecked((int)0x14FFFFFF), 1);
         }
@@ -533,7 +551,7 @@ namespace GameViewer.Core.Ui
         {
             UiRect r = Z(o, ZSkills);
             Box(c, r);
-            c.Text("보유 스킬  (" + h.Skills.Count.ToString(CultureInfo.InvariantCulture) + ")", new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), Section);
+            c.Text("보유 스킬  (" + h.Skills.Count.ToString(CultureInfo.InvariantCulture) + ")", new UiRect(r.X + 10, r.Y + 5, r.W - 20, 18), UiSkin.GlyphOn ? new UiTextStyle(13, UiTheme.TextTitle, UiAlign.Left, true) : Section);
             int n = Math.Min(MaxShownSkills, h.Skills.Count);
             for (int i = 0; i < n; ++i)
             {
@@ -561,7 +579,15 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < 4; ++i)
             {
                 UiRect cell = new UiRect(r.X + 10 + i * cw, r.Y + 2, cw - 4, 30);
-                c.Text(k[i], new UiRect(cell.X, cell.Y, cell.W, 14), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Center));
+                if (UiSkin.GlyphOn)
+                {
+                    int[] rg = { UiGlyph.Kills, UiGlyph.Deaths, UiGlyph.DamageDealt, UiGlyph.DamageTaken };
+                    float lw = UiTextMetrics.Width(k[i], 10) + 2, gx = cell.X + (cell.W - (14 + 3 + lw)) / 2f;
+                    UiSkin.Glyph(c, gx, cell.Y, 14, rg[i]);
+                    c.Text(k[i], new UiRect(gx + 17, cell.Y, lw + 4, 14), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Left));
+                    if (i > 0) c.Line(cell.X - 2, cell.Y + 2, cell.X - 2, cell.Bottom - 2, unchecked((int)0x30FFFFFF), 1);
+                }
+                else c.Text(k[i], new UiRect(cell.X, cell.Y, cell.W, 14), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Center));
                 c.Text(Num(v[i]), new UiRect(cell.X, cell.Y + 12, cell.W, 18), new UiTextStyle(13, UiTheme.Text, UiAlign.Center, true));
             }
         }

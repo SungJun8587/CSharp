@@ -14,7 +14,7 @@ namespace GameViewer.Core.Ui
     {
         public const string WindowId = "quest";
         private enum Line { Blank, Title, Meta, Text, Heading, Objective, Reward, Tip }
-        private sealed class DetailLine { public Line Kind; public string Text = ""; public uint Value, Count; public bool Done; public int Argb = UiTheme.Text; public UiIconKind Icon; public uint Id; public int Grade; public string Badge = ""; }
+        private sealed class DetailLine { public Line Kind; public string Text = ""; public uint Value, Count; public int Obj = -1; public bool Done; public int Argb = UiTheme.Text; public UiIconKind Icon; public uint Id; public int Grade; public string Badge = ""; }
 
         private readonly UiQuestLog _log;
         private readonly IQuestBackend _backend;
@@ -35,6 +35,7 @@ namespace GameViewer.Core.Ui
             UiPanel det = Add(new UiPanel(new UiRect(UiWindowSize.SideX, 42, UiWindowSize.SideW, UiWindowSize.ListH - 36)));
             _detail = det.Add(new UiScrollList(new UiRect(10, 8, UiWindowSize.SideW - 20, UiWindowSize.ListH - 36 - 16), 19, delegate { return _lines.Count; }) { Plain = true });
             _detail.DrawRow = DrawDetail;
+            _detail.RowClick = OnDetailClick;
             _empty = Add(new UiLabel("", new UiRect(UiWindowSize.SideX, 220, UiWindowSize.SideW, 40), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Center, false, true)));
             _go = Add(new UiButton("", new UiRect(UiWindowSize.SideX, 42 + UiWindowSize.ListH - 28, UiWindowSize.SideW, 28), GoToSpot) { Visible = false, Style = UiButtonStyle.Primary });
             _abandon = Add(new UiButton("포기", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 80, 28), ConfirmAbandon) { Style = UiButtonStyle.Danger });
@@ -172,7 +173,7 @@ namespace GameViewer.Core.Ui
                     foreach (UiQuestObjective o in q.Objectives)
                     {
                         bool done = q.State != UiQuestState.Open && o.Done;
-                        _lines.Add(new DetailLine { Kind = Line.Objective, Text = o.Text, Value = Shown(o, q), Count = o.Count, Done = done });
+                        _lines.Add(new DetailLine { Kind = Line.Objective, Text = o.Text, Value = Shown(o, q), Count = o.Count, Done = done, Obj = q.Objectives.IndexOf(o) });
                         if (q.State == UiQuestState.Active && !done && o.Tip.Length > 0)         // 진행 중인 목표의 도움말(처음 한 번 알린 뒤에도 여기서 다시 읽는다)
                             foreach (string t in UiTextMetrics.Wrap(QuestGuide.ExpandTip(o.Tip, _log.Keys), 12, 308)) _lines.Add(new DetailLine { Kind = Line.Tip, Text = t });
                     }
@@ -203,6 +204,18 @@ namespace GameViewer.Core.Ui
             _spot = has ? _guide.SpotOf(q) : null;
             _go.Visible = _spot != null;
             if (_spot != null) _go.Text = _spot.Label;
+        }
+
+        /// <summary>진행 중인 목표 줄을 누르면 그 목표를 하러 간다(처치 목표는 그 몬스터에게). 가는 길이 보이도록 창을 닫는다.</summary>
+        private void OnDetailClick(int i)
+        {
+            UiQuest q = Selected;
+            if (q == null || q.State != UiQuestState.Active || i < 0 || i >= _lines.Count) return;
+            DetailLine l = _lines[i];
+            if (l.Kind != Line.Objective || l.Done || l.Obj < 0) return;
+            _guide.GoObjective(q, l.Obj);
+            UiManager mg = Manager;
+            if (mg != null) mg.Close(WindowId);
         }
 
         private void GoToSpot()

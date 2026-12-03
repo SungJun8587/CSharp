@@ -6,8 +6,34 @@ using System;
 
 namespace Core.Ui
 {
+    /// <summary>글자 앞에 붙는 작은 아이콘 번호(Assets/ui/glyphs.png 의 칸 번호).</summary>
+    public static class UiGlyph
+    {
+        public const int Attack = 0, Defense = 1, AttackSpeed = 2, Range = 3, Dps = 4, MoveSpeed = 5, HpRegen = 6, MpRegen = 7, Hp = 8, Mp = 9, Kills = 10, Deaths = 11,
+            DamageDealt = 12, DamageTaken = 13, CombatPower = 14, Merit = 15, Potion = 16, Info = 17, Sort = 18, Expand = 19, Skill = 20, Rank = 21, Exp = 22, Bag = 23;
+    }
+
+    /// <summary>글자 아이콘 한 개를 그리는 위젯(그림이 없으면 아무것도 그리지 않는다).</summary>
+    public sealed class UiGlyphView : UiWidget
+    {
+        public int Id;
+        public UiGlyphView(UiRect bounds, int id) { Bounds = bounds; Id = id; }
+        protected override void DrawSelf(IUiCanvas c, UiContext ctx) { UiRect r = AbsBounds; UiSkin.Glyph(c, r.X, r.Y, Math.Min(r.W, r.H), Id); }
+    }
+
     public static class UiSkin
     {
+        /// <summary>글자 아이콘 그림이 있는가(호스트가 정한다). 없으면 아이콘 자리를 비우지 않고 글만 그린다.</summary>
+        public static bool GlyphOn;
+        /// <summary>단추 바탕 그림(강철/금빛)이 있는가(호스트가 정한다). 없으면 코드로 그린 단추 모양.</summary>
+        public static bool ButtonArtOn;
+        /// <summary>글자 아이콘 폭(앞에 붙는 간격 포함): 아이콘이 켜져 있으면 size + 4, 아니면 0.</summary>
+        public static float GlyphW(float size) { return GlyphOn ? size + 4 : 0; }
+        /// <summary>(x, y) 왼쪽 위에서 size 정사각형 아이콘을 그린다.</summary>
+        public static void Glyph(IUiCanvas c, float x, float y, float size, int id)
+        {
+            if (GlyphOn && id >= 0) c.Icon(UiIconKind.Glyph, (uint)id, new UiRect(x, y, size, size), 0);
+        }
         /// <summary>틀 그림이 있는가(창이 이 값을 따른다).</summary>
         public static bool On { get { return UiWindow.Skinned; } }
 
@@ -32,15 +58,27 @@ namespace Core.Ui
             c.Stroke(p.Inflate(-1.5f), rim, 1f, Math.Max(2, rad - 1.5f));
         }
 
+        /// <summary>단추 바탕 그림(kind 0 강철, 1 금빛)을 그리고 올림/누름/꺼짐은 위에 덧칠한다.</summary>
+        private static void Art(IUiCanvas c, UiRect r, int kind, float rad, bool hover, bool down, bool enabled)
+        {
+            UiRect p = down ? r.Offset(0, 1) : r;
+            c.Icon(UiIconKind.ButtonFace, (uint)kind, p, 0);
+            if (!enabled) c.Fill(p.Inflate(-1), unchecked((int)0x90101418), rad);
+            else if (down) c.Fill(p.Inflate(-1), unchecked((int)0x40000000), rad);
+            else if (hover) c.Fill(p.Inflate(-1), unchecked((int)0x30FFFFFF), rad);
+        }
+
         /// <summary>금빛 단추(고른 탭, 주요 단추).</summary>
         public static void Gold(IUiCanvas c, UiRect r, float rad, bool hover, bool down, bool enabled = true)
         {
+            if (ButtonArtOn) { Art(c, r, 1, rad, hover, down, enabled); return; }
             Face(c, r, unchecked((int)0xFFF0BC48), unchecked((int)0xFFB06E14), unchecked((int)0xFF4A2C06), unchecked((int)0xB0FFE9A0), rad, hover, down, enabled);
         }
 
         /// <summary>강철빛 단추(고르지 않은 탭, 보통 단추).</summary>
         public static void Steel(IUiCanvas c, UiRect r, float rad, bool hover, bool down, bool enabled = true)
         {
+            if (ButtonArtOn) { Art(c, r, 0, rad, hover, down, enabled); return; }
             Face(c, r, unchecked((int)0xFF475469), unchecked((int)0xFF252E3D), unchecked((int)0xFF0E141C), unchecked((int)0x707F8EA6), rad, hover, down, enabled);
         }
 

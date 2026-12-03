@@ -148,8 +148,7 @@
       "Done": "\"고맙네! 박쥐가 줄어드니 숲이 한결 조용해졌구먼.\"",
       "MinLevel": 5,
       "PrereqId": 101,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 103,
@@ -160,8 +159,7 @@
       "Done": "\"허허, 솜씨가 날로 느는구먼. 이건 수고비일세.\"",
       "MinLevel": 5,
       "PrereqId": 102,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 104,
@@ -172,8 +170,7 @@
       "Done": "\"해냈구나! 네 이름이 훈련소에 오래 남을 것이다.\"",
       "MinLevel": 7,
       "PrereqId": 103,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 105,
@@ -194,8 +191,7 @@
       "Done": "아기 판다가 당신의 곁에 다가와 몸을 비빕니다. 이제부터 함께 모험하는 동료입니다.",
       "MinLevel": 10,
       "PrereqId": 105,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 107,
@@ -216,8 +212,7 @@
       "Done": "\"허허, 하오 영감이 보낸 아이로구나! 어서 오너라.\"",
       "MinLevel": 10,
       "PrereqId": 107,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 2
+      "GiverNpcId": 1
     },
     {
       "Id": 111,
@@ -228,8 +223,7 @@
       "Done": "\"고맙다! 이제 약초가 숨을 쉬겠구나.\"",
       "MinLevel": 10,
       "PrereqId": 108,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 112,
@@ -240,8 +234,7 @@
       "Done": "\"무사히 돌아왔구나! 다친 데는 없고?\"",
       "MinLevel": 10,
       "PrereqId": 111,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 113,
@@ -252,8 +245,7 @@
       "Done": "\"씨앗을 지켰구나. 이건 약초꾼의 작은 성의란다.\"",
       "MinLevel": 10,
       "PrereqId": 112,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 114,
@@ -264,8 +256,7 @@
       "Done": "\"허허, 깔끔하게 정리했구나.\"",
       "MinLevel": 11,
       "PrereqId": 113,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 115,
@@ -276,8 +267,7 @@
       "Done": "\"해냈구나! 이 땅의 평화는 자네 덕이야.\"",
       "MinLevel": 12,
       "PrereqId": 114,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 116,
@@ -288,8 +278,7 @@
       "Done": "이제 자네의 이름이 두 땅에 퍼질 만합니다.",
       "MinLevel": 12,
       "PrereqId": 115,
-      "GiverNpcId": 2,
-      "TurnInNpcId": 2
+      "GiverNpcId": 2
     },
     {
       "Id": 117,
@@ -311,8 +300,7 @@
       "Done": "\"그래, 잘 먹는구먼! 판다는 먹으면 쑥쑥 크는 아이란다.\"",
       "MinLevel": 10,
       "PrereqId": 107,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 302,
@@ -323,8 +311,7 @@
       "Done": "\"훌쩍 컸구먼! 이제 제법 든든하지?\"",
       "MinLevel": 10,
       "PrereqId": 301,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 303,
@@ -335,8 +322,7 @@
       "Done": "\"훌륭하구나! 이제 이 아이는 어디서든 자네를 지켜 줄 게야.\"",
       "MinLevel": 12,
       "PrereqId": 302,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 304,
@@ -347,8 +333,7 @@
       "Done": "\"초록 판다라니! 숲이 한층 푸르러지겠구먼.\"",
       "MinLevel": 20,
       "PrereqId": 303,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 311,
@@ -359,8 +344,7 @@
       "Done": "\"제법 군인다워졌군. 장비는 모을수록 강해진다.\"",
       "MinLevel": 5,
       "PrereqId": 13,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 312,
@@ -371,8 +355,7 @@
       "Done": "\"완벽하다! 이제야 전장에 내보낼 만하군.\"",
       "MinLevel": 8,
       "PrereqId": 311,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 313,
@@ -383,8 +366,7 @@
       "Done": "\"희귀 장비라니, 대단하군! 보스를 잡은 보람이 있겠지?\"",
       "MinLevel": 10,
       "PrereqId": 312,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 314,
@@ -395,8 +377,7 @@
       "Done": "\"좋은 물건을 얻었군. 장신구는 한 번에 한 점만 낄 수 있다.\"",
       "MinLevel": 5,
       "PrereqId": 13,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 315,
@@ -407,8 +388,7 @@
       "Done": "\"흠, 안목이 있군. 단계가 높을수록 효과도 크다.\"",
       "MinLevel": 10,
       "PrereqId": 314,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 321,
@@ -419,8 +399,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 3,
       "PrereqId": 10,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 322,
@@ -431,8 +410,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 5,
       "PrereqId": 321,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 323,
@@ -443,8 +421,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 8,
       "PrereqId": 322,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 324,
@@ -455,8 +432,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 11,
       "PrereqId": 323,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 325,
@@ -467,8 +443,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 14,
       "PrereqId": 324,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 326,
@@ -479,8 +454,7 @@
       "Done": "\"진급을 축하한다! 계급이 오를수록 능력치가 함께 오른다.\"",
       "MinLevel": 17,
       "PrereqId": 325,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 331,
@@ -490,8 +464,7 @@
       "Story": "\"레벨로 배우는 스킬 말고도, 골드로 살 수 있는 스킬이 있다. 큰맘 먹고 하나 장만해 보아라.\"",
       "Done": "\"좋은 선택이다. 상점 스킬은 7번이나 8번 칸에 장착해서 써라.\"",
       "MinLevel": 25,
-      "GiverNpcId": 4,
-      "TurnInNpcId": 4
+      "GiverNpcId": 4
     },
     {
       "Id": 341,
@@ -502,8 +475,7 @@
       "Done": "\"고맙네! 단골이 되어 주면 더 좋은 물건도 들여놓지.\"",
       "MinLevel": 3,
       "PrereqId": 3,
-      "GiverNpcId": 3,
-      "TurnInNpcId": 3
+      "GiverNpcId": 3
     },
     {
       "Id": 342,
@@ -514,8 +486,7 @@
       "Done": "\"스킬을 자주 쓴다면 마나 물약은 필수라네.\"",
       "MinLevel": 3,
       "PrereqId": 341,
-      "GiverNpcId": 3,
-      "TurnInNpcId": 3
+      "GiverNpcId": 3
     },
     {
       "Id": 343,
@@ -526,8 +497,7 @@
       "Done": "\"어떤가, 쓸 만하지? 위험한 사냥터에서는 이게 목숨을 구한다네.\"",
       "MinLevel": 8,
       "PrereqId": 342,
-      "GiverNpcId": 3,
-      "TurnInNpcId": 3
+      "GiverNpcId": 3
     },
     {
       "Id": 351,
@@ -538,8 +508,7 @@
       "Done": "\"우편함은 자주 확인하는 게 좋다네. 기한이 지나면 사라지거든.\"",
       "MinLevel": 5,
       "PrereqId": 13,
-      "GiverNpcId": 3,
-      "TurnInNpcId": 3
+      "GiverNpcId": 3
     },
     {
       "Id": 361,
@@ -550,8 +519,7 @@
       "Done": "\"밭이 조용해졌구먼. 고맙네!\"",
       "MinLevel": 5,
       "PrereqId": 13,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 362,
@@ -562,8 +530,7 @@
       "Done": "\"허허, 이제 편지가 제대로 도착하겠구먼.\"",
       "MinLevel": 5,
       "PrereqId": 361,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 363,
@@ -574,8 +541,7 @@
       "Done": "\"숲이 한결 가벼워졌구먼! 이건 수고비일세.\"",
       "MinLevel": 8,
       "PrereqId": 362,
-      "GiverNpcId": 1,
-      "TurnInNpcId": 1
+      "GiverNpcId": 1
     },
     {
       "Id": 371,
@@ -586,8 +552,7 @@
       "Done": "\"순이 다시 고개를 드는구먼. 고맙네!\"",
       "MinLevel": 5,
       "PrereqId": 101,
-      "GiverNpcId": 5,
-      "TurnInNpcId": 5
+      "GiverNpcId": 5
     },
     {
       "Id": 372,
@@ -598,8 +563,7 @@
       "Done": "\"뿌리가 무사하겠구먼. 이건 약소하지만 수고비일세.\"",
       "MinLevel": 6,
       "PrereqId": 371,
-      "GiverNpcId": 5,
-      "TurnInNpcId": 5
+      "GiverNpcId": 5
     },
     {
       "Id": 373,
@@ -610,8 +574,7 @@
       "Done": "\"이제 판다들이 편히 잠들겠구먼. 자네는 이 숲의 은인일세!\"",
       "MinLevel": 8,
       "PrereqId": 372,
-      "GiverNpcId": 5,
-      "TurnInNpcId": 5
+      "GiverNpcId": 5
     },
     {
       "Id": 201,
@@ -621,7 +584,6 @@
       "Story": "\"오늘의 훈련 과제다. 종류는 가리지 않는다. 몬스터 서른 마리를 쓰러뜨려라.\"",
       "Done": "\"훌륭하다! 내일도 훈련은 계속된다.\"",
       "MinLevel": 5,
-      "GiverNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -632,7 +594,6 @@
       "Story": "\"스킬은 쓸수록 손에 익는다. 오늘은 스킬만으로 서른 번 싸워 보아라.\"",
       "Done": "\"손놀림이 빨라졌구나. 마나 관리가 관건이니 잊지 말도록.\"",
       "MinLevel": 5,
-      "GiverNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -643,7 +604,6 @@
       "Story": "\"오늘의 특별 과제다. 숲의 왕 슬라임을 처치하고 돌아와라.\"",
       "Done": "\"대단하다! 이건 오늘의 특별 포상이다.\"",
       "MinLevel": 8,
-      "GiverNpcId": 4,
       "Repeat": "Daily"
     },
     {
@@ -654,7 +614,6 @@
       "Story": "\"오늘의 보급 과제다. 체력 물약 열 개를 사 두고 가라. 돈은 나중에 돌려주마.\"",
       "Done": "\"준비성이 좋군. 이건 보급 비용이다.\"",
       "MinLevel": 5,
-      "GiverNpcId": 3,
       "Repeat": "Daily"
     },
     {
@@ -666,8 +625,7 @@
       "Done": "\"허허, 이제야 대나무 순이 숨을 쉬겠구먼. 고맙네!\"",
       "MinLevel": 10,
       "PrereqId": 108,
-      "GiverNpcId": 6,
-      "TurnInNpcId": 6
+      "GiverNpcId": 6
     },
     {
       "Id": 382,
@@ -678,8 +636,7 @@
       "Done": "\"이제 피리 소리가 제대로 나겠구먼. 이건 내 작은 성의일세.\"",
       "MinLevel": 11,
       "PrereqId": 381,
-      "GiverNpcId": 6,
-      "TurnInNpcId": 6
+      "GiverNpcId": 6
     },
     {
       "Id": 383,
@@ -690,8 +647,7 @@
       "Done": "\"자네 덕에 올해도 좋은 대나무를 얻겠구먼. 자네는 이 숲의 은인일세!\"",
       "MinLevel": 12,
       "PrereqId": 382,
-      "GiverNpcId": 6,
-      "TurnInNpcId": 6
+      "GiverNpcId": 6
     },
     {
       "Id": 391,
@@ -702,8 +658,7 @@
       "Done": "\"와, 훌쩍 컸네요! 판다가 참 행복해 보여요.\"",
       "MinLevel": 11,
       "PrereqId": 108,
-      "GiverNpcId": 8,
-      "TurnInNpcId": 8
+      "GiverNpcId": 8
     },
     {
       "Id": 392,
@@ -714,8 +669,7 @@
       "Done": "\"이제 어디에 내놔도 든든하겠어요! 이건 제 작은 선물이에요.\"",
       "MinLevel": 15,
       "PrereqId": 391,
-      "GiverNpcId": 8,
-      "TurnInNpcId": 8
+      "GiverNpcId": 8
     }
   ]
 }

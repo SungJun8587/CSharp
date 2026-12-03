@@ -36,6 +36,7 @@ public sealed class ZoneServerOptions
     public uint MaxMonsterCount = (uint)MonsterData.MaxSpawnPerZone;
     public uint MetricsIntervalMs = 30000;          // 메트릭 로그 주기(ms). 0이면 남기지 않는다
     public bool RequestGuardEnabled = true;         // 클라이언트 요청 빈도 제한과 위반 추방
+    public bool ProductionMode = false; // Explicit opt-in; rejects unsafe development settings.
     public bool AdminCommands = false;              // 클라이언트 관리 창의 치트 명령(재화/아이템/레벨/판다 등, BattleZone.Admin.cs). 운영 서버에서는 끈다
 }
 
@@ -87,6 +88,7 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         r.ReadUInt("MaxMonsterCount", ref o.MaxMonsterCount, 1, (uint)MonsterData.MaxSpawnPerZone);
         r.ReadUInt("MetricsIntervalMs", ref o.MetricsIntervalMs, 0, 3600000);
         r.ReadBool("RequestGuardEnabled", ref o.RequestGuardEnabled);
+        r.ReadBool("ProductionMode", ref o.ProductionMode);
         r.ReadBool("AdminCommands", ref o.AdminCommands);
 
         o.Kind = (ZoneKind)kind;
@@ -124,6 +126,7 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         w.Write("MaxMonsterCount", o.MaxMonsterCount);
         w.Write("MetricsIntervalMs", o.MetricsIntervalMs);
         w.Write("RequestGuardEnabled", o.RequestGuardEnabled);
+        w.Write("ProductionMode", o.ProductionMode);
         w.Write("AdminCommands", o.AdminCommands);
         return w.Save(path);
     }

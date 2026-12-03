@@ -291,7 +291,7 @@ namespace GameViewer.App.Render
             if (IsBuilding(t.Sprite))                                                              // 가판/집: 그림 밑변을 따라 넓게 깔리는 그림자(떠 보이지 않게 땅에 붙인다)
             {
                 float bw = p[1].X - p[0].X, bh = p[2].Y - p[0].Y;
-                ShadowStyle.Base(g, _res, (p[0].X + p[1].X) / 2f, p[2].Y - bh * 0.015f, bw * 0.55f, bh * 0.17f, 78f);
+                ShadowStyle.Base(g, _res, (p[0].X + p[1].X) / 2f, p[2].Y - bh * 0.05f, bw * 0.5f, bh * 0.05f, 96f);          // 그림 맨 아래가 아니라 실제 밑동선(그림 높이의 약 95%)에 맞추고, 몸체가 윗부분을 덮어 앞쪽에 얇은 띠만 보이게 한다
             }
             else if (!NoShadow(t.Sprite))                                                              // 발밑 + 오른쪽 아래로 드리우는 그림자: 영웅/나무와 같은 색, 방향(존 분위기와 시간대를 따른다)
             {

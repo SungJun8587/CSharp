@@ -217,6 +217,8 @@ namespace GameViewer.App.Render
         {
             if (r.W < 2 || r.H < 2) return;
             RectangleF rf = R(r);
+            if (kind == UiIconKind.ButtonFace) { ButtonArt.Draw(_g, rf, (int)id); return; }                                                                                             // 단추 바탕 그림
+            if (kind == UiIconKind.Glyph) { GlyphArt.Draw(_g, rf, (int)id); return; }                                                                                                    // 글자 앞 작은 아이콘
             if (kind == UiIconKind.WindowFrame) { WindowFrameArt.Draw(_g, rf, (int)id); return; }                                                                                  // 창 공통 틀 그림
             if (kind == UiIconKind.DockFrame) { if (id == 1) DockFrameArt.DrawTrack(_g, rf); else DockFrameArt.Draw(_g, rf); return; }                           // 창 단추 판의 틀 그림
             if (id == DockArt.Id || (id == 0 && (kind == UiIconKind.Growth || kind == UiIconKind.Enhance)))                                                                                                         // 독 단추: 그림 파일이 있으면 그것을, 없으면 코드로 그린 아이콘을 쓴다

@@ -73,7 +73,7 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
     }
 
     public Task<AccountInfo?> FindByNameAsync(string name, CancellationToken ct)
-        => _db.WithConnectionAsync("account.find", async (conn, t) =>
+        => _db.QueryWithRetryAsync("account.find", async (conn, t) =>
         {
             AccountRow? r = await conn.QueryFirstOrDefaultAsync<AccountRow>(new CommandDefinition(
                 "SELECT account_id AS AccountId, name AS Name, password_hash AS PasswordHash FROM accounts WHERE name = @Name",
@@ -82,7 +82,7 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
         }, ct);
 
     public Task<AccountInfo?> GetAsync(ulong accountId, CancellationToken ct)
-        => _db.WithConnectionAsync("account.get", async (conn, t) =>
+        => _db.QueryWithRetryAsync("account.get", async (conn, t) =>
         {
             AccountRow? r = await conn.QueryFirstOrDefaultAsync<AccountRow>(new CommandDefinition(
                 "SELECT account_id AS AccountId, name AS Name, password_hash AS PasswordHash FROM accounts WHERE account_id = @Id",
@@ -91,7 +91,7 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
         }, ct);
 
     public Task UpdatePasswordHashAsync(ulong accountId, string passwordHash, CancellationToken ct)
-        => _db.WithConnectionAsync("account.rehash", async (conn, t) =>
+        => _db.ExecuteOnceAsync("account.rehash", async (conn, t) =>
         {
             await conn.ExecuteAsync(new CommandDefinition("UPDATE accounts SET password_hash = @Hash WHERE account_id = @Id",
                 new { Id = accountId, Hash = passwordHash }, cancellationToken: t)).ConfigureAwait(false);
@@ -104,7 +104,7 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
         "FROM characters c LEFT JOIN players p ON p.char_id = c.char_id WHERE c.account_id = @Id ORDER BY c.char_id";
 
     public Task<IReadOnlyList<CharacterInfo>> ListCharactersAsync(ulong accountId, CancellationToken ct)
-        => _db.WithConnectionAsync("character.list", async (conn, t) =>
+        => _db.QueryWithRetryAsync("character.list", async (conn, t) =>
         {
             IEnumerable<CharRow> rows = await conn.QueryAsync<CharRow>(new CommandDefinition(ListSql, new { Id = accountId }, cancellationToken: t)).ConfigureAwait(false);
             return (IReadOnlyList<CharacterInfo>)rows.Select(ToInfo).ToList();
@@ -138,7 +138,7 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
     }
 
     public Task<CharacterInfo?> GetCharacterAsync(ulong accountId, ulong charId, CancellationToken ct)
-        => _db.WithConnectionAsync("character.get", async (conn, t) =>
+        => _db.QueryWithRetryAsync("character.get", async (conn, t) =>
         {
             CharRow? r = await conn.QueryFirstOrDefaultAsync<CharRow>(new CommandDefinition(
                 "SELECT c.char_id AS CharId, c.account_id AS AccountId, c.name AS Name, c.hero_id AS HeroId, COALESCE(p.level, 1) AS Level " +

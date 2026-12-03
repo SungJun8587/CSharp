@@ -1,4 +1,4 @@
-﻿// MySqlPlayerStore 통합 시험(실제 MySQL 필요).
+// MySqlPlayerStore 통합 시험(실제 MySQL 필요).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.Data;
 using Game.Persistence.MySql;
+using Game.Persistence;
 using Game.ZoneCommon;
 using MySqlConnector;
 
@@ -96,7 +97,7 @@ public static class Program
                 Console.WriteLine("  FAIL: refusing to run, database '" + name + "' does not look like a test database (name must contain 'test')");
                 return;
             }
-            foreach (string t in new[] { "player_items", "player_currency", "player_skill", "players", "schema_version" })
+            foreach (string t in new[] { "player_ownership", "player_save_version", "player_items", "player_currency", "player_skill", "players", "schema_version" })
                 await Exec(c, "DROP TABLE IF EXISTS `" + t + "`");
         }
 
@@ -186,7 +187,89 @@ public static class Program
         await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
             Check(await Scalar(c, "SELECT COUNT(*) FROM players WHERE char_id >= 1000") == 400, "concurrent batches with neighbouring key ranges all complete (players " + await Scalar(c, "SELECT COUNT(*) FROM players WHERE char_id >= 1000") + ")");
 
-        foreach (string t in new[] { "player_items", "player_currency", "player_skill", "players", "schema_version" })
+        PlayerState newest = Make(42, 900);
+        await store.SaveAsync(Make(42, 800), CancellationToken.None);
+        for (ulong epoch = 0; epoch < 11; ++epoch)
+            Check(await store.TryAcquireOwnershipAsync(42, epoch, 0, CancellationToken.None) == epoch + 1, "ownership issued before versioned save");
+        newest.OwnershipEpoch = 11;
+        newest.SaveRevision = 3;
+        Check(await store.SaveWithResultAsync(newest, CancellationToken.None) == PlayerSaveResult.Applied, "committed save reports applied");
+        using MySqlPlayerStore other = new MySqlPlayerStore(cs);
+        PlayerState stale = Make(42, 100);
+        stale.OwnershipEpoch = 10;
+        stale.SaveRevision = 999;
+        stale.Wallet.Clear();
+        stale.Items.Clear();
+        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.StaleVersion, "old epoch rejected");
+        stale.OwnershipEpoch = 11;
+        stale.SaveRevision = 2;
+        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.StaleVersion, "old revision rejected");
+        stale.SaveRevision = 3;
+        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.DuplicateVersion, "equal version reported, payload not verified");
+        stale.OwnershipEpoch = 99;
+        Check(await other.SaveWithResultAsync(stale, CancellationToken.None) == PlayerSaveResult.InvalidOwnership, "unissued epoch rejected");
+        await other.SaveAsync(Make(42, 50), CancellationToken.None);
+        PlayerState? versioned = await other.LoadAsync(42, CancellationToken.None);
+        Check(versioned != null && versioned.OwnershipEpoch == 11 && versioned.SaveRevision == 3 && versioned.Hp == 900 && versioned.Wallet.SequenceEqual(newest.Wallet) && versioned.Items.SequenceEqual(newest.Items), "stale, duplicate and legacy saves cannot overwrite versioned state or child rows");
+        newest.SaveRevision = 4;
+        newest.Hp = 901;
+        await other.SaveAsync(newest, CancellationToken.None);
+        versioned = await store.LoadAsync(42, CancellationToken.None);
+        Check(versioned != null && versioned.SaveRevision == 4 && versioned.Hp == 901, "newer revision persists across store instances");
+
+        ulong?[] claims = await Task.WhenAll(store.TryAcquireOwnershipAsync(42, 11, 4, CancellationToken.None), other.TryAcquireOwnershipAsync(42, 11, 4, CancellationToken.None));
+        Check(claims.Count(x => x == 12UL) == 1 && claims.Count(x => x == null) == 1, "only one concurrent ownership claim succeeds");
+        newest.SaveRevision = 999;
+        newest.Hp = 1;
+        await other.SaveAsync(newest, CancellationToken.None);
+        versioned = await store.LoadAsync(42, CancellationToken.None);
+        Check(versioned != null && versioned.OwnershipEpoch == 12 && versioned.SaveRevision == 0 && versioned.Hp == 901, "claim fences previous owner without changing payload");
+        Check(await store.TryAcquireOwnershipAsync(42, 12, 1, CancellationToken.None) == null, "claim rejects mismatched revision");
+        newest.OwnershipEpoch = 12;
+        newest.SaveRevision = 1;
+        newest.Hp = 902;
+        await store.SaveAsync(newest, CancellationToken.None);
+        versioned = await other.LoadAsync(42, CancellationToken.None);
+        Check(versioned != null && versioned.OwnershipEpoch == 12 && versioned.SaveRevision == 1 && versioned.Hp == 902, "new owner can save");
+
+        await store.SaveAsync(Make(9001, 500), CancellationToken.None);
+        Check(await store.BootstrapReleasedAsync(9001, CancellationToken.None), "offline bootstrap");
+        Check(!await other.BootstrapReleasedAsync(9001, CancellationToken.None), "duplicate bootstrap rejected");
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        ulong?[] reservations = await Task.WhenAll(store.ReserveAsync(9001, 0, 0, first, CancellationToken.None), other.ReserveAsync(9001, 0, 0, second, CancellationToken.None));
+        Check(reservations.Count(x => x == 1UL) == 1, "single durable reservation");
+        Guid winner = reservations[0] == 1UL ? first : second;
+        Guid loser = reservations[0] == 1UL ? second : first;
+        PlayerOwnershipSnapshot? reservation = await other.LoadOwnershipAsync(9001, CancellationToken.None);
+        Check(reservation != null && reservation.TransferId == winner && reservation.OwnershipEpoch == 1 && reservation.SaveRevision == 0 && reservation.Phase == PlayerOwnershipPhase.Reserved, "durable reservation lookup");
+        Check(await other.ReserveAsync(9001, 0, 0, winner, CancellationToken.None) == 1UL, "same reservation retry");
+        Check(await other.ReserveAsync(9001, 0, 0, loser, CancellationToken.None) == null, "different reservation retry rejected");
+        Check(!await store.TransitionAsync(9001, 1, 0, loser, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "wrong transfer rejected");
+        Check(await store.TransitionAsync(9001, 1, 0, winner, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "reserved to restoring");
+        Check(await other.ReserveAsync(9001, 0, 0, winner, CancellationToken.None) == null, "exposed reservation cannot be retried");
+        Check(await other.TryAcquireOwnershipAsync(9001, 1, 0, CancellationToken.None) == null, "legacy claim blocked");
+        Check(await other.SaveWithResultAsync(Make(9001, 1), CancellationToken.None) == PlayerSaveResult.InvalidOwnership, "legacy save blocked");
+        CancellationToken ct = CancellationToken.None;
+        Check(await store.TransitionAsync(9001, 1, 0, winner, PlayerOwnershipPhase.Restoring, PlayerOwnershipPhase.Active, ct), "activate owner");
+        PlayerState owned = Make(9001, 600);
+        owned.OwnershipEpoch = 1;
+        owned.SaveRevision = 1;
+        owned.Interim = true;
+        Check(await store.SaveOwnedAsync(owned, loser, false, ct) == PlayerSaveResult.InvalidOwnership, "wrong transfer save rejected");
+        Check(await store.SaveOwnedAsync(owned, winner, false, ct) == PlayerSaveResult.Applied, "owned interim saved");
+        Check(await store.TransitionAsync(9001, 1, 1, winner, PlayerOwnershipPhase.Active, PlayerOwnershipPhase.Releasing, ct), "begin release");
+        owned.Interim = false;
+        Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.StaleVersion, "final must advance revision");
+        owned.SaveRevision = 2;
+        owned.Hp = 700;
+        Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.Applied, "atomic final release");
+        Check(await other.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.DuplicateVersion, "final retry");
+        PlayerState? finalState = await other.LoadAsync(9001, ct);
+        Check(finalState != null && finalState.Hp == 700 && finalState.SaveRevision == 2, "final payload committed");
+        Check(await other.ReserveAsync(9001, 1, 2, Guid.NewGuid(), ct) == 2UL, "released owner can reserve next epoch");
+        Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.InvalidOwnership, "old final fenced");
+
+        foreach (string t in new[] { "player_ownership", "player_save_version", "player_items", "player_currency", "player_skill", "players", "schema_version" })
             await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
                 await Exec(c, "DROP TABLE IF EXISTS `" + t + "`");
     }

@@ -15,6 +15,13 @@ public static class PlayerStatePacketType
 
     /// <summary>Gateway -> Zone: 보관해 둔 상태. 바로 뒤에 오는 ZoneEnterReq의 입장에 적용된다.</summary>
     public const ushort Restore = 1101;
+    public const ushort SaveAck = 1103;
+    public const ushort OwnedSaveAck = 1104;
+    public const ushort OwnedSave = 1105;
+    public const ushort OwnedRestore = 1106;
+    public const ushort OwnedRestoreAck = 1107;
+    public const ushort OwnedActivate = 1108;
+    public const ushort OwnedActivateAck = 1109;
 }
 
 /// <summary>존을 넘어 가져가는 플레이어 상태. 체력/MP, 레벨/경험치, 재화, 가방, 관문 도착 지점이다.</summary>
@@ -48,6 +55,15 @@ public sealed class PlayerState
     public ulong CharId;
     public uint HeroId;
     public bool HasVitals;              // false면 체력/MP를 가져가지 않는다(죽어서 나간 경우 등)
+    public ulong OwnershipEpoch;
+    public ulong SaveRevision;
+    public const int VersionBlockSize = 16;
+
+    public static int CompareVersion(PlayerState left, PlayerState right)
+    {
+        int epoch = left.OwnershipEpoch.CompareTo(right.OwnershipEpoch);
+        return epoch != 0 ? epoch : left.SaveRevision.CompareTo(right.SaveRevision);
+    }
     public bool Interim;                // true면 플레이어가 아직 존에 있는 중간 저장(주기 저장 등). Gateway는 이것으로 퇴장 대기를 풀지 않는다(퇴장 때의 최종 상태만 푼다)
     public int Hp;
     public int Mp;
@@ -233,7 +249,9 @@ public struct ZoneStateRestore : IPacket
 /// <summary>두 패킷이 같은 배치를 쓴다. [헤더 4][charId u64][heroId u32][hp i32][mp i32][flags u8][itemCount u8][level u16][arrivalZone u32][arrivalX f32][arrivalY f32][items 24 x (id u32, count u32)].</summary>
 internal static class PlayerStateWire
 {
-    public const int Size = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize;      // 머리 + 기본 값 + 가방/재화/스킬/판다/상점 구매/패키지/우편 블록 + 계급·장비·장신구 블록(28) + 퀘스트 블록(836) + 출석 블록 + 성장 블록. 서버가 보내는 패킷 상한(8192) 안이다(AccountTests 가 확인한다).
+    public const int LegacySize = 4 + 8 + 4 + 4 + 4 + 1 + 1 + 2 + 4 + 4 + 4 + PlayerState.MaxItems * 8 + 4 + 4 + PlayerState.MaxCurrencies * 8 + 4 + PlayerState.MaxSkills * 4 + 4 + PlayerState.MaxPets * 8 + 4 + PlayerState.MaxShopLimits * 12 + 4 + PlayerState.MaxPackages * 8 + PlayerState.MailBlockSize + PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize;      // 머리 + 기본 값 + 가방/재화/스킬/판다/상점 구매/패키지/우편 블록 + 계급·장비·장신구 블록(28) + 퀘스트 블록(836) + 출석 블록 + 성장 블록. 서버가 보내는 패킷 상한(8192) 안이다(AccountTests 가 확인한다).
+
+    public const int Size = LegacySize + PlayerState.VersionBlockSize;
 
     private const int WalletOffset = 44 + PlayerState.MaxItems * 8;
     private const int SkillOffset = WalletOffset + 4 + PlayerState.MaxCurrencies * 8;       // 스킬 블록: [count u8][pad 3][(skillId u16, slot u8, pad u8) x MaxSkills]
@@ -407,13 +425,15 @@ internal static class PlayerStateWire
             p[EnhanceOffset + i] = s.EnhanceLevel[i];
             p[EnhanceOffset + PlayerState.EnhanceSlots + i] = s.EnhanceFail[i];
         }
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(LegacySize), s.OwnershipEpoch);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(LegacySize + 8), s.SaveRevision);
         return Size;
     }
 
     public static bool TryRead(ReadOnlySpan<byte> p, out PlayerState? s)
     {
         s = null;
-        if (p.Length < Size)
+        if ((p.Length != Size && p.Length != LegacySize) || BinaryPrimitives.ReadUInt16LittleEndian(p) != p.Length)
             return false;
         int n = p[25];
         if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills
@@ -444,6 +464,8 @@ internal static class PlayerStateWire
 
         PlayerState v = new PlayerState
         {
+            OwnershipEpoch = p.Length == Size ? BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(LegacySize)) : 0,
+            SaveRevision = p.Length == Size ? BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(LegacySize + 8)) : 0,
             CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)),
             HeroId = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(12)),
             Hp = BinaryPrimitives.ReadInt32LittleEndian(p.Slice(16)),
@@ -520,6 +542,249 @@ internal static class PlayerStateWire
             v.EnhanceFail[i] = p[EnhanceOffset + PlayerState.EnhanceSlots + i];
         }
         s = v;
+        return true;
+    }
+}
+
+/// <summary>Confirmed versioned save; no acknowledgement is implied by queue admission.</summary>
+public struct ZoneStateSaveAck : IPacket
+{
+    public static int PacketSize => 28;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public ulong SaveRevision;
+
+    public readonly int Write(Span<byte> p)
+    {
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.SaveAck);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(20), SaveRevision);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneStateSaveAck ack)
+    {
+        ack = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.SaveAck) return false;
+        ZoneStateSaveAck value = new ZoneStateSaveAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), SaveRevision = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(20)) };
+        if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.SaveRevision == 0) return false;
+        ack = value;
+        return true;
+    }
+}
+
+/// <summary>Owned save receipt. Release distinguishes a final save from an interim save.</summary>
+public struct ZoneOwnedSaveAck : IPacket
+{
+    public static int PacketSize => 45;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public ulong SaveRevision;
+    public Guid TransferId;
+    public bool Release;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || SaveRevision == 0 || TransferId == Guid.Empty) throw new InvalidOperationException("Invalid owned receipt.");
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedSaveAck);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(20), SaveRevision);
+        TransferId.TryWriteBytes(p.Slice(28, 16));
+        p[44] = Release ? (byte)1 : (byte)0;
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedSaveAck ack)
+    {
+        ack = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedSaveAck || p[44] > 1) return false;
+        ZoneOwnedSaveAck value = new ZoneOwnedSaveAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), SaveRevision = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(20)), TransferId = new Guid(p.Slice(28, 16)), Release = p[44] == 1 };
+        if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.SaveRevision == 0 || value.TransferId == Guid.Empty) return false;
+        ack = value;
+        return true;
+    }
+}
+
+/// <summary>Zone -> Gateway owned snapshot. The release flag must agree with State.Interim.</summary>
+public struct ZoneOwnedSave : IPacket
+{
+    public static int PacketSize => PlayerStateWire.Size + 17;
+    public PlayerState State;
+    public Guid TransferId;
+    public bool Release;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (State == null || State.CharId == 0 || State.OwnershipEpoch == 0 || State.SaveRevision == 0 || TransferId == Guid.Empty || State.Interim == Release)
+            throw new InvalidOperationException("Invalid owned snapshot.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PlayerStateWire.Write(p.Slice(0, PlayerStateWire.Size), PlayerStatePacketType.OwnedSave, State);
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedSave);
+        TransferId.TryWriteBytes(p.Slice(PlayerStateWire.Size, 16));
+        p[PlayerStateWire.Size + 16] = Release ? (byte)1 : (byte)0;
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedSave value)
+    {
+        value = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedSave || p[PlayerStateWire.Size + 16] > 1) return false;
+        Guid transferId = new Guid(p.Slice(PlayerStateWire.Size, 16));
+        bool release = p[PlayerStateWire.Size + 16] == 1;
+        if (transferId == Guid.Empty || (p[24] & 0xfc) != 0) return false;
+        // Reuse the existing snapshot decoder without changing the caller's packet.
+        Span<byte> snapshot = stackalloc byte[PlayerStateWire.Size];
+        p.Slice(0, PlayerStateWire.Size).CopyTo(snapshot);
+        PacketIO.WriteHeader(snapshot, PlayerStateWire.Size, PlayerStatePacketType.Save);
+        if (!PlayerStateWire.TryRead(snapshot, out PlayerState? state) || state == null || state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || state.Interim == release) return false;
+        value = new ZoneOwnedSave { State = state, TransferId = transferId, Release = release };
+        return true;
+    }
+
+    public readonly bool MatchesAck(ZoneOwnedSaveAck ack)
+    {
+        return State != null && State.CharId != 0 && State.OwnershipEpoch != 0 && State.SaveRevision != 0 && TransferId != Guid.Empty && State.Interim != Release && ack.CharId == State.CharId && ack.OwnershipEpoch == State.OwnershipEpoch && ack.SaveRevision == State.SaveRevision && ack.TransferId == TransferId && ack.Release == Release;
+    }
+}
+
+/// <summary>Gateway -> Zone: stage a newly reserved snapshot, without activating gameplay.</summary>
+public struct ZoneOwnedRestore : IPacket
+{
+    public static int PacketSize => PlayerStateWire.Size + 16;
+    public PlayerState State;
+    public Guid TransferId;
+
+    private readonly bool IsValid => State != null && State.CharId != 0 && State.OwnershipEpoch != 0 && State.SaveRevision == 0 && !State.Interim && TransferId != Guid.Empty;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (!IsValid) throw new InvalidOperationException("Invalid owned restore.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PlayerStateWire.Write(p.Slice(0, PlayerStateWire.Size), PlayerStatePacketType.OwnedRestore, State);
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedRestore);
+        TransferId.TryWriteBytes(p.Slice(PlayerStateWire.Size, 16));
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedRestore value)
+    {
+        value = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedRestore || (p[24] & 0xfe) != 0) return false;
+        Guid transferId = new Guid(p.Slice(PlayerStateWire.Size, 16));
+        if (transferId == Guid.Empty) return false;
+        Span<byte> snapshot = stackalloc byte[PlayerStateWire.Size];
+        p.Slice(0, PlayerStateWire.Size).CopyTo(snapshot);
+        PacketIO.WriteHeader(snapshot, PlayerStateWire.Size, PlayerStatePacketType.Restore);
+        if (!PlayerStateWire.TryRead(snapshot, out PlayerState? state) || state == null) return false;
+        ZoneOwnedRestore decoded = new ZoneOwnedRestore { State = state, TransferId = transferId };
+        if (!decoded.IsValid) return false;
+        value = decoded;
+        return true;
+    }
+
+    public readonly bool MatchesAck(ZoneOwnedRestoreAck ack)
+    {
+        return IsValid && ack.CharId == State.CharId && ack.OwnershipEpoch == State.OwnershipEpoch && ack.TransferId == TransferId;
+    }
+}
+
+/// <summary>Zone -> Gateway: snapshot staged successfully. Not permission to activate gameplay.</summary>
+public struct ZoneOwnedRestoreAck : IPacket
+{
+    public static int PacketSize => 36;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty) throw new InvalidOperationException("Invalid owned restore receipt.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedRestoreAck);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedRestoreAck ack)
+    {
+        ack = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedRestoreAck) return false;
+        ZoneOwnedRestoreAck value = new ZoneOwnedRestoreAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)) };
+        if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.TransferId == Guid.Empty) return false;
+        ack = value;
+        return true;
+    }
+}
+
+/// <summary>Activation authorization receipt protocol. Does not start gameplay.</summary>
+public struct ZoneOwnedActivate : IPacket
+{
+    public static int PacketSize => 44;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+    public ulong ClientSessionId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty || ClientSessionId == 0) throw new InvalidOperationException("Invalid activation identity.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedActivate);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(36), ClientSessionId);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedActivate value)
+    {
+        value = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedActivate) return false;
+        var decoded = new ZoneOwnedActivate { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
+        if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
+        return true;
+    }
+
+    public readonly bool MatchesAck(ZoneOwnedActivateAck ack)
+    {
+        return CharId != 0 && OwnershipEpoch != 0 && TransferId != Guid.Empty && ClientSessionId != 0 && CharId == ack.CharId && OwnershipEpoch == ack.OwnershipEpoch && TransferId == ack.TransferId && ClientSessionId == ack.ClientSessionId;
+    }
+}
+
+/// <summary>Activation authorization receipt protocol. Does not start gameplay.</summary>
+public struct ZoneOwnedActivateAck : IPacket
+{
+    public static int PacketSize => 44;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+    public ulong ClientSessionId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty || ClientSessionId == 0) throw new InvalidOperationException("Invalid activation identity.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedActivateAck);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(36), ClientSessionId);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedActivateAck value)
+    {
+        value = default;
+        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedActivateAck) return false;
+        var decoded = new ZoneOwnedActivateAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
+        if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
         return true;
     }
 }

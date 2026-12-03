@@ -99,7 +99,7 @@ namespace GameViewer.App
             _questTips = new QuestTipQueue(_view.Settings.QuestTipsSeen);
             _uiData.QuestLog.Keys = _view.Settings.Keys;                                     // 도움말의 {Key:동작} 은 지금 키 설정으로 바꾼다
             SessionQuestGuide questGuide = _uiData.QuestGuide as SessionQuestGuide;
-            if (questGuide != null) questGuide.OnGo = GoToQuestSpot;                          // 퀘스트 창의 [가기]
+            if (questGuide != null) { questGuide.OnGo = GoToQuestSpot; questGuide.OnGoObjective = delegate (uint qid, int oi) { GoObjective(qid, oi); }; }                          // 퀘스트 창의 [가기]
             ServerQuestBackend questBackend = _uiData.QuestBackend as ServerQuestBackend;
             if (questBackend != null)
                 questBackend.Notice = delegate (string text, bool good)
@@ -140,6 +140,8 @@ namespace GameViewer.App
         {
             Func<BindAction, Func<string>> hk = delegate (BindAction a) { return delegate { return KeyBindings.KeyName(_view.Settings.Keys.Get(a)); }; };
             UiDock d = _ui.Dock;
+            UiSkin.GlyphOn = GlyphArt.Available;
+            UiSkin.ButtonArtOn = ButtonArt.Available;
             UiWindow.Skinned = WindowFrameArt.Available;                        // 창 틀 그림(Assets/ui/window_frame_*.png)이 있으면 모든 창이 그 틀을 쓴다
             d.Skinned = DockFrameArt.Available; d.SkinScale = 0.5f;             // 틀 그림(hud_menu.png)이 있으면 그 칸/손잡이에 맞춰 그린다
             d.Collapsible = true; d.Columns = 5; d.HandleHotkey = "`";          // 5칸 x 3줄 격자. 오른쪽 끝 손잡이나 ` 키로 격자 전체가 오른쪽으로 미끄러져 숨고 나온다
@@ -507,6 +509,7 @@ namespace GameViewer.App
             _picker.Update(_view.Settings, now);
             if (_itemResume && _picker.Target == 0 && !_rush.Active) { _itemResume = false; if (_pilot.Mode == PilotMode.Off) _pilot.SetAuto(true); }
             UpdateNpcWalk(now);
+            UpdateQuestKill(now);
             SyncBag(now);
             UpdateBossRush(now);
             UpdateNpcGuide(now);
@@ -726,6 +729,7 @@ namespace GameViewer.App
                 int pk = PotionSlotAt(e.X, e.Y);
                 if (pk >= 0) { if (!HudRenderer.PotionAuto(_view, pk)) UsePotion(pk == 0, now); return; }
             }
+            _questKillId = 0;                                                            // 직접 조작하면 처치 목표 이동은 그만둔다
             bool itemCarry = _itemResume; _itemResume = false;
             _clickResume = _rush.Active && _rush.ResumeAuto;                           // 이동 단계('대기')에서 땅을 다시 찍으면 새 지점으로 이어 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
@@ -998,12 +1002,17 @@ namespace GameViewer.App
         private void OpenNpc(NpcRow np)
         {
             if (!np.IsGate) _uiData.QuestBackend.Talk(np.Id);          // 문지기는 표에 없는 NPC 라 서버에 대화를 알리지 않는다
+            bool hasTalk = np.IsPromote || np.IsShop || np.IsPetGift || np.Intro.Length > 0;           // 본래 이야기가 있는 NPC
+            _uiData.NpcTalk.QuickQuests = true; HadQuickQuests = false;
             if (QuestNpcWindow.HasOffers(_uiData.QuestLog, np.Id))
+            {
+                QuickQuests(np);                                                  // 받기와 완료는 대화창 없이 바로 한다(본편 퀘스트의 완료만 아래 대화창을 연다)
+            }
+            if (QuestNpcWindow.HasDialogOffers(_uiData.QuestLog, np.Id))
             {
                 _uiData.NpcTalk.Npc = np;
                 _uiData.NpcTalk.FocusQuest = _focusQuestNpc == np.Id && Now - _focusQuestMs < 60000 ? _focusQuestId : 0;          // 추적창에서 온 완료는 그 퀘스트부터 보인다
                 _focusQuestNpc = 0;
-                bool hasTalk = np.IsPromote || np.IsShop || np.IsPetGift || np.Intro.Length > 0;           // 본래 이야기가 있는 NPC 만 [다른 이야기] 를 보인다
                 _uiData.QuestOpenTalk = hasTalk ? (Action)delegate { OpenNpcDialog(np); } : null;
                 _ui.Close(NpcDialogWindow.WindowId);
                 _ui.Close(QuestNpcWindow.WindowId);
@@ -1011,7 +1020,27 @@ namespace GameViewer.App
                 return;
             }
             _ui.Close(QuestNpcWindow.WindowId);
-            OpenNpcDialog(np);
+            if (hasTalk || !HadQuickQuests) OpenNpcDialog(np);                     // 퀘스트만 처리한 NPC(본래 이야기가 없는)는 대화창을 열지 않는다
+        }
+
+        private bool HadQuickQuests;
+
+        /// <summary>이 NPC 가 내줄 수 있는 퀘스트 중 대화가 필요 없는 것(받을 수 있는 것, 본편이 아닌 완료)을 바로 받고 완료한다. 결과는 알림으로 보인다.</summary>
+        private void QuickQuests(NpcRow np)
+        {
+            HadQuickQuests = false;
+            foreach (UiQuest q in _uiData.QuestLog.OffersOf(np.Id))
+            {
+                if (QuestQuick.NeedsDialog(q)) continue;
+                HadQuickQuests = true;
+                string name = q.Name; bool turnIn = q.State == UiQuestState.Ready;
+                Action<UiResult> done = delegate (UiResult r)
+                {
+                    string msg = r != null && r.Message.Length > 0 ? r.Message : (r != null && r.Ok ? (turnIn ? "퀘스트 완료: " : "퀘스트 수락: ") + name : "");
+                    if (msg.Length > 0) _ui.Toast(msg, r != null && r.Ok ? UiTheme.Text : UiTheme.Bad);
+                };
+                if (turnIn) _uiData.QuestBackend.Complete(q.Id, np.Id, done); else _uiData.QuestBackend.Accept(q.Id, np.Id, done);
+            }
         }
 
         /// <summary>본래 대화창을 연다. 이미 열려 있으면 처음부터 다시 연다.</summary>
@@ -1736,15 +1765,17 @@ namespace GameViewer.App
         }
 
         /// <summary>진행 중인 퀘스트의 다음 목표로 간다: 안 채운 첫 목표의 NPC 앞(도착하면 대화)이나 지점까지 자동으로 간다. 갈 곳이 없는 목표(어디서든 처치 등)면 false.</summary>
-        private bool GoObjective(uint questId)
+        private bool GoObjective(uint questId, int only = -1)
         {
             UiQuest q = _uiData.QuestLog.Find(questId);
             if (q == null || q.State != UiQuestState.Active || _session == null || _session.State != SessionState.InZone || !_session.CanAct) return false;
-            foreach (UiQuestObjective o in q.Objectives)                      // 안 채운 첫 목표를 바로 한다: 창 열기/구입은 그 창을, 대화/진급/판다 받기는 그 NPC 에게
+            for (int oi = 0; oi < q.Objectives.Count; ++oi)                      // 안 채운 첫 목표(only 가 있으면 그 목표)를 바로 한다: 창 열기/구입은 그 창을, 대화/진급/판다 받기는 그 NPC 에게
             {
-                if (o.Done) continue;
+                UiQuestObjective o = q.Objectives[oi];
+                if (o.Done || (only >= 0 && oi != only)) continue;
                 switch (o.Kind)
                 {
+                    case "Kill": return GoKillObjective(o);                   // 처치 목표: 가장 가까운 그 몬스터에게 다가가 공격한다(근처에 없으면 아래에서 목표 지점으로 간다)
                     case "EnterRegion":
                         {
                             string region; NpcRow rn = RegionNpc(o.Target, 0, 0, out region);          // 지역 안에 NPC 가 있으면 그 NPC 에게(지역 안으로 들어가며 만난다)
@@ -1765,6 +1796,61 @@ namespace GameViewer.App
             QuestSpot spot = QuestGuide.SpotOf(q, _session.ZoneId, _data);
             if (spot == null) return false;
             GoToQuestSpot(spot);
+            return true;
+        }
+
+        private uint _questKillId; private long _questKillMs, _questKillCheckMs;
+
+        /// <summary>처치 목표: 지금 보이는 가장 가까운 그 몬스터에게 다가간다. 안 보이면 그 몬스터의 가장 가까운 출현 지점으로 가면서, 가는 도중 보이는 순간 바로 다가가 공격한다(UpdateQuestKill).</summary>
+        private bool GoKillObjective(UiQuestObjective o)
+        {
+            if (ChaseQuestMonster(o.TargetId)) { _questKillId = 0; return true; }
+            Entity self = _session.World.Self;
+            float sx = 0, sy = 0; if (self != null) self.PosAt(Now, out sx, out sy);
+            SpawnRow best = null; float bd = float.MaxValue;
+            for (int i = 0; i < _data.Spawns.Count; ++i)
+            {
+                SpawnRow sp = _data.Spawns[i];
+                if (sp.MonsterId != o.TargetId) continue;
+                float d = (sp.X - sx) * (sp.X - sx) + (sp.Y - sy) * (sp.Y - sy);
+                if (d < bd) { bd = d; best = sp; }
+            }
+            if (best == null) return false;                                               // 이 존에 출현 지점이 없으면 목표 지점(퀘스트 표의 좌표)으로 가는 쪽에 맡긴다
+            _questKillId = o.TargetId; _questKillMs = Now;
+            GoToPoint(best.X, best.Y, o.Text, Now);
+            return true;
+        }
+
+        /// <summary>처치 목표를 하러 가는 중이면 0.3초마다 그 몬스터가 보이는지 보고, 보이면 멈추고 다가가 공격한다. 90초가 지나거나 직접 조작하면 그만둔다.</summary>
+        private void UpdateQuestKill(long now)
+        {
+            if (_questKillId == 0) return;
+            Entity self = _session != null ? _session.World.Self : null;
+            if (self == null || self.Dead || now - _questKillMs > 90000) { _questKillId = 0; return; }
+            if (now - _questKillCheckMs < 300) return;
+            _questKillCheckMs = now;
+            if (ChaseQuestMonster(_questKillId)) _questKillId = 0;
+        }
+
+        /// <summary>몬스터 종류(monsterId) 중 지금 보이는 가장 가까운 산 것을 골라 다가간다(마우스로 누른 것과 같다). 없으면 false.</summary>
+        private bool ChaseQuestMonster(uint monsterId)
+        {
+            Entity self = _session.World.Self;
+            if (self == null || monsterId == 0) return false;
+            long now = Now; float sx, sy; self.PosAt(now, out sx, out sy);
+            Entity best = null; float bd = float.MaxValue;
+            foreach (KeyValuePair<ulong, Entity> kv in _session.World.Entities)
+            {
+                Entity e = kv.Value;
+                if (!e.IsMonster || e.Dead || e.TemplateId != monsterId) continue;
+                float ex, ey; e.PosAt(now, out ex, out ey);
+                float d = (ex - sx) * (ex - sx) + (ey - sy) * (ey - sy);
+                if (d < bd) { bd = d; best = e; }
+            }
+            if (best == null) return false;
+            bool resume = _pilot.Mode == PilotMode.Auto || (_pilot.Mode == PilotMode.Chase && _pilot.ResumeAuto) || _clickResume;
+            _clickResume = false; _picker.Cancel(); _rush.Cancel(); _view.SelectedId = best.Id;
+            _pilot.ChaseTarget(best.Id, resume);
             return true;
         }
 

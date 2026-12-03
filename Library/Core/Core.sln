@@ -33,6 +33,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Ui", "Ui\Core.Ui.cspro
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Gfx", "Gfx\Core.Gfx.csproj", "{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Tests", "Tests\Core.Tests.csproj", "{655C209D-7929-45DA-811A-7EFD7A6E91FF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Benchmarks", "Benchmarks\Core.Benchmarks.csproj", "{C802E823-08D4-48E1-B46C-9BCCE6034D00}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -42,6 +46,14 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{655C209D-7929-45DA-811A-7EFD7A6E91FF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{655C209D-7929-45DA-811A-7EFD7A6E91FF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{655C209D-7929-45DA-811A-7EFD7A6E91FF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{655C209D-7929-45DA-811A-7EFD7A6E91FF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C802E823-08D4-48E1-B46C-9BCCE6034D00}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C802E823-08D4-48E1-B46C-9BCCE6034D00}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C802E823-08D4-48E1-B46C-9BCCE6034D00}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C802E823-08D4-48E1-B46C-9BCCE6034D00}.Release|Any CPU.Build.0 = Release|Any CPU
 		{17BCEAEC-D99F-4452-8277-729599DD8172}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{17BCEAEC-D99F-4452-8277-729599DD8172}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{17BCEAEC-D99F-4452-8277-729599DD8172}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -100,6 +112,7 @@ Global
 		{013FFDC4-1A04-4777-AA8D-D19C1BB65AD9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{5D6F8B2A-6E3C-4A71-9B02-6C8D0E2F3A45} = {0BD3F893-E170-4BC6-B154-9769FCD36889}
 		{BCA961F2-4327-47A4-AEA5-3A27E7BDCC4B} = {0BD3F893-E170-4BC6-B154-9769FCD36889}
 		{6943377F-2122-44E5-8026-B38180138991} = {0BD3F893-E170-4BC6-B154-9769FCD36889}
 		{86B35311-F311-4E9B-8D9E-5272154CA8DE} = {0BD3F893-E170-4BC6-B154-9769FCD36889}

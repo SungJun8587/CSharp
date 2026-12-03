@@ -46,7 +46,8 @@ public sealed class HandleTable<T>
     {
         if (capacity < 1) capacity = 1;
         if (maxCount < 1) throw new ArgumentOutOfRangeException(nameof(maxCount));
-        _maxCount = maxCount;
+        _maxCount = Math.Min(maxCount, Array.MaxLength);
+        capacity = Math.Min(capacity, _maxCount);
         _values = new T[capacity];
         _gen = new int[capacity];
         _alive = new bool[capacity];
@@ -68,7 +69,7 @@ public sealed class HandleTable<T>
         {
             if (_used == _values.Length)
             {
-                int n = _used * 2;
+                int n = (int)Math.Min((long)_used * 2, _maxCount);
                 Array.Resize(ref _values, n);
                 Array.Resize(ref _gen, n);
                 Array.Resize(ref _alive, n);

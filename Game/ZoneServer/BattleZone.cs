@@ -51,6 +51,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private const long RestoreSweepIntervalMs = 1000;       // 만료된 복원 상태를 청소하는 최소 간격
     private long _nextRestoreSweepMs;
     private const float GateReach = 6.0f;                   // 관문 안쪽 가장자리로 인정하는 깊이(뷰어는 3에서 반응한다. 지연을 감안해 넉넉히)
+    private readonly OwnedRestoreStaging _ownedRestores = new();
     private readonly Dictionary<ulong, PendingRestore> _pendingRestores = new Dictionary<ulong, PendingRestore>();
     private readonly Dictionary<ulong, string> _pendingNames = new Dictionary<ulong, string>();       // 입장 직전에 Gateway가 알려 준 캐릭터 이름(입장 때 꺼낸다)
     private const int MaxPendingNames = 4096;
@@ -108,8 +109,25 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// Gateway가 보낸 보관 상태를 받아 둔다(존 스레드). 같은 캐릭터의 다음 입장 한 번에만 쓰이고, RestoreTtlMs 안에 입장하지 않으면 버린다.
     /// 입장 요청(ZoneEnterReq)보다 먼저 도착한다(같은 연결, 같은 입력 큐 순서).
     /// </summary>
+    public bool TryStageOwnedRestore(ZoneOwnedRestore request, out ZoneOwnedRestoreAck ack)
+    {
+        ack = default;
+        ulong charId = request.State.CharId;
+        if ((charId & MonsterIds.Base) != 0 || FindEntity(charId) != null || _pendingFinalStates.ContainsKey(charId) || _orphanStates.ContainsKey(charId) || _pendingRestores.ContainsKey(charId)) return false;
+        return _ownedRestores.TryStage(request, out ack);
+    }
+
+    // Authorization is not admission. Keep the staged snapshot until a fenced enter path exists.
+    public bool TryAuthorizeOwnedRestore(ZoneOwnedActivate request, out ZoneOwnedActivateAck ack)
+    {
+        ack = default;
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || _pendingFinalStates.ContainsKey(request.CharId) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
+        return _ownedRestores.TryAuthorize(request, out ack);
+    }
+
     public void HandleRestore(PlayerState state)
     {
+        if (_ownedRestores.Contains(state.CharId)) return;
         long now = TimeUtil.MonotonicNowMillis();
         if (_pendingRestores.Count != 0 && now >= _nextRestoreSweepMs)       // 만료 청소는 1초에 한 번만(입장이 몰릴 때 매번 전체를 훑지 않는다)
         {
@@ -145,7 +163,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private void ReturnRestore(ulong charId)
     {
         PlayerState? restore = TakeRestore(charId);
-        if (restore != null)
+        if (restore != null && restore.OwnershipEpoch == 0)
             SendPacketToGateway(new ZoneStateSave { State = restore });
     }
 
@@ -324,6 +342,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
+        if (_ownedRestores.Contains(charId))
+        {
+            _pendingNames.Remove(charId);
+            SendEnterRes(res, ZoneEnterResult.ZoneError);
+            return;
+        }
+
         _pendingNames.Remove(charId, out string? charName);          // 입장이 거부돼도 받아 둔 이름은 여기서 비운다
         HeroTemplate? hero = _heroes.Resolve(heroId);
         if (hero == null)
@@ -333,7 +358,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             return;
         }
 
-        if (FindEntity(charId) != null || _sessionToPlayer.ContainsKey(clientSessionId))
+        if (_pendingFinalStates.ContainsKey(charId) || FindEntity(charId) != null || _sessionToPlayer.ContainsKey(clientSessionId))
         {
             SendEnterRes(res, ZoneEnterResult.DuplicateEntity);
             return;
@@ -352,7 +377,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (EntryMinLevel != 0 && (restore != null && restore.Level != 0 ? restore.Level : 1u) < EntryMinLevel)
         {
             // 입장은 거부하지만 캐릭터 상태는 잃지 않는다: 받아 둔 상태를 Gateway에 돌려보내 다음 입장(다른 존)에 쓰게 한다.
-            if (restore != null)
+            if (restore != null && restore.OwnershipEpoch == 0)
                 SendPacketToGateway(new ZoneStateSave { State = restore });
             SendEnterRes(res, ZoneEnterResult.LevelTooLow);
             return;
@@ -364,6 +389,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendEnterRes(res, ZoneEnterResult.Ok);
 
         ZonePlayer player = new ZonePlayer(charId, clientSessionId, this, hero.Id);
+        player.OwnershipEpoch = restore?.OwnershipEpoch ?? 0;
+        player.SaveRevision = restore?.SaveRevision ?? 0;
         player.Name = charName ?? "";
         player.Inventory.NoSlot = IsNoSlotItem;                 // 일반 물약 등은 가방 칸을 차지하지 않는다(복원 전에 연결해야 복원 때도 칸을 세지 않는다)
         player.SetSpawnPos(_spawnPos);              // 죽으면 존의 기본 리스폰 위치에서 부활한다
@@ -412,7 +439,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             // 사전 검사를 통과했는데도 실패한 비정상 경로 — 이미 성공 응답을 보냈으므로 추방 통지로 정정한다.
             ZoneKickNotify kick = new ZoneKickNotify { ClientSessionId = clientSessionId, Reason = (byte)ZoneKickReason.ZoneError };
             SendPacketToGateway(kick);
-            if (restore != null)
+            if (restore != null && restore.OwnershipEpoch == 0)
                 SendPacketToGateway(new ZoneStateSave { State = restore });     // 받아 둔 상태는 잃지 않게 돌려보낸다
             return;
         }
@@ -477,6 +504,12 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     private void SendLeaveState(PlayerState state)
     {
+        if (state.OwnershipEpoch != 0)
+        {
+            _pendingFinalStates.Add(state.CharId, (state, NowMs + FinalRetryMs));
+            TrySendPacketToGateway(new ZoneStateSave { State = state });
+            return;
+        }
         ZoneStateSave save = new ZoneStateSave { State = state };
         Span<byte> buf = stackalloc byte[ZoneStateSave.PacketSize];
         save.Write(buf);
@@ -502,6 +535,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (now < _nextAutoSaveMs)
             return;
         _nextAutoSaveMs = now + AutoSaveSliceMs;
+        FlushOrphanStates();
         ulong slice = _autoSaveSlice;
         _autoSaveSlice = (slice + 1) % AutoSaveSlices;
 
@@ -514,6 +548,19 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     }
 
     /// <summary>플레이어의 체력/MP/가방과, 관문 안쪽에서 떠나는 경우의 도착 지점을 담는다. 죽어 있으면 체력은 가져가지 않는다(부활/입장 때 가득 채움).</summary>
+    public void HandleSaveAck(ZoneStateSaveAck ack)
+    {
+        if (_pendingFinalStates.TryGetValue(ack.CharId, out var final) && final.State.OwnershipEpoch == ack.OwnershipEpoch && final.State.SaveRevision == ack.SaveRevision)
+        {
+            _pendingFinalStates.Remove(ack.CharId);
+            return;
+        }
+        if (FindEntityBase(ack.CharId) is not ZonePlayer player || player.IsLeaving || ack.OwnershipEpoch == 0 || ack.SaveRevision == 0)
+            return;
+        if (player.OwnershipEpoch == ack.OwnershipEpoch && player.LastSentSaveRevision == ack.SaveRevision && player.SaveRevision == ack.SaveRevision && player.LastSentMutationRevision == player.MutationRevision)
+            player.SaveDirty = false;
+    }
+
     private PlayerState SnapshotOf(ZonePlayer player)
     {
         PlayerState st = new PlayerState { CharId = player.Id, HeroId = player.HeroId, HasVitals = player.IsAlive, Hp = player.Hp, Mp = player.Mp, Level = player.Level, Exp = player.Exp, Rank = player.Rank, Merit = player.Merit, BagStep = player.BagStep };
@@ -553,6 +600,10 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 st.ArrivalY = g.TargetY;
             }
         }
+        st.OwnershipEpoch = player.OwnershipEpoch;
+        if (player.OwnershipEpoch != 0)
+            player.SaveRevision = checked(player.SaveRevision + 1);
+        st.SaveRevision = player.SaveRevision;
         return st;
     }
 
@@ -560,6 +611,22 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private const ulong OrphanStateTtlMs = 60_000;
 
     private readonly Dictionary<ulong, (PlayerState State, ulong ExpireMs)> _orphanStates = new();
+    private const ulong FinalRetryMs = 5_000;
+    private readonly Dictionary<ulong, (PlayerState State, ulong NextRetryMs)> _pendingFinalStates = new();
+
+    private void RetryFinalStates()
+    {
+        if (_pendingFinalStates.Count == 0) return;
+        List<ulong> due = new List<ulong>();
+        foreach (var entry in _pendingFinalStates)
+            if (entry.Value.NextRetryMs <= NowMs) due.Add(entry.Key);
+        foreach (ulong id in due)
+        {
+            var entry = _pendingFinalStates[id];
+            _pendingFinalStates[id] = (entry.State, NowMs + FinalRetryMs);
+            TrySendPacketToGateway(new ZoneStateSave { State = entry.State });
+        }
+    }
 
     /// <summary>
     /// 등록이 성공한 뒤 호출한다(존 스레드). 연결이 끊긴 사이 내보낸 플레이어의 마지막 상태를 Gateway 에 보낸다.
@@ -567,15 +634,17 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     public void FlushOrphanStates()
     {
+        RetryFinalStates();
         if (_orphanStates.Count == 0)
             return;
-        ulong now = NowMs;
+        List<ulong> completed = new List<ulong>();
         foreach (KeyValuePair<ulong, (PlayerState State, ulong ExpireMs)> kv in _orphanStates)
         {
-            if (kv.Value.ExpireMs > now && FindEntity(kv.Key) == null)
-                SendPacketToGateway(new ZoneStateSave { State = kv.Value.State });
+            if (FindEntity(kv.Key) != null || TrySendPacketToGateway(new ZoneStateSave { State = kv.Value.State }))
+                completed.Add(kv.Key);
         }
-        _orphanStates.Clear();
+        foreach (ulong id in completed)
+            _orphanStates.Remove(id);
     }
 
     /// <summary>
@@ -1527,6 +1596,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         Span<byte> buf = stackalloc byte[T.PacketSize];
         packet.Write(buf);
         BroadcastCombat(victim, other, buf);
+    }
+
+    private bool TrySendPacketToGateway<T>(in T packet) where T : struct, IPacket
+    {
+        Span<byte> buf = stackalloc byte[T.PacketSize];
+        packet.Write(buf);
+        return _link.TrySendToGateway(buf);
     }
 
     private void SendPacketToGateway<T>(in T packet) where T : struct, IPacket

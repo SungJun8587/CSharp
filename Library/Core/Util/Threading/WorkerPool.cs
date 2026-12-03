@@ -17,9 +17,9 @@ namespace Core.Util;
 /// 서로를 깨우지 못하는 교착이 될 수 있다. 워커가 같은 풀에 되먹이는 구조는 무제한 큐로 쓴다.</para>
 /// <para><b>종료</b>: <see cref="Stop(bool)"/>(drain: true)는 이미 넣은 작업을 모두 끝낸 뒤 스레드를 합류시킨다. drain: false는 남은 작업을 버리고
 /// 실행 중인 작업만 끝나길 기다린다. 두 경우 모두 Stop 이후의 Post는 false를 돌려준다.
-/// drain 정지가 진행 중일 때 다른 스레드가 Stop(false)를 부르면 남은 작업을 버리는 쪽으로 바뀐다. 워커 안에서 Stop을 불러도 자기 자신은 합류하지 않는다.</para>
+/// drain 정지가 진행 중일 때 다른 스레드가 Stop(false)를 부르면 남은 작업을 버리는 쪽으로 바뀐다. 워커 안에서 Stop을 부르면 종료만 요청하고 합류하지 않는다(false). 외부 스레드에서 다시 Stop으로 합류한다.</para>
 /// </summary>
-public sealed class WorkerPool : IDisposable
+public sealed class WorkerPool : IDisposable, IWorkExecutor
 {
     private readonly BlockingTaskQueue<Action> _queue;
     private readonly Thread[] _threads;
@@ -50,6 +50,8 @@ public sealed class WorkerPool : IDisposable
     /// <summary>아직 시작되지 않은 작업 수.</summary>
     public int PendingCount => _queue.Count;
 
+    bool IWorkExecutor.Submit(Action work) => Post(work);
+
     /// <summary>작업을 넣는다. 정지 후에는 false(작업은 실행되지 않는다).</summary>
     public bool Post(Action work)
     {
@@ -72,6 +74,10 @@ public sealed class WorkerPool : IDisposable
         else if (first)
             _queue.SetProducerDone();
 
+        // A worker must not join peers: two workers may request Stop concurrently.
+        if (Array.IndexOf(_threads, Thread.CurrentThread) >= 0)
+            return false;
+
         long deadline = timeoutMs < 0 ? long.MaxValue : TimeUtil.MonotonicNowMillis() + timeoutMs;
         bool all = true;
         foreach (Thread t in _threads)
@@ -84,7 +90,7 @@ public sealed class WorkerPool : IDisposable
                 continue;
             }
             long left = deadline - TimeUtil.MonotonicNowMillis();
-            if (left <= 0 || !t.Join((int)Math.Min(left, int.MaxValue)))
+            if (!t.Join((int)Math.Clamp(left, 0L, int.MaxValue)))
                 all = false;
         }
         return all;

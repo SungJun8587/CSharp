@@ -18,6 +18,7 @@ public static class Program
     public static int Main(string[] args)
     {
         string? only = args.Length > 0 ? args[0] : null;
+        if (only == null || "security".Contains(only, StringComparison.OrdinalIgnoreCase)) SecurityTests.Run();
         if (only == null || "service".Contains(only, StringComparison.OrdinalIgnoreCase)) ServiceTests.Run().GetAwaiter().GetResult();
         if (only == null || "gateway".Contains(only, StringComparison.OrdinalIgnoreCase)) GatewayTests.Run().GetAwaiter().GetResult();
         if (only == null || "zoneauth".Contains(only, StringComparison.OrdinalIgnoreCase)) ZoneAuthTests.Run();

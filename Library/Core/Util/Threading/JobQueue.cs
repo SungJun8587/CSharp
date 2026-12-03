@@ -12,7 +12,7 @@ namespace Core.Util;
 /// 콘텐츠 처리를 분리할 때 쓴다. 전용 스레드를 점유하지 않고, 한 큐가 ThreadPool 을 독점하지 않도록
 /// 한 번에 MaxJobsPerRun 개까지만 실행한 뒤 다시 스케줄한다.
 /// </summary>
-public class JobQueue
+public class JobQueue : IWorkExecutor
 {
     private readonly ConcurrentQueue<Action> _jobs = new ConcurrentQueue<Action>();
     private readonly int _maxJobsPerRun;
@@ -38,6 +38,8 @@ public class JobQueue
 
     /// <summary>Close 가 호출되었는지 여부.</summary>
     public bool IsClosed => _closed;
+
+    bool IWorkExecutor.Submit(Action work) => Push(work);
 
     /// <summary>
     /// 잡을 큐에 넣는다. 같은 큐의 잡은 동시에 실행되지 않으며 Push 순서(스레드별 순서)가 유지된다.

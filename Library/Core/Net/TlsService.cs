@@ -220,18 +220,24 @@ public abstract class TlsSession : INetSession
         if (buffer == null || buffer.WriteSize == 0 || !IsConnected)
             return false;
 
-        switch (_send.Enqueue(buffer, out start))
+        if (!TryAcquireIo()) return false;
+        bool transfer = false;
+        try
         {
-            case SendQueue.EnqueueResult.Queued:
-                if (start)
-                    Interlocked.Increment(ref _pendingIo);      // 송신 루프가 끝날 때까지 종료 정리를 미룬다
-                return true;
-            case SendQueue.EnqueueResult.Overflow:
-                Disconnect(CloseReason.SendQueueOverflow);
-                return false;
-            default:
-                return false;
+            if (!IsConnected) return false;
+            switch (_send.Enqueue(buffer, out start))
+            {
+                case SendQueue.EnqueueResult.Queued:
+                    transfer = start; // Transfer the reference to the send loop.
+                    return true;
+                case SendQueue.EnqueueResult.Overflow:
+                    Disconnect(CloseReason.SendQueueOverflow);
+                    return false;
+                default:
+                    return false;
+            }
         }
+        finally { if (!transfer) DecrementPending(); }
     }
 
     /// <summary>EnqueueSend 가 start 를 true 로 돌려줬을 때 이어서 호출한다.</summary>
@@ -524,8 +530,6 @@ public abstract class TlsSession : INetSession
         }
         catch (Exception e)
         {
-            _send.ReleaseOwnership();
-
             Disconnect(ClassifyRecvError(e) == CloseReason.RemoteClosed ? CloseReason.RemoteClosed : CloseReason.SendError);
         }
         finally
@@ -542,8 +546,8 @@ public abstract class TlsSession : INetSession
         if (!IsConnected || Interlocked.Exchange(ref _gracefulStarted, 1) != 0)
             return;
 
+        if (!TryAcquireIo()) return;
         _gracefulClosing = true;
-        Interlocked.Increment(ref _pendingIo);
         _ = GracefulAsync();
     }
 
@@ -577,6 +581,19 @@ public abstract class TlsSession : INetSession
         }
     }
 
+    // Zero is terminal: never resurrect a session whose last I/O has completed.
+    private bool TryAcquireIo()
+    {
+        int count = Volatile.Read(ref _pendingIo);
+        while (count > 0)
+        {
+            int seen = Interlocked.CompareExchange(ref _pendingIo, count + 1, count);
+            if (seen == count) return true;
+            count = seen;
+        }
+        return false;
+    }
+
     private void DecrementPending()
     {
         if (Interlocked.Decrement(ref _pendingIo) == 0)
@@ -596,6 +613,9 @@ public abstract class TlsSession : INetSession
         _gracefulTimer?.Cancel();
 
         _send.Close();
+        int abandoned = 0;
+        foreach (SendBuffer buffer in _sendBatch) abandoned += buffer.WriteSize;
+        _send.Complete(abandoned);
         _sendBatch.Clear();
 
         CloseReason reason = (CloseReason)Volatile.Read(ref _closeReason);

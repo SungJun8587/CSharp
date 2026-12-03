@@ -99,11 +99,20 @@ public sealed partial class BattleZone
     /// <summary>변경된 상태를 바로 저장하도록 Gateway 로 보낸다(구매는 접속이 끊겨도 남아야 한다). 도착 지점은 담지 않는다.</summary>
     private void SaveNow(ZonePlayer player)
     {
-        player.SaveDirty = false;
+        player.SaveDirty = true;
         PlayerState st = SnapshotOf(player);
         st.ArrivalZone = 0;
         st.Interim = true;
-        SendPacketToGateway(new ZoneStateSave { State = st });
+        if (TrySendPacketToGateway(new ZoneStateSave { State = st }))
+        {
+            if (st.OwnershipEpoch == 0)
+                player.SaveDirty = false;
+            else
+            {
+                player.LastSentSaveRevision = st.SaveRevision;
+                player.LastSentMutationRevision = player.MutationRevision;
+            }
+        }
     }
 
     private void HandleSkillBuy(ZonePlayer player, ReadOnlySpan<byte> packet)

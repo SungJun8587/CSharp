@@ -106,7 +106,7 @@ public sealed class RecvBuffer
     /// <summary>numOfBytes 만큼 수신되어 채워졌음을 표시한다. 여유보다 크면 false.</summary>
     public bool OnWrite(int numOfBytes)
     {
-        if (numOfBytes < 0 || numOfBytes > FreeSize)
+        if (numOfBytes < 0 || numOfBytes > FreeSize || (numOfBytes > 0 && _buffer == null))
             return false;
 
         _writePos += numOfBytes;

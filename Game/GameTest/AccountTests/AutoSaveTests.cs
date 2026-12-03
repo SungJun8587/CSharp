@@ -57,8 +57,25 @@ internal static class AutoSaveTests
     private static bool IsDirty(ZonePlayer p) => (bool)Dirty.GetValue(p)!;
     private static void SetDirty(ZonePlayer p, bool v) => Dirty.SetValue(p, v);
 
+    private static void CheckVersionWire()
+    {
+        PlayerState state = new PlayerState { CharId = 1, OwnershipEpoch = 11, SaveRevision = 3 };
+        byte[] packet = new byte[ZoneStateSave.PacketSize];
+        new ZoneStateSave { State = state }.Write(packet);
+        Program.Check("상태 버전 왕복", ZoneStateSave.TryRead(packet, out ZoneStateSave decoded) && decoded.State.OwnershipEpoch == 11 && decoded.State.SaveRevision == 3);
+        Program.Check("Epoch 우선 비교", PlayerState.CompareVersion(state, new PlayerState { OwnershipEpoch = 10, SaveRevision = 999 }) > 0);
+        Program.Check("Revision 비교", PlayerState.CompareVersion(state, new PlayerState { OwnershipEpoch = 11, SaveRevision = 4 }) < 0);
+        PlayerState clone = Game.Persistence.PlayerStateCopy.Clone(state);
+        Program.Check("상태 버전 복사", clone.OwnershipEpoch == 11 && clone.SaveRevision == 3);
+        byte[] legacy = packet.AsSpan(0, packet.Length - PlayerState.VersionBlockSize).ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(legacy, (ushort)legacy.Length);
+        Program.Check("이전 저널 호환", ZoneStateSave.TryRead(legacy, out ZoneStateSave old) && old.State.OwnershipEpoch == 0 && old.State.SaveRevision == 0);
+        Program.Check("잘린 버전 거부", !ZoneStateSave.TryRead(packet.AsSpan(0, packet.Length - 1), out _));
+    }
+
     public static void Run()
     {
+        CheckVersionWire();
         string? data = FindData();
         HeroData? heroes = data == null ? null : GameDataLoader.LoadHeroes(data);
         MonsterData? monsters = data == null ? null : GameDataLoader.LoadMonsters(data);
@@ -141,8 +158,13 @@ internal static class AutoSaveTests
         Program.Check("끊긴 링크: 보내지 못한 퇴장 상태는 나가지 않는다", link.Final.Count == 0);
 
         zone.HandleEnter(9803, 880002, 1);          // 같은 캐릭터가 다시 들어왔다: 더 새로운 상태가 있다
+        zone.FlushOrphanStates();
+        Program.Check("끊긴 링크: 재전송 실패 후에도 상태 유지", link.Final.Count == 0);
         link.Up = true;
         zone.FlushOrphanStates();
+        int sent = link.Final.Count;
+        zone.FlushOrphanStates();
+        Program.Check("끊긴 링크: 송신 성공 후 중복 재전송 없음", link.Final.Count == sent);
         Program.Check("끊긴 링크: 재등록 뒤 잃은 상태를 보낸다", link.Final.Contains(880001));
         Program.Check("끊긴 링크: 그 사이 다시 들어온 캐릭터의 옛 상태는 보내지 않는다", !link.Final.Contains(880002));
     }

@@ -15,6 +15,9 @@ public sealed class ZonePlayer : ZoneEntity
     private readonly Dictionary<uint, ulong> _skillReadyMs = new Dictionary<uint, ulong>();
     private readonly Dictionary<ulong, ulong> _itemReadyMs = new Dictionary<ulong, ulong>();
     private bool _leaving;
+    internal ulong OwnershipEpoch { get; set; }
+    internal System.Guid TransferId { get; set; }
+    internal ulong SaveRevision { get; set; }
 
     public ZonePlayer(ulong charId, ulong clientSessionId, BattleZone zone, uint heroId)
         : base(charId, EntityType.Player)
@@ -142,7 +145,19 @@ public sealed class ZonePlayer : ZoneEntity
 
     /// <summary>위반 점수가 한계에 이르러 현재 패킷 처리가 끝나면 추방할 예정이면 true.</summary>
     /// <summary>마지막 저장 뒤에 경험치/재화/아이템/스킬/판다가 바뀌었는지. 주기 저장이 이 표시가 켜진 플레이어만 보낸다.</summary>
-    internal bool SaveDirty { get; set; }
+    private bool _saveDirty;
+    internal ulong MutationRevision { get; private set; }
+    internal ulong LastSentMutationRevision { get; set; }
+    internal ulong LastSentSaveRevision { get; set; }
+    internal bool SaveDirty
+    {
+        get => _saveDirty;
+        set
+        {
+            if (value) MutationRevision = checked(MutationRevision + 1);
+            _saveDirty = value;
+        }
+    }
 
     internal bool KickPending { get; set; }
 

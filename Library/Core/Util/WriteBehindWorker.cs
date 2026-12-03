@@ -28,7 +28,8 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     private readonly Func<Exception, bool>? _isOutage;
     private readonly int _shutdownTimeoutMs;
     private readonly int _pollMs;
-    private readonly WriteBehindQueue<TKey, TValue> _queue = new WriteBehindQueue<TKey, TValue>();
+    private readonly WriteBehindQueue<TKey, TValue> _queue;
+    private readonly Comparison<TValue>? _compareVersion;
     private readonly BackoffState _backoff;
     private readonly object _lock = new object();
     private readonly Dictionary<TKey, TValue> _inflight = new Dictionary<TKey, TValue>();      // 저장하러 꺼냈지만 아직 끝나지 않은 것
@@ -48,11 +49,14 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
     /// <param name="shutdownTimeoutMs">Dispose 가 남은 것을 비우려고 기다리는 최대 시간.</param>
     /// <param name="retryBackoffMs">실패 뒤 첫 대기 시간. 실패가 이어지면 두 배씩 늘어난다.</param>
     /// <param name="maxBackoffMs">대기 시간 상한.</param>
+    /// <param name="compareVersion">Optional pure comparison under the worker lock. Older queued/inflight values are ignored; equal versions retain last-arrival semantics. No committed watermark is retained.</param>
     /// <param name="isOutage">이 오류는 저장소 장애(예: 서킷 열림)라서 시도 횟수에 세지 않고 버리지도 않는다는 판정. 묶음이 이런 오류로 실패하면 건별로 나누지 않고 통째로 되돌린다. null 이면 모든 실패를 센다.</param>
     public WriteBehindWorker(string name, Action<IReadOnlyList<KeyValuePair<TKey, TValue>>, CancellationToken> saveBatch, Action<TKey, TValue, CancellationToken> saveOne,
-        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null)
+        int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, int maxBackoffMs = 30000, Func<Exception, bool>? isOutage = null, Comparison<TValue>? compareVersion = null)
     {
         _isOutage = isOutage;
+        _compareVersion = compareVersion;
+        _queue = new WriteBehindQueue<TKey, TValue>();
         _name = name;
         _saveBatch = saveBatch ?? throw new ArgumentNullException(nameof(saveBatch));
         _saveOne = saveOne ?? throw new ArgumentNullException(nameof(saveOne));
@@ -83,6 +87,10 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         }
     }
 
+    public bool IsStopped => !_worker.IsAlive;
+    public bool HasDataLoss => Dropped != 0;
+    public bool IsFullySaved => IsStopped && Pending == 0 && !HasDataLoss;
+
     public long Saved => Interlocked.Read(ref _saved);
     public long FailedBatches => Interlocked.Read(ref _failedBatches);
     public long Dropped => Interlocked.Read(ref _dropped);
@@ -97,8 +105,13 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         {
             if (_stopping)
                 return false;
+            if (_compareVersion != null)
+            {
+                if (_queue.TryGet(key, out TValue queued) && _compareVersion(value, queued) < 0) return true;
+                if (_inflight.TryGetValue(key, out var active) && _compareVersion(value, active) < 0) return true;
+            }
+            if (!_queue.Enqueue(key, value, TimeUtil.MonotonicNowMillis())) return false;
             _attempts.Remove(key);
-            _queue.Enqueue(key, value, TimeUtil.MonotonicNowMillis());
             return true;
         }
     }
@@ -114,9 +127,31 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         }
     }
 
+    /// <summary>Wait for this key to leave the queue and inflight set. Producers must be fenced externally. Does not prove a conditional database write was applied.</summary>
+    public bool FlushKeyWithoutLoss(TKey key, int timeoutMs)
+    {
+        if (Thread.CurrentThread == _worker) throw new InvalidOperationException("Cannot flush from the writer thread.");
+        if (timeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
+        long end = TimeUtil.MonotonicNowMillis() + timeoutMs;
+        lock (_lock)
+        {
+            while (_queue.TryGet(key, out _) || _inflight.ContainsKey(key))
+            {
+                if (HasDataLoss || !_worker.IsAlive) return false;
+                long left = end - TimeUtil.MonotonicNowMillis();
+                if (left <= 0) return false;
+                _flushNow = true;
+                Monitor.PulseAll(_lock);
+                Monitor.Wait(_lock, (int)Math.Min(left, 50));
+            }
+            return !HasDataLoss;
+        }
+    }
+
     /// <summary>대기 중인 것을 모두 내려 쓸 때까지(또는 제한 시간까지) 기다린다. 다 내려 썼으면 true.</summary>
     public bool Flush(int timeoutMs)
     {
+        if (Thread.CurrentThread == _worker) throw new InvalidOperationException("Cannot flush from the writer thread.");
         long end = TimeUtil.MonotonicNowMillis() + timeoutMs;
         lock (_lock)
         {
@@ -133,6 +168,9 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         }
     }
 
+    /// <summary>Flush succeeds only if the queue drains and no item has ever been dropped.</summary>
+    public bool FlushWithoutLoss(int timeoutMs) => Flush(timeoutMs) && !HasDataLoss;
+
     public void Dispose()
     {
         lock (_lock)
@@ -142,11 +180,32 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
             _stopping = true;                   // 이후 Enqueue 는 무시한다. 남은 것은 워커가 비운다
             Monitor.PulseAll(_lock);
         }
+        if (Thread.CurrentThread == _worker)
+        {
+            StartShutdownThread(FinishShutdown);
+            return;
+        }
+        FinishShutdown();
+    }
+
+    private void StartShutdownThread(ThreadStart action)
+    {
+        new Thread(action) { IsBackground = true, Name = _name + "Shutdown" }.Start();
+    }
+
+    private void FinishShutdown()
+    {
         if (!_worker.Join(_shutdownTimeoutMs))
         {
-            _cts.Cancel();
-            _worker.Join(1000);
+            try { _cts.Cancel(); }
+            catch (AggregateException e) { LogManager.Error("[{0}] cancellation failed: {1}", _name, e); }
+            bool stopped = _worker.Join(1000);
             LogManager.Error("[{0}] shutdown timed out. unsaved={1}", _name, Pending);
+            if (!stopped)
+            {
+                StartShutdownThread(() => { _worker.Join(); _cts.Dispose(); });
+                return;
+            }
         }
         _cts.Dispose();
     }
@@ -234,6 +293,11 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
         int ok = 0;
         for (int i = 0; i < batch.Count; ++i)
         {
+            if (_cts.IsCancellationRequested)
+            {
+                Complete(batch, i, batch.Count - i, new OperationCanceledException());
+                break;
+            }
             try
             {
                 _saveOne(batch[i].Key, batch[i].Value, _cts.Token);
@@ -265,7 +329,10 @@ public sealed class WriteBehindWorker<TKey, TValue> : IDisposable where TKey : n
                     continue;
                 }
 
-                if (_isOutage != null && _isOutage(error))
+                // A newer snapshot supersedes this failed write; do not charge its retry budget.
+                if (_queue.TryGet(key, out _)) continue;
+
+                if (_cts.IsCancellationRequested || (_isOutage != null && _isOutage(error)))
                 {
                     _queue.Requeue(key, batch[i].Value, TimeUtil.MonotonicNowMillis());       // 시도 횟수에 세지 않는다: 저장소가 돌아오면 저장한다
                     continue;

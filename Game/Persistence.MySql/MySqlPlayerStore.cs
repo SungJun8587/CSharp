@@ -1,8 +1,9 @@
-﻿// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
+// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
 // 커넥션 풀은 MySqlConnector 가 연결 문자열 옵션(MaximumPoolSize, MinimumPoolSize, ConnectionIdleTimeout 등)으로 관리한다.
 // 예) "Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSize=16;Pooling=true"
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Data;
@@ -13,10 +14,11 @@ using MySqlConnector;
 
 namespace Game.Persistence.MySql;
 
-public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
+public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IDisposable
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
+    private readonly SemaphoreSlim _saveGate = new SemaphoreSlim(1, 1);
 
     /// <summary>연결 문자열로 자기 MySqlDb 를 만들어 쓴다(닫을 때 함께 닫는다).</summary>
     public MySqlPlayerStore(string connectionString)
@@ -43,6 +45,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     private sealed class PlayerRow
     {
         public ulong CharId { get; set; }
+        public ulong OwnershipEpoch { get; set; }
+        public ulong SaveRevision { get; set; }
         public uint HeroId { get; set; }
         public bool HasVitals { get; set; }
         public int Hp { get; set; }
@@ -149,12 +153,18 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     }
 
     public Task<PlayerState?> LoadAsync(ulong charId, CancellationToken ct)
-        => _db.WithConnectionAsync("player.load", (conn, t) => LoadCore(conn, charId, t), ct);
+        => _db.QueryWithRetryAsync("player.load", async (conn, t) =>
+        {
+            await using MySqlTransaction tx = await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead, t).ConfigureAwait(false);
+            PlayerState? state = await LoadCore(conn, tx, charId, t).ConfigureAwait(false);
+            await tx.CommitAsync(t).ConfigureAwait(false);
+            return state;
+        }, ct);
 
     // 열 표를 문장 열 개로 한 번에 보낸다(왕복 1번). 문장 사이에 트랜잭션은 없다: 저장과 겹치면 표마다 조금 다른 시점을 볼 수 있지만, 저장이 한 트랜잭션이라 그 폭은 문장 사이 시간뿐이다.
     private const string LoadSql =
         "SELECT char_id AS CharId, hero_id AS HeroId, has_vitals AS HasVitals, hp AS Hp, mp AS Mp, " +
-        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, bag_step AS BagStep FROM players WHERE char_id = @CharId;" +
+        "arrival_zone AS ArrivalZone, arrival_x AS ArrivalX, arrival_y AS ArrivalY, level AS Level, exp AS Exp, char_rank AS `Rank`, merit AS Merit, bag_step AS BagStep, COALESCE(v.ownership_epoch, 0) AS OwnershipEpoch, COALESCE(v.save_revision, 0) AS SaveRevision FROM players LEFT JOIN player_save_version v USING (char_id) WHERE char_id = @CharId;" +
         "SELECT item_id AS ItemId, item_cnt AS Count FROM player_items WHERE char_id = @CharId ORDER BY slot;" +
         "SELECT currency_id AS CurrencyId, amount AS Amount FROM player_currency WHERE char_id = @CharId ORDER BY currency_id;" +
         "SELECT skill_id AS SkillId, slot AS Slot FROM player_skill WHERE char_id = @CharId ORDER BY skill_id;" +
@@ -168,9 +178,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         "SELECT category AS Category, slot AS Slot, worn_tier AS WornTier, owned_mask AS OwnedMask FROM player_equip WHERE char_id = @CharId ORDER BY category, slot;" +
         "SELECT slot AS Slot, level AS Level, fail_streak AS FailStreak FROM player_enhance WHERE char_id = @CharId ORDER BY slot";
 
-    private static async Task<PlayerState?> LoadCore(MySqlConnection conn, ulong charId, CancellationToken ct)
+    private static async Task<PlayerState?> LoadCore(MySqlConnection conn, MySqlTransaction tx, ulong charId, CancellationToken ct)
     {
-        using SqlMapper.GridReader multi = await conn.QueryMultipleAsync(new CommandDefinition(LoadSql, new { CharId = charId }, cancellationToken: ct)).ConfigureAwait(false);
+        using SqlMapper.GridReader multi = await conn.QueryMultipleAsync(new CommandDefinition(LoadSql, new { CharId = charId }, transaction: tx, cancellationToken: ct)).ConfigureAwait(false);
         // 결과 열 개를 항상 끝까지 읽는다: 읽지 않은 결과가 남은 채 닫으면 Dapper 가 명령 취소(KILL QUERY, 연결 하나 더)를 보낼 수 있다(신규 캐릭터도 마찬가지).
         PlayerRow? row = await multi.ReadFirstOrDefaultAsync<PlayerRow>().ConfigureAwait(false);
         IEnumerable<ItemRow> items = await multi.ReadAsync<ItemRow>().ConfigureAwait(false);
@@ -190,6 +200,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
 
         PlayerState s = new PlayerState
         {
+            OwnershipEpoch = row.OwnershipEpoch, SaveRevision = row.SaveRevision,
             CharId = row.CharId, HeroId = row.HeroId, HasVitals = row.HasVitals, Hp = row.Hp, Mp = row.Mp,
             ArrivalZone = row.ArrivalZone, ArrivalX = row.ArrivalX, ArrivalY = row.ArrivalY, Level = row.Level, Exp = row.Exp, Rank = row.Rank, Merit = row.Merit, BagStep = row.BagStep,
         };
@@ -274,6 +285,113 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
         return s;
     }
 
+    public async Task<ulong?> TryAcquireOwnershipAsync(ulong charId, ulong expectedEpoch, ulong expectedRevision, CancellationToken ct)
+    {
+        if (charId == 0) throw new ArgumentOutOfRangeException(nameof(charId));
+        ulong next = checked(expectedEpoch + 1);
+        ulong? acquired = null;
+        await _saveGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _db.InTransactionAsync("player.acquire-ownership", async (conn, tx, t) =>
+            {
+                acquired = null;
+                var key = new { CharId = charId };
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) VALUES (@CharId) ON DUPLICATE KEY UPDATE char_id = char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId", key, tx, cancellationToken: t)).ConfigureAwait(false) != 0) return;
+                int changed = await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @Next, save_revision = 0 WHERE char_id = @CharId AND ownership_epoch = @ExpectedEpoch AND save_revision = @ExpectedRevision", new { CharId = charId, Next = next, ExpectedEpoch = expectedEpoch, ExpectedRevision = expectedRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (changed == 1) acquired = next;
+            }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+            return acquired;
+        }
+        finally { _saveGate.Release(); }
+    }
+
+    private sealed class OwnershipRow
+    {
+        public ulong CharId { get; set; }
+        public ulong OwnershipEpoch { get; set; }
+        public ulong? VersionEpoch { get; set; }
+        public ulong? SaveRevision { get; set; }
+        public string TransferId { get; set; } = string.Empty;
+        public byte Phase { get; set; }
+    }
+
+    public Task<PlayerOwnershipSnapshot?> LoadOwnershipAsync(ulong charId, CancellationToken ct)
+    {
+        if (charId == 0) throw new ArgumentOutOfRangeException(nameof(charId));
+        return _db.QueryWithRetryAsync<PlayerOwnershipSnapshot?>("ownership.load", async (conn, t) =>
+        {
+            const string sql = "SELECT o.char_id AS CharId, o.ownership_epoch AS OwnershipEpoch, v.ownership_epoch AS VersionEpoch, v.save_revision AS SaveRevision, o.transfer_id AS TransferId, o.phase AS Phase FROM player_ownership o LEFT JOIN player_save_version v ON v.char_id = o.char_id WHERE o.char_id = @CharId";
+            OwnershipRow? row = await conn.QuerySingleOrDefaultAsync<OwnershipRow>(new CommandDefinition(sql, new { CharId = charId }, cancellationToken: t)).ConfigureAwait(false);
+            if (row == null) return null;
+            if (row.VersionEpoch == null || row.SaveRevision == null || row.OwnershipEpoch != row.VersionEpoch || row.Phase > (byte)PlayerOwnershipPhase.Releasing || !Guid.TryParseExact(row.TransferId, "N", out Guid id) || id == Guid.Empty)
+                throw new InvalidOperationException("Inconsistent durable ownership.");
+            return new PlayerOwnershipSnapshot(row.CharId, row.OwnershipEpoch, row.SaveRevision.Value, id, (PlayerOwnershipPhase)row.Phase);
+        }, ct);
+    }
+
+    public async Task<bool> BootstrapReleasedAsync(ulong charId, CancellationToken ct)
+    {
+        if (charId == 0) throw new ArgumentOutOfRangeException(nameof(charId));
+        bool applied = false;
+        await _db.InTransactionAsync("ownership.bootstrap", async (conn, tx, t) =>
+        {
+            applied = false;
+            var key = new { CharId = charId };
+            PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
+            if (version == null || version.OwnershipEpoch != 0 || version.SaveRevision != 0) return;
+            if (await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM players WHERE char_id = @CharId", key, tx, cancellationToken: t)).ConfigureAwait(false) != 1) return;
+            if (await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId", key, tx, cancellationToken: t)).ConfigureAwait(false) != 0) return;
+            applied = await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_ownership (char_id, ownership_epoch, transfer_id, phase) VALUES (@CharId, 0, @Id, 0)", new { CharId = charId, Id = Guid.NewGuid().ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false) == 1;
+        }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        return applied;
+    }
+
+    public async Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, CancellationToken ct)
+    {
+        if (charId == 0 || transferId == Guid.Empty) throw new ArgumentException("Invalid ownership identity.");
+        ulong next = checked(epoch + 1);
+        ulong? result = null;
+        await _db.InTransactionAsync("ownership.reserve", async (conn, tx, t) =>
+        {
+            result = null;
+            var args = new { CharId = charId, Epoch = epoch, Revision = revision, Next = next, Id = transferId.ToString("N") };
+            PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", args, tx, cancellationToken: t)).ConfigureAwait(false);
+            if (version == null) return;
+            // Retry only while the same reservation is still unexposed (Reserved).
+            // The caller must reuse the original immutable request and TransferId.
+            if (version.OwnershipEpoch == next && version.SaveRevision == 0)
+            {
+                int matches = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId AND ownership_epoch = @Next AND transfer_id = @Id AND phase = 1", args, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (matches == 1) result = next;
+                return;
+            }
+            if (version.OwnershipEpoch != epoch || version.SaveRevision != revision) return;
+            if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET ownership_epoch = @Next, transfer_id = @Id, phase = 1 WHERE char_id = @CharId AND ownership_epoch = @Epoch AND phase = 0 AND transfer_id <> @Id", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1) return;
+            if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @Next, save_revision = 0 WHERE char_id = @CharId", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1) throw new InvalidOperationException("Ownership version update failed.");
+            result = next;
+        }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        return result;
+    }
+
+    public async Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, CancellationToken ct)
+    {
+        if (charId == 0 || epoch == 0 || transferId == Guid.Empty) throw new ArgumentException("Invalid ownership identity.");
+        bool allowed = (from, to) is (PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring) or (PlayerOwnershipPhase.Restoring, PlayerOwnershipPhase.Active) or (PlayerOwnershipPhase.Active, PlayerOwnershipPhase.Releasing);
+        if (!allowed) throw new ArgumentException("Invalid ownership transition.");
+        bool result = false;
+        await _db.InTransactionAsync("ownership.transition", async (conn, tx, t) =>
+        {
+            result = false;
+            var args = new { CharId = charId, Epoch = epoch, Revision = revision, Id = transferId.ToString("N"), From = (byte)from, To = (byte)to };
+            PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", args, tx, cancellationToken: t)).ConfigureAwait(false);
+            if (version == null || version.OwnershipEpoch != epoch || version.SaveRevision != revision) return;
+            result = await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET phase = @To WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND phase = @From", args, tx, cancellationToken: t)).ConfigureAwait(false) == 1;
+        }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        return result;
+    }
+
     public Task SaveAsync(PlayerState state, CancellationToken ct)
         => SaveBatchAsync(new[] { state }, ct);
 
@@ -313,128 +431,219 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
     /// </summary>
     public async Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct)
     {
+        await SaveBatchWithResultsAsync(states, ct).ConfigureAwait(false);
+    }
+
+    public async Task<PlayerSaveResult> SaveWithResultAsync(PlayerState state, CancellationToken ct)
+    {
+        IReadOnlyDictionary<ulong, PlayerSaveResult> results = await SaveBatchWithResultsAsync(new[] { state }, ct).ConfigureAwait(false);
+        return results[state.CharId];
+    }
+
+    public async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchWithResultsAsync(IReadOnlyList<PlayerState> states, CancellationToken ct)
+    {
+        await _saveGate.WaitAsync(ct).ConfigureAwait(false);
+        try { return await SaveBatchCoreAsync(states, ct).ConfigureAwait(false); }
+        catch { _saved.Clear(); throw; }
+        finally { _saveGate.Release(); }
+    }
+
+    public async Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct)
+    {
+        if (state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || transferId == Guid.Empty || state.Interim == release)
+            throw new ArgumentException("Invalid owned snapshot.");
+        await _saveGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var results = await SaveBatchCoreAsync(new[] { state }, ct, transferId, release).ConfigureAwait(false);
+            return results[state.CharId];
+        }
+        catch { _saved.Clear(); throw; }
+        finally { _saveGate.Release(); }
+    }
+
+    private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false)
+    {
+        Dictionary<ulong, PlayerSaveResult> results = new Dictionary<ulong, PlayerSaveResult>(states.Count);
         if (states.Count == 0)
-            return;
+            return results;
 
         Dictionary<ulong, PlayerState> last = new Dictionary<ulong, PlayerState>(states.Count);
         foreach (PlayerState s in states)
-            last[s.CharId] = s;
+            if (!last.TryGetValue(s.CharId, out PlayerState? previous) || PlayerState.CompareVersion(s, previous) >= 0)
+                last[s.CharId] = s;
         // 키 순서로 잠그면 서로 겹치는 두 배치가 서로를 기다리는 교착이 줄어든다.
         List<PlayerState> ordered = new List<PlayerState>(last.Values);
         ordered.Sort((x, y) => x.CharId.CompareTo(y.CharId));
 
-        List<object?[]> players = new List<object?[]>();
-        List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>(), attendance = new List<object?[]>(), growth = new List<object?[]>(), equip = new List<object?[]>(), enhance = new List<object?[]>();
-        List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>(), attendanceKeys = new List<object>(), growthKeys = new List<object>(), equipKeys = new List<object>(), enhanceKeys = new List<object>();
-        List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
-        foreach (PlayerState s in ordered)
-        {
-            ulong[] h = PlayerStateFingerprint.Compute(s);
-            uint changed = _saved.Changed(s.CharId, h);
-            if (changed == 0)
-            {
-                Interlocked.Increment(ref _skipped);
-                continue;
-            }
-            toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
-            if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
-                players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, s.BagStep });
-            if ((changed & PlayerStateFingerprint.WalletBit) != 0)
-            {
-                walletKeys.Add(s.CharId);
-                foreach (KeyValuePair<uint, uint> w in s.Wallet)
-                    wallet.Add(new object?[] { s.CharId, w.Key, w.Value });
-            }
-            if ((changed & PlayerStateFingerprint.SkillsBit) != 0)
-            {
-                skillKeys.Add(s.CharId);
-                foreach (KeyValuePair<uint, byte> k in s.Skills)
-                    skills.Add(new object?[] { s.CharId, k.Key, k.Value });
-            }
-            if ((changed & PlayerStateFingerprint.ItemsBit) != 0)
-            {
-                itemKeys.Add(s.CharId);
-                for (int i = 0; i < s.Items.Count; ++i)
-                    items.Add(new object?[] { s.CharId, (ushort)i, s.Items[i].Key, s.Items[i].Value });
-            }
-            if ((changed & PlayerStateFingerprint.PetsBit) != 0)
-            {
-                petKeys.Add(s.CharId);
-                foreach (PetRecord r in s.Pets)
-                    pets.Add(new object?[] { s.CharId, r.Tier, r.Level, r.Exp, r.Tier == s.EquippedPet });
-            }
-            if ((changed & PlayerStateFingerprint.ShopBuysBit) != 0)
-            {
-                shopBuyKeys.Add(s.CharId);
-                foreach (ShopBuyRecord r in s.ShopBuys)
-                    shopBuys.Add(new object?[] { s.CharId, r.ProductId, r.Day, r.Count });
-            }
-            if ((changed & PlayerStateFingerprint.PackagesBit) != 0)
-            {
-                packageKeys.Add(s.CharId);
-                foreach (PackageRecord r in s.Packages)
-                    packages.Add(new object?[] { s.CharId, r.PackageId, r.ClaimedMask });
-            }
-            if ((changed & PlayerStateFingerprint.MailsBit) != 0)
-            {
-                mailKeys.Add(s.CharId);
-                foreach (MailRecord r in s.Mails)
-                    mails.Add(new object?[] { s.CharId, r.MailId, (byte)r.Kind, r.Read, r.Title, r.Body, r.RewardText(), r.ReceivedAt, r.ExpireAt, r.ClaimedAt });
-            }
-            if ((changed & PlayerStateFingerprint.AttendanceBit) != 0)
-            {
-                attendanceKeys.Add(s.CharId);
-                foreach (AttendanceRecord r in s.Attendance)
-                    attendance.Add(new object?[] { s.CharId, r.EventId, r.DaysDone, r.LastDay });
-            }
-            if ((changed & PlayerStateFingerprint.GrowthBit) != 0)
-            {
-                growthKeys.Add(s.CharId);
-                foreach (GrowthRecord r in s.Growth)
-                    growth.Add(new object?[] { s.CharId, r.EventId, r.StartDay, r.DaysDone, r.LastDay, r.ClaimedMask });
-            }
-            if ((changed & PlayerStateFingerprint.EquipBit) != 0)
-            {
-                equipKeys.Add(s.CharId);
-                for (int slot = 0; slot < PlayerState.EquipSlots; ++slot)          // 입은 것도 갖고 있는 것도 없는 칸은 행을 만들지 않는다
-                    if (s.Equip[slot] != 0 || s.EquipOwned[slot] != 0)
-                        equip.Add(new object?[] { s.CharId, (byte)1, (byte)slot, s.Equip[slot], s.EquipOwned[slot] });
-                for (int kind = 0; kind < PlayerState.AccessoryKinds; ++kind)
-                {
-                    byte worn = s.AccTier != 0 && s.AccKind == kind ? s.AccTier : (byte)0;
-                    if (worn != 0 || s.AccOwned[kind] != 0)
-                        equip.Add(new object?[] { s.CharId, (byte)2, (byte)kind, worn, s.AccOwned[kind] });
-                }
-            }
-            if ((changed & PlayerStateFingerprint.EnhanceBit) != 0)
-            {
-                enhanceKeys.Add(s.CharId);
-                for (int slot = 0; slot < PlayerState.EnhanceSlots; ++slot)
-                    if (s.EnhanceLevel[slot] != 0 || s.EnhanceFail[slot] != 0)
-                        enhance.Add(new object?[] { s.CharId, (byte)slot, s.EnhanceLevel[slot], s.EnhanceFail[slot] });
-            }
-            if ((changed & PlayerStateFingerprint.QuestsBit) != 0)
-            {
-                questKeys.Add(s.CharId);
-                foreach (QuestRecord r in s.Quests)
-                {
-                    byte[] progress = new byte[PlayerState.MaxQuestObjectives * 2];
-                    for (int k = 0; k < PlayerState.MaxQuestObjectives; ++k)
-                    {
-                        progress[k * 2] = (byte)r.Progress[k];
-                        progress[k * 2 + 1] = (byte)(r.Progress[k] >> 8);
-                    }
-                    quests.Add(new object?[] { s.CharId, (uint)r.QuestId, false, (uint)r.Day, progress });
-                }
-                foreach (QuestDoneRecord r in s.QuestsDone)
-                    quests.Add(new object?[] { s.CharId, (uint)r.QuestId, true, (uint)r.Day, new byte[PlayerState.MaxQuestObjectives * 2] });
-            }
-        }
-        if (toCommit.Count == 0)
-            return;
-
+        List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>();
+        long tablesWritten = 0;
         await _db.InTransactionAsync("player.save", async (conn, tx, t) =>
         {
+            results.Clear();
+            tablesWritten = 0;
+            List<object?[]> players = new List<object?[]>();
+            List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>(), attendance = new List<object?[]>(), growth = new List<object?[]>(), equip = new List<object?[]>(), enhance = new List<object?[]>();
+            List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>(), attendanceKeys = new List<object>(), growthKeys = new List<object>(), equipKeys = new List<object>(), enhanceKeys = new List<object>();
+            toCommit = new List<KeyValuePair<ulong, ulong[]>>(ordered.Count);
+            foreach (PlayerState s in ordered)
+            {
+                var key = new { CharId = s.CharId };
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) VALUES (@CharId) ON DUPLICATE KEY UPDATE char_id = char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                PlayerRow version = await conn.QuerySingleAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (transferId.HasValue)
+                {
+                    var ownerKey = new { s.CharId, Epoch = s.OwnershipEpoch, Id = transferId.Value.ToString("N") };
+                    byte? phase = await conn.QuerySingleOrDefaultAsync<byte?>(new CommandDefinition("SELECT phase FROM player_ownership WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id FOR UPDATE", ownerKey, tx, cancellationToken: t)).ConfigureAwait(false);
+                    if (version.OwnershipEpoch != s.OwnershipEpoch || !phase.HasValue)
+                    {
+                        results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                        continue;
+                    }
+                    if (release && phase == (byte)PlayerOwnershipPhase.Released && version.SaveRevision == s.SaveRevision)
+                    {
+                        results[s.CharId] = PlayerSaveResult.DuplicateVersion;
+                        continue;
+                    }
+                    if (phase != (byte)(release ? PlayerOwnershipPhase.Releasing : PlayerOwnershipPhase.Active))
+                    {
+                        results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                        continue;
+                    }
+                    // A final snapshot must advance the revision, never release on an old save.
+                    if (release && s.SaveRevision <= version.SaveRevision)
+                    {
+                        results[s.CharId] = PlayerSaveResult.StaleVersion;
+                        continue;
+                    }
+                }
+                else if (await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId", key, tx, cancellationToken: t)).ConfigureAwait(false) != 0)
+                {
+                    results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                    continue;
+                }
+                bool versioned = s.OwnershipEpoch != 0;
+                if (s.OwnershipEpoch > version.OwnershipEpoch || (versioned && s.SaveRevision == 0) || (!versioned && s.SaveRevision != 0))
+                {
+                    results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                    continue;
+                }
+                if (version.OwnershipEpoch > s.OwnershipEpoch || (versioned && version.SaveRevision > s.SaveRevision))
+                {
+                    results[s.CharId] = PlayerSaveResult.StaleVersion;
+                    continue;
+                }
+                if (versioned && version.SaveRevision == s.SaveRevision)
+                {
+                    results[s.CharId] = PlayerSaveResult.DuplicateVersion;
+                    continue;
+                }
+                if (versioned)
+                    await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @OwnershipEpoch, save_revision = @SaveRevision WHERE char_id = @CharId", new { s.CharId, s.OwnershipEpoch, s.SaveRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
+                ulong[] h = PlayerStateFingerprint.Compute(s);
+                uint changed = versioned ? uint.MaxValue : _saved.Changed(s.CharId, h);
+                if (changed == 0)
+                {
+                    results[s.CharId] = PlayerSaveResult.Unchanged;
+                    Interlocked.Increment(ref _skipped);
+                    continue;
+                }
+                results[s.CharId] = PlayerSaveResult.Applied;
+                toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
+                if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
+                    players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, s.BagStep });
+                if ((changed & PlayerStateFingerprint.WalletBit) != 0)
+                {
+                    walletKeys.Add(s.CharId);
+                    foreach (KeyValuePair<uint, uint> w in s.Wallet)
+                        wallet.Add(new object?[] { s.CharId, w.Key, w.Value });
+                }
+                if ((changed & PlayerStateFingerprint.SkillsBit) != 0)
+                {
+                    skillKeys.Add(s.CharId);
+                    foreach (KeyValuePair<uint, byte> k in s.Skills)
+                        skills.Add(new object?[] { s.CharId, k.Key, k.Value });
+                }
+                if ((changed & PlayerStateFingerprint.ItemsBit) != 0)
+                {
+                    itemKeys.Add(s.CharId);
+                    for (int i = 0; i < s.Items.Count; ++i)
+                        items.Add(new object?[] { s.CharId, (ushort)i, s.Items[i].Key, s.Items[i].Value });
+                }
+                if ((changed & PlayerStateFingerprint.PetsBit) != 0)
+                {
+                    petKeys.Add(s.CharId);
+                    foreach (PetRecord r in s.Pets)
+                        pets.Add(new object?[] { s.CharId, r.Tier, r.Level, r.Exp, r.Tier == s.EquippedPet });
+                }
+                if ((changed & PlayerStateFingerprint.ShopBuysBit) != 0)
+                {
+                    shopBuyKeys.Add(s.CharId);
+                    foreach (ShopBuyRecord r in s.ShopBuys)
+                        shopBuys.Add(new object?[] { s.CharId, r.ProductId, r.Day, r.Count });
+                }
+                if ((changed & PlayerStateFingerprint.PackagesBit) != 0)
+                {
+                    packageKeys.Add(s.CharId);
+                    foreach (PackageRecord r in s.Packages)
+                        packages.Add(new object?[] { s.CharId, r.PackageId, r.ClaimedMask });
+                }
+                if ((changed & PlayerStateFingerprint.MailsBit) != 0)
+                {
+                    mailKeys.Add(s.CharId);
+                    foreach (MailRecord r in s.Mails)
+                        mails.Add(new object?[] { s.CharId, r.MailId, (byte)r.Kind, r.Read, r.Title, r.Body, r.RewardText(), r.ReceivedAt, r.ExpireAt, r.ClaimedAt });
+                }
+                if ((changed & PlayerStateFingerprint.AttendanceBit) != 0)
+                {
+                    attendanceKeys.Add(s.CharId);
+                    foreach (AttendanceRecord r in s.Attendance)
+                        attendance.Add(new object?[] { s.CharId, r.EventId, r.DaysDone, r.LastDay });
+                }
+                if ((changed & PlayerStateFingerprint.GrowthBit) != 0)
+                {
+                    growthKeys.Add(s.CharId);
+                    foreach (GrowthRecord r in s.Growth)
+                        growth.Add(new object?[] { s.CharId, r.EventId, r.StartDay, r.DaysDone, r.LastDay, r.ClaimedMask });
+                }
+                if ((changed & PlayerStateFingerprint.EquipBit) != 0)
+                {
+                    equipKeys.Add(s.CharId);
+                    for (int slot = 0; slot < PlayerState.EquipSlots; ++slot)          // 입은 것도 갖고 있는 것도 없는 칸은 행을 만들지 않는다
+                        if (s.Equip[slot] != 0 || s.EquipOwned[slot] != 0)
+                            equip.Add(new object?[] { s.CharId, (byte)1, (byte)slot, s.Equip[slot], s.EquipOwned[slot] });
+                    for (int kind = 0; kind < PlayerState.AccessoryKinds; ++kind)
+                    {
+                        byte worn = s.AccTier != 0 && s.AccKind == kind ? s.AccTier : (byte)0;
+                        if (worn != 0 || s.AccOwned[kind] != 0)
+                            equip.Add(new object?[] { s.CharId, (byte)2, (byte)kind, worn, s.AccOwned[kind] });
+                    }
+                }
+                if ((changed & PlayerStateFingerprint.EnhanceBit) != 0)
+                {
+                    enhanceKeys.Add(s.CharId);
+                    for (int slot = 0; slot < PlayerState.EnhanceSlots; ++slot)
+                        if (s.EnhanceLevel[slot] != 0 || s.EnhanceFail[slot] != 0)
+                            enhance.Add(new object?[] { s.CharId, (byte)slot, s.EnhanceLevel[slot], s.EnhanceFail[slot] });
+                }
+                if ((changed & PlayerStateFingerprint.QuestsBit) != 0)
+                {
+                    questKeys.Add(s.CharId);
+                    foreach (QuestRecord r in s.Quests)
+                    {
+                        byte[] progress = new byte[PlayerState.MaxQuestObjectives * 2];
+                        for (int k = 0; k < PlayerState.MaxQuestObjectives; ++k)
+                        {
+                            progress[k * 2] = (byte)r.Progress[k];
+                            progress[k * 2 + 1] = (byte)(r.Progress[k] >> 8);
+                        }
+                        quests.Add(new object?[] { s.CharId, (uint)r.QuestId, false, (uint)r.Day, progress });
+                    }
+                    foreach (QuestDoneRecord r in s.QuestsDone)
+                        quests.Add(new object?[] { s.CharId, (uint)r.QuestId, true, (uint)r.Day, new byte[PlayerState.MaxQuestObjectives * 2] });
+                }
+            }
+            if (toCommit.Count == 0) return;
             SqlBatch b = new SqlBatch();
             if (players.Count != 0)
                 b.AddUpsertRows("players", PlayerCols, PlayerKey, players);
@@ -452,10 +661,19 @@ public sealed class MySqlPlayerStore : IPlayerStore, IDisposable
             b.AddReplaceRows("player_equip", "char_id", equipKeys, EquipCols, equip);
             b.AddReplaceRows("player_enhance", "char_id", enhanceKeys, EnhanceCols, enhance);
             await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
+            if (release)
+            {
+                PlayerState final = ordered[0];
+                var args = new { final.CharId, Epoch = final.OwnershipEpoch, Id = transferId!.Value.ToString("N"), From = (byte)PlayerOwnershipPhase.Releasing, To = (byte)PlayerOwnershipPhase.Released };
+                if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET phase = @To WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND phase = @From", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1)
+                    throw new InvalidOperationException("Final ownership release failed.");
+            }
+            tablesWritten = (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
 
         foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
             _saved.Commit(c.Key, c.Value);
-        Interlocked.Add(ref _tablesWritten, (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0));
+        Interlocked.Add(ref _tablesWritten, tablesWritten);
+        return results;
     }
 }

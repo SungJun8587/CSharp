@@ -17,7 +17,7 @@ namespace GameViewer.Core.Ui
 
     public sealed class UiQuestObjective
     {
-        public string Text = "", Tip = "", Kind = "", Target = ""; public uint Value, Count = 1, ZoneId, TalkNpcId; public float X, Y, Radius;          // TalkNpcId: 대화 목표의 NPC(아니면 0)
+        public string Text = "", Tip = "", Kind = "", Target = ""; public uint Value, Count = 1, ZoneId, TalkNpcId, TargetId; public float X, Y, Radius;          // TalkNpcId: 대화 목표의 NPC(아니면 0)
         public bool HasPlace { get { return ZoneId != 0; } }      // 가야 할 곳이 있다(ZoneId 가 0 이 아니다)
         public bool Done { get { return Value >= Count; } }
         public float Fraction { get { return Count == 0 ? 1f : Math.Min(1f, Value / (float)Count); } }
@@ -170,7 +170,7 @@ namespace GameViewer.Core.Ui
                 Id = q.Id, Category = q.Category, Name = q.Name, Summary = q.Summary, Story = q.Story, Done = q.Done, MinLevel = q.MinLevel,
                 GiverNpcId = q.GiverNpcId, TurnInNpcId = q.TurnInNpcId, Giver = NpcName(data, q.GiverNpcId), TurnIn = NpcName(data, q.TurnInNpcId), CanAbandon = q.CanAbandon, Daily = q.IsDaily,
             };
-            foreach (QuestObjectiveRow o in q.Objectives) u.Objectives.Add(new UiQuestObjective { Text = o.Text, Tip = o.Tip, Kind = o.Kind, Target = o.Target, Count = o.Count, ZoneId = o.ZoneId, TalkNpcId = o.Kind == "TalkNpc" ? o.TargetId : 0, X = o.X, Y = o.Y, Radius = o.Radius });
+            foreach (QuestObjectiveRow o in q.Objectives) u.Objectives.Add(new UiQuestObjective { Text = o.Text, Tip = o.Tip, Kind = o.Kind, Target = o.Target, Count = o.Count, ZoneId = o.ZoneId, TalkNpcId = o.Kind == "TalkNpc" ? o.TargetId : 0, TargetId = o.TargetId, X = o.X, Y = o.Y, Radius = o.Radius });
             foreach (QuestRewardRow r in q.Rewards) { string t = RewardText(r, catalog); if (t.Length == 0) continue; u.Rewards.Add(t); u.RewardRows.Add(RewardRow(r, t, catalog)); }
             return u;
         }

@@ -44,6 +44,12 @@ internal static class Program
         var c1 = pool.Rent(); var c2 = pool.Rent(); var c3 = pool.Rent();
         pool.Return(c1); pool.Return(c2); pool.Return(c3); // 용량 2 → 하나는 버려진다
         Check("ObjectPool 용량 초과는 버림", made == 4);
+        var leasePool = new ObjectPool<object>(() => new object(), 2);
+        var objectLease = leasePool.Lease();
+        var alias = objectLease;
+        objectLease.Dispose(); alias.Dispose();
+        var rented1 = leasePool.Rent(); var rented2 = leasePool.Rent();
+        Check("ObjectPool Lease 중복 반환 방지", !ReferenceEquals(rented1, rented2));
         using (var lease = ListPool<int>.Lease()) { lease.Value.Add(5); }
         var l2 = ListPool<int>.Rent();
         Check("ListPool 반납 시 비워짐", l2.Count == 0);
@@ -52,6 +58,38 @@ internal static class Program
         Check("ListPool 큰 리스트 안 보관", !ReferenceEquals(ListPool<int>.Rent(), big));
         var sb = StringBuilderPool.Rent(); sb.Append("ab");
         Check("StringBuilderPool", StringBuilderPool.ToStringAndReturn(sb) == "ab" && StringBuilderPool.Rent().Length == 0);
+
+        IPoolLease<StringBuilder> builderLease = StringBuilderPool.Lease();
+        builderLease.Value.Append("stage4");
+        builderLease.Dispose();
+        builderLease.Dispose();
+        var builder1 = StringBuilderPool.Rent();
+        var builder2 = StringBuilderPool.Rent();
+        Check("StringBuilder Lease 단일 반환", builder1.Length == 0 && !ReferenceEquals(builder1, builder2));
+        StringBuilderPool.Return(builder1);
+        StringBuilderPool.Return(builder2);
+        bool disposedLease = false;
+        try { _ = builderLease.Value; } catch (ObjectDisposedException) { disposedLease = true; }
+        Check("StringBuilder Lease 종료 후 접근 거부", disposedLease);
+        var executorQueue = new JobQueue();
+        IWorkExecutor executor = executorQueue;
+        using (var completed = new ManualResetEventSlim())
+        {
+            Check("JobQueue 공용 접수", executor.Submit(completed.Set) && completed.Wait(5000));
+            executorQueue.Close();
+            Check("JobQueue 종료 후 접수 거부", !executor.Submit(() => { }));
+        }
+        using (var worker = new WorkerPool(1))
+        {
+            IWorkExecutor workerExecutor = worker;
+            int executed = 0;
+            Check("WorkerPool 공용 접수", workerExecutor.Submit(() => Interlocked.Increment(ref executed)));
+            Check("WorkerPool drain", worker.Stop(true, 5000) && executed == 1);
+            Check("WorkerPool 종료 후 접수 거부", !workerExecutor.Submit(() => { }));
+        }
+        Check("Retry zero delay", new RetryPolicy(baseDelayMs: 0).DelayAfter(int.MaxValue) == TimeSpan.Zero);
+        long extremeBackoff = BackoffState.ComputeDelayMs(int.MaxValue, long.MaxValue, long.MaxValue, 62, int.MaxValue);
+        Check("Backoff 극단값", extremeBackoff >= long.MaxValue - int.MaxValue && extremeBackoff <= long.MaxValue);
 
         // ---- TimerWheel
         var tw = new TimerWheel(0, 10);
@@ -263,6 +301,12 @@ internal static class Program
         try { _ = new AuthTokenSigner("short"); } catch (ArgumentException) { shortKey = true; }
         Check("토큰 짧은 키 거절", shortKey);
 
+        bool oversized = false;
+        try { signer.Issue(new string('가', 400), 10000); } catch (ArgumentException) { oversized = true; }
+        Check("Stage2 oversized token rejected", oversized);
+        var onceStore = new NonceCache();
+        Check("Stage2 async nonce replay", signer.VerifyOnceAsync(tok, 1000, onceStore).AsTask().GetAwaiter().GetResult().Status == TokenStatus.Ok && signer.VerifyOnceAsync(tok, 1001, onceStore).AsTask().GetAwaiter().GetResult().Status == TokenStatus.Replayed);
+
         // ---- Resilience
         var rp = new RetryPolicy(3, 1, 4, 2.0, 0);
         int tries = 0;
@@ -282,14 +326,16 @@ internal static class Program
 
         long cbNow = 0;
         var cb = new CircuitBreaker(3, 1000, () => cbNow);
-        for (int i = 0; i < 3; ++i) { Check("CB 닫힘 허용 " + i, cb.TryAllow()); cb.OnFailure(); }
-        Check("CB 열림", cb.State == CircuitState.Open && !cb.TryAllow());
+        for (int i = 0; i < 3; ++i) { Check("CB 닫힘 허용 " + i, cb.TryAllow(out var permit)); cb.OnFailure(permit); }
+        Check("CB 열림", cb.State == CircuitState.Open && !cb.TryAllow(out _));
         cbNow = 1000;
-        Check("CB 반열림 시험 한 건", cb.State == CircuitState.HalfOpen && cb.TryAllow() && !cb.TryAllow());
-        cb.OnFailure();
-        Check("CB 시험 실패 → 다시 열림", cb.State == CircuitState.Open && !cb.TryAllow());
+        bool halfOpen = cb.State == CircuitState.HalfOpen;
+        bool allowedProbe = cb.TryAllow(out var probe);
+        Check("CB 반열림 시험 한 건", halfOpen && allowedProbe && !cb.TryAllow(out _));
+        cb.OnFailure(probe);
+        Check("CB 시험 실패 → 다시 열림", cb.State == CircuitState.Open && !cb.TryAllow(out _));
         cbNow = 2000;
-        Check("CB 시험 성공 → 닫힘", cb.TryAllow() && Run(() => cb.OnSuccess()) && cb.State == CircuitState.Closed && cb.TryAllow());
+        Check("CB 시험 성공 → 닫힘", cb.TryAllow(out var recovery) && Run(() => cb.OnSuccess(recovery)) && cb.State == CircuitState.Closed && cb.TryAllow(out _));
         bool openEx = false;
         var cb2 = new CircuitBreaker(1, 1000, () => cbNow);
         try { cb2.Execute<int>(() => throw new IOException()); } catch (IOException) { }
@@ -419,12 +465,13 @@ internal static class Program
             // CircuitBreaker: 시험 호출자 증발, 취소는 실패 아님
             long t0 = 0;
             var cbk = new CircuitBreaker(1, 1000, () => t0);
-            cbk.TryAllow(); cbk.OnFailure();
+            cbk.TryAllow(out var initial); cbk.OnFailure(initial);
             t0 = 1000;
-            bool p1 = cbk.TryAllow(), p2 = cbk.TryAllow();
+            bool p1 = cbk.TryAllow(out var oldProbe), p2 = cbk.TryAllow(out _);
             t0 = 2000;
-            Check("CB 시험 호출자가 사라져도 openMs 뒤 재시도 허용", p1 && !p2 && cbk.TryAllow());
-            cbk.OnSuccess();
+            Check("CB 시험 호출자가 사라져도 openMs 뒤 재시도 허용", p1 && !p2 && cbk.TryAllow(out _));
+            cbk.OnSuccess(oldProbe);
+            Check("CB 만료된 시험 결과 무시", cbk.State == CircuitState.HalfOpen);
             var cbc = new CircuitBreaker(1, 1000, () => t0);
             try { cbc.Execute<int>(() => throw new OperationCanceledException()); } catch (OperationCanceledException) { }
             Check("CB 취소는 실패로 세지 않음", cbc.State == CircuitState.Closed);
@@ -704,10 +751,13 @@ internal static class Program
             // CircuitBreaker: 반열림 시험 호출은 동시에 한 건
             long cnow = 0;
             var ccb = new CircuitBreaker(1, 1000, () => Interlocked.Read(ref cnow));
-            ccb.TryAllow(); ccb.OnFailure();
+            ccb.TryAllow(out var concurrentInitial); ccb.OnFailure(concurrentInitial);
             Interlocked.Exchange(ref cnow, 1000);
             int probes = 0;
-            Parallel.For(0, 16, _ => { if (ccb.TryAllow()) Interlocked.Increment(ref probes); });
+            Parallel.For(0, 16, index =>
+            {
+                if (ccb.TryAllow(out _)) Interlocked.Increment(ref probes);
+            });
             Check("CircuitBreaker 반열림 동시 시험 호출 1건", probes == 1);
 
             // KeyedRateLimiter: Sweep과 TryTake가 동시에 돌아도 한도(용량) 안에서만 통과
@@ -770,12 +820,23 @@ internal static class Program
             // CircuitBreaker: 열린 뒤 늦게 도착한 결과
             long cn = 0;
             var cs = new CircuitBreaker(2, 1000, () => cn);
-            cs.TryAllow(); cs.TryAllow(); cs.OnFailure(); cs.OnFailure();      // 열림(시각 0)
-            cn = 500; cs.OnSuccess();                                           // 열리기 전에 시작한 호출의 늦은 성공
-            Check("CB 열린 뒤 늦은 성공은 닫지 않음", cs.State == CircuitState.Open && !cs.TryAllow());
-            cn = 900; cs.OnFailure();                                           // 늦은 실패가 열림 시각을 연장하면 안 됨
+            cs.TryAllow(out var firstPermit);
+            cs.TryAllow(out var secondPermit);
+            cs.TryAllow(out var stale);
+            cs.OnFailure(firstPermit);
+            cs.OnFailure(secondPermit);      // 열림(시각 0)
+            cn = 500; cs.OnSuccess(stale);                                           // 열리기 전에 시작한 호출의 늦은 성공
+            Check("CB 열린 뒤 늦은 성공은 닫지 않음", cs.State == CircuitState.Open && !cs.TryAllow(out _));
+            cn = 900; cs.OnFailure(stale);                                           // 늦은 실패가 열림 시각을 연장하면 안 됨
             cn = 1000;
             Check("CB 늦은 실패는 열림 시간을 연장하지 않음", cs.State == CircuitState.HalfOpen);
+            cs.TryAllow(out var currentProbe);
+            cs.OnSuccess(stale);
+            Check("CB 이전 세대 성공 무시", cs.State == CircuitState.HalfOpen);
+            cs.OnNeutral(stale);
+            Check("CB 이전 세대 취소 무시", !cs.TryAllow(out _));
+            cs.OnSuccess(currentProbe);
+            Check("CB 현재 시험 성공", cs.State == CircuitState.Closed);
 
             bool inf = false;
             try { _ = new WeightedTable(new[] { 1.0, double.PositiveInfinity }); } catch (ArgumentException) { inf = true; }
@@ -1119,6 +1180,14 @@ internal static class Program
             Check("퍼징: HotConfig 빠른 재작성 후 최종 값 수렴/깨진 값 미적용", hotOk);
         }
 
+        var stage3Lease = ListPool<int>.Lease();
+        var stage3Alias = stage3Lease;
+        stage3Lease.Dispose(); stage3Alias.Dispose();
+        bool disposedList = false;
+        try { _ = stage3Alias.Value; } catch (ObjectDisposedException) { disposedList = true; }
+        Check("stage3: disposed list lease", disposedList);
+        var stage3Table = new HandleTable<int>(100, 3);
+        Check("stage3: handle capacity", stage3Table.TryAdd(1, out _) && stage3Table.TryAdd(2, out _) && stage3Table.TryAdd(3, out _) && !stage3Table.TryAdd(4, out _));
         GameUtilTests.Run(Check);
         JobQueueTests.Run(Check);
         ImportedUtilTests.Run(Check);

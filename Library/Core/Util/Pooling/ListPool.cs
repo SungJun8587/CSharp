@@ -28,9 +28,14 @@ public static class ListPool<T>
     public static PooledList<T> Lease() => new PooledList<T>(Rent());
 }
 
-public readonly struct PooledList<T> : IDisposable
+public sealed class PooledList<T> : IPoolLease<List<T>>
 {
-    public List<T> Value { get; }
-    internal PooledList(List<T> value) => Value = value;
-    public void Dispose() => ListPool<T>.Return(Value);
+    private List<T>? _value;
+    public List<T> Value => PoolLease.Get(ref _value, nameof(PooledList<T>));
+    internal PooledList(List<T> value) => _value = value;
+    public void Dispose()
+    {
+        var value = PoolLease.Take(ref _value);
+        if (value != null) ListPool<T>.Return(value);
+    }
 }

@@ -1,5 +1,5 @@
 ﻿// StringBuilderPool.cs : StringBuilder 풀.
-using System.Collections.Generic;
+using System;
 using System.Text;
 
 namespace Core.Util;
@@ -20,11 +20,27 @@ public static class StringBuilderPool
         s_pool.Return(sb);
     }
 
+    public static PooledStringBuilder Lease() => new PooledStringBuilder(Rent());
+
     /// <summary>내용을 문자열로 만들고 빌더를 돌려준다.</summary>
     public static string ToStringAndReturn(StringBuilder sb)
     {
         string s = sb.ToString();
         Return(sb);
         return s;
+    }
+}
+
+/// <summary>StringBuilder 임대. Dispose는 한 번만 반환한다.</summary>
+public sealed class PooledStringBuilder : IPoolLease<StringBuilder>
+{
+    private StringBuilder? _value;
+    public StringBuilder Value => PoolLease.Get(ref _value, nameof(PooledStringBuilder));
+    internal PooledStringBuilder(StringBuilder value) => _value = value;
+
+    public void Dispose()
+    {
+        var value = PoolLease.Take(ref _value);
+        if (value != null) StringBuilderPool.Return(value);
     }
 }

@@ -53,7 +53,7 @@ internal sealed class SendQueue
         long cur = Interlocked.Read(ref _pendingBytes);
         while (true)
         {
-            if (_maxBytes > 0 && cur + size > _maxBytes)
+            if (cur > long.MaxValue - size || (_maxBytes > 0 && cur > _maxBytes - size))
                 return EnqueueResult.Overflow;
 
             long seen = Interlocked.CompareExchange(ref _pendingBytes, cur + size, cur);
@@ -119,7 +119,9 @@ internal sealed class SendQueue
             int count = 0;
             while (count < maxCount && _queue.Count > 0 && (count == 0 || totalBytes < maxBytes))
             {
-                SendBuffer buffer = _queue.Dequeue();
+                SendBuffer buffer = _queue.Peek();
+                if (count > 0 && buffer.WriteSize > maxBytes - totalBytes) break;
+                _queue.Dequeue();
                 batch.Add(buffer);
                 totalBytes += buffer.WriteSize;
                 ++count;
@@ -145,7 +147,10 @@ internal sealed class SendQueue
         lock (_lock)
         {
             _closed = true;
-            _queue.Clear();
+            long dropped = 0;
+            while (_queue.TryDequeue(out SendBuffer? buffer))
+                dropped += buffer.WriteSize;
+            Interlocked.Add(ref _pendingBytes, -dropped);
         }
     }
 }

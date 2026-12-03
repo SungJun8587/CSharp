@@ -190,7 +190,7 @@ namespace Core.Ui
                 c.Fill(new UiRect(r.X + 6, r.Y + 6, r.W - 12, r.H - 12), unchecked((int)0xF2101822), 10);
                 c.Gradient(new UiRect(r.X + 6, r.Y + 6, r.W - 12, 30), unchecked((int)0x40000000), 0, 8);
                 c.Icon(UiIconKind.WindowFrame, (uint)Variant, r, 0);
-                c.Text(Title, new UiRect(r.X + 54, r.Y + 6, Math.Max(40, r.W / 2 - 98), 26), new UiTextStyle(15, unchecked((int)0xFFF6E2B0), UiAlign.Left, true));
+                c.Text(Title, new UiRect(r.X + 54, r.Y + 6, Math.Max(40, r.W / 2 - 98), 26), new UiTextStyle(17, unchecked((int)0xFFF6E2B0), UiAlign.Left, true));
                 return;
             }
             c.Panel(r, Accent);

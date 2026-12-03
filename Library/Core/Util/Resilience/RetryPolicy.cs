@@ -19,7 +19,8 @@ public sealed class RetryPolicy
     {
         if (maxAttempts < 1) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
         if (baseDelayMs < 0 || maxDelayMs < baseDelayMs) throw new ArgumentOutOfRangeException(nameof(baseDelayMs));
-        if (factor < 1) throw new ArgumentOutOfRangeException(nameof(factor));
+        if (!double.IsFinite(factor) || factor < 1) throw new ArgumentOutOfRangeException(nameof(factor));
+        if (!double.IsFinite(jitter)) throw new ArgumentOutOfRangeException(nameof(jitter));
         MaxAttempts = maxAttempts;
         BaseDelay = TimeSpan.FromMilliseconds(baseDelayMs);
         MaxDelay = TimeSpan.FromMilliseconds(maxDelayMs);
@@ -30,7 +31,8 @@ public sealed class RetryPolicy
     /// <summary>attempt번째(1부터) 시도가 실패한 뒤 기다릴 시간.</summary>
     public TimeSpan DelayAfter(int attempt)
     {
-        double ms = BaseDelay.TotalMilliseconds * Math.Pow(Factor, Math.Max(0, attempt - 1));
+        if (BaseDelay == TimeSpan.Zero) return TimeSpan.Zero;
+        double ms = BaseDelay.TotalMilliseconds * Math.Pow(Factor, attempt <= 1 ? 0 : attempt - 1);
         ms = Math.Min(ms, MaxDelay.TotalMilliseconds);
         if (Jitter > 0)
             ms -= ms * Jitter * Random.Shared.NextDouble();

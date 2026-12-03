@@ -65,6 +65,11 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
 
     public bool Start(ZoneServerOptions options)
     {
+        if (options.ProductionMode && !ProductionSecurity.ValidateZone(options, out string securityError))
+        {
+            LogManager.Error("[ZoneServerMain] production policy rejected: {0}", securityError);
+            return false;
+        }
         _options = options;
         if (options.AuthSecret.Length != 0 && options.AuthSecret.Length < ZoneAuth.MinSecretLength)
         {
@@ -474,9 +479,17 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>Gateway에서 온 패킷 하나를 처리한다. 프로토콜 위반이면 false(연결 종료).</summary>
-    internal bool OnGatewayPacket(ReadOnlySpan<byte> packet)
+    internal bool OnGatewayPacket(ZoneLinkSession source, ReadOnlySpan<byte> packet)
     {
-        switch ((ZoneServerPacketType)PacketIO.ReadType(packet))
+        if (!ReferenceEquals(_link, source)) return false;
+        ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
+        if (!IsRegistered)
+        {
+            if (type != (ZoneServerPacketType)ZoneAuthPacketType.Challenge && type != ZoneServerPacketType.ZoneRegisterRes) return false;
+            if (type == ZoneServerPacketType.ZoneRegisterRes && _authKey != null && Volatile.Read(ref _challengeAnswered) == 0) return false;
+        }
+        else if (type == (ZoneServerPacketType)ZoneAuthPacketType.Challenge || type == ZoneServerPacketType.ZoneRegisterRes) return false;
+        switch (type)
         {
             case (ZoneServerPacketType)ZoneAuthPacketType.Challenge: return HandleChallenge(packet);
             case ZoneServerPacketType.ZoneRegisterRes: return HandleRegisterRes(packet);
@@ -484,6 +497,9 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
             case ZoneServerPacketType.ZoneLeaveReq: return HandleLeaveReq(packet);
             case ZoneServerPacketType.ZoneRelayToZone: return HandleRelayToZone(packet);
             case (ZoneServerPacketType)PlayerStatePacketType.Restore: return HandleStateRestore(packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedRestore: return HandleOwnedRestore(source, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedActivate: return HandleOwnedActivate(source, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.SaveAck: return HandleSaveAck(packet);
             case (ZoneServerPacketType)PlayerNamePacketType.CharName: return HandleCharName(packet);
             default:
                 LogThrottle.Error("zone.unknown-packet", 5000, "[ZoneServerMain] unknown packet type from gateway: {0}", PacketIO.ReadType(packet));
@@ -572,6 +588,49 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     }
 
     /// <summary>Gateway가 돌려준 보관 상태(체력/MP/가방/도착 지점)를 존 입력 큐로 넘긴다. 바로 뒤의 입장 요청에 쓰인다.</summary>
+    private bool HandleSaveAck(ReadOnlySpan<byte> packet)
+    {
+        if (!ZoneStateSaveAck.TryRead(packet, out ZoneStateSaveAck ack)) return false;
+        BattleZone? zone = _zone;
+        if (zone != null) zone.Post(z => ((BattleZone)z).HandleSaveAck(ack));
+        return true;
+    }
+
+    private bool HandleOwnedRestore(ZoneLinkSession source, ReadOnlySpan<byte> packet)
+    {
+        if (_authKey == null || !IsRegistered || Volatile.Read(ref _challengeAnswered) == 0 || !ReferenceEquals(_link, source)) return false;
+        if (!ZoneOwnedRestore.TryRead(packet, out ZoneOwnedRestore request)) return false;
+        BattleZone? zone = _zone;
+        return zone != null && zone.Post(z =>
+        {
+            if (!ReferenceEquals(_link, source) || !IsRegistered) return;
+            if (!((BattleZone)z).TryStageOwnedRestore(request, out ZoneOwnedRestoreAck ack))
+            {
+                LogThrottle.Warning("zoneserver.owned-restore-rejected", 1000, "[ZoneServerMain] owned restore rejected. charId={0}", request.State.CharId);
+                return;
+            }
+            // Reply only to the connection that supplied the request, never a replacement link.
+            source.SendPacket(ack);
+        });
+    }
+
+    private bool HandleOwnedActivate(ZoneLinkSession source, ReadOnlySpan<byte> packet)
+    {
+        if (_authKey == null || !IsRegistered || Volatile.Read(ref _challengeAnswered) == 0 || !ReferenceEquals(_link, source)) return false;
+        if (!ZoneOwnedActivate.TryRead(packet, out ZoneOwnedActivate request)) return false;
+        BattleZone? zone = _zone;
+        return zone != null && zone.Post(z =>
+        {
+            if (!ReferenceEquals(_link, source) || !IsRegistered) return;
+            if (!((BattleZone)z).TryAuthorizeOwnedRestore(request, out ZoneOwnedActivateAck ack))
+            {
+                LogThrottle.Warning("zoneserver.owned-activate-rejected", 1000, "[ZoneServerMain] owned activation rejected. charId={0}", request.CharId);
+                return;
+            }
+            source.SendPacket(ack);
+        });
+    }
+
     private bool HandleStateRestore(ReadOnlySpan<byte> packet)
     {
         if (!ZoneStateRestore.TryRead(packet, out ZoneStateRestore req) || req.State.CharId == 0)

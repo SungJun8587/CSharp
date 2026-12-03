@@ -80,6 +80,11 @@ public sealed partial class GatewayServerMain
             case AccountPacketType.LoginReq:
             {
                 if (!GwAccountCredentials.TryRead(packet, out GwAccountCredentials cred)) return false;
+                if (client.AccountId != 0)
+                {
+                    client.SendPacket(new GwAuthRes { Result = AccountResult.AlreadyAuthenticated });
+                    return true;
+                }
                 if (!BeginAccountOp(client, svc)) return true;
                 bool register = type == AccountPacketType.RegisterReq;
                 string remote = RemoteKey(client);
@@ -95,6 +100,11 @@ public sealed partial class GatewayServerMain
             case AccountPacketType.TokenLoginReq:
             {
                 if (!GwTokenLoginReq.TryRead(packet, out GwTokenLoginReq req)) return false;
+                if (client.AccountId != 0)
+                {
+                    client.SendPacket(new GwAuthRes { Result = AccountResult.AlreadyAuthenticated });
+                    return true;
+                }
                 if (!BeginAccountOp(client, svc)) return true;
                 string remote = RemoteKey(client);
                 RunAccountOp(client, async op => CompleteAuth(op, await svc!.TokenLoginAsync(req.Token, remote, _accountCts.Token).ConfigureAwait(false), true));
@@ -177,7 +187,7 @@ public sealed partial class GatewayServerMain
             try { await work(op).ConfigureAwait(false); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                LogManager.Error("[GatewayServerMain] account request failed: {0}", e.Message);
+                LogManager.Error("[GatewayServerMain] account request failed: {0}", e.GetType().Name);
                 op.Reply(new GwAuthRes { Result = AccountResult.ServerError });
             }
             catch (OperationCanceledException) { }
@@ -195,7 +205,7 @@ public sealed partial class GatewayServerMain
             if (client.AccountId != 0 && client.AccountId != r.AccountId) result = AccountResult.AlreadyAuthenticated;   // 한 연결에서 다른 계정으로 바꿔 로그인할 수 없다
             else client.SetAccount(r.AccountId);
         }
-        op.Reply(new GwAuthRes { Result = result, AccountId = result == AccountResult.Ok ? r.AccountId : 0, ExpiresInSec = r.ExpiresInSec, Token = r.Token });
+        op.Reply(new GwAuthRes { Result = result, AccountId = result == AccountResult.Ok ? r.AccountId : 0, ExpiresInSec = result == AccountResult.Ok ? r.ExpiresInSec : 0, Token = result == AccountResult.Ok ? r.Token : "" });
     }
 
     /// <summary>자기 캐릭터인지 확인한 뒤 로그인을 마친다. 확인은 DB 를 읽으므로 패킷 처리 스레드를 막지 않게 작업 스레드에서 한다.</summary>
@@ -218,7 +228,7 @@ public sealed partial class GatewayServerMain
             catch (Exception e)
             {
                 if (e is not OperationCanceledException)
-                    LogManager.Error("[GatewayServerMain] character ownership check failed: {0}", e.Message);
+                    LogManager.Error("[GatewayServerMain] character ownership check failed: {0}", e.GetType().Name);
                 failed = true;
             }
             finally { op.Release(); }       // 응답(FinishLogin/SendLoginRes)보다 먼저 푼다(AccountOp 설명 참고)

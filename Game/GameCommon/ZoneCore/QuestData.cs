@@ -341,7 +341,7 @@ public sealed class QuestData
     /// <summary>
     /// 값 범위와 참조를 검사한다. 첫 번째 오류만 설명으로 돌려준다.
     /// 퀘스트: 분류가 알려져 있다(서브는 NPC 에게서 받는다), 이름/요약이 있고 길이 한도 안이다, 선행 퀘스트가 있고 자기 자신이 아니며 순환하지 않고 같은 레벨 이하로만 이어진다(선행보다 먼저 열리지 않는다),
-    ///   NPC 가 있다, 일일은 선행 없이 NPC 에게서 받고 일일이 아닌 퀘스트의 선행이 될 수 없다, 건너뛰기는 첫 걸음에만 쓴다, 목표 1~8개 보상 1~8줄.
+    ///   NPC 가 있다, 일일은 선행이 없고 일일이 아닌 퀘스트의 선행이 될 수 없다, 건너뛰기는 첫 걸음에만 쓴다, 목표 1~8개 보상 1~8줄.
     /// 목표: 번호가 1.. 로 비지 않고 겹치지 않는다, 종류별 필수 값(NPC/몬스터/스킬/아이템/창/레벨/계급/단계/좌표)이 맞다, 수량 1~9999, 글 길이 한도, Tip 의 {Key:동작} 이 알려진 동작이다.
     /// 보상: 번호가 1.. 로 비지 않는다, 재화/소모품/영웅 경험치/장비/장신구 중 정확히 하나(장비/장신구는 한 점), 수량 1 이상(재화는 상한 이하이고 유료가 아니다, 아이템은 소모품 표에 있고 쌓기 한도 이하).
     /// </summary>
@@ -373,7 +373,7 @@ public sealed class QuestData
             if (q.GiverNpcId != 0 && !refs.HasNpc(q.GiverNpcId)) { error = $"{at}: unknown giver npc {q.GiverNpcId}"; return false; }
             if (q.TurnInNpcId != 0 && !refs.HasNpc(q.TurnInNpcId)) { error = $"{at}: unknown turn-in npc {q.TurnInNpcId}"; return false; }
             if (q.Category == CategorySide && q.GiverNpcId == 0) { error = $"{at}: a side quest needs a giver npc"; return false; }
-            if (q.Daily && (q.PrereqId != 0 || q.GiverNpcId == 0)) { error = $"{at}: a daily quest needs a giver npc and no prereq"; return false; }
+            if (q.Daily && q.PrereqId != 0) { error = $"{at}: a daily quest needs no prereq"; return false; }
             if (q.Category == CategoryDaily != q.Daily) { error = $"{at}: category Daily and Repeat Daily must go together"; return false; }
             if (q.Skippable && q.Category != CategoryTutorial) { error = $"{at}: only tutorial quests can be skipped"; return false; }
             if (q.Category == CategoryTutorial && (q.GiverNpcId != 0 || q.TurnInNpcId != 0)) { error = $"{at}: tutorial quests start and finish by themselves"; return false; }

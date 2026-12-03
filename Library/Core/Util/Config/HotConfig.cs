@@ -63,8 +63,9 @@ public sealed class HotConfig<T> : IDisposable where T : class
 
     private void OnFsEvent(object? sender, FileSystemEventArgs? e)
     {
-        if (Volatile.Read(ref _disposed) == 0)
-            _debounce.Change(_debounceMs, Timeout.Infinite);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        try { _debounce.Change(_debounceMs, Timeout.Infinite); }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0) { }
     }
 
     /// <summary>즉시 다시 읽는다(감시 없이 수동으로 부를 때). 성공하면 true.</summary>
@@ -76,6 +77,7 @@ public sealed class HotConfig<T> : IDisposable where T : class
         T next;
         lock (_reloadLock)
         {
+            if (Volatile.Read(ref _disposed) != 0) return false;
             try
             {
                 next = ConfigLoader.Load<T>(_path);
@@ -85,6 +87,7 @@ public sealed class HotConfig<T> : IDisposable where T : class
                 Notify(() => LoadFailed?.Invoke(ex));
                 return false;
             }
+            if (Volatile.Read(ref _disposed) != 0) return false;
             _current = next;
             Interlocked.Increment(ref _version);
             // 알림도 락 안에서 보내 동시에 재로드돼도 구독자가 적용 순서대로 받는다(같은 스레드의 재진입은 허용된다).
@@ -102,8 +105,10 @@ public sealed class HotConfig<T> : IDisposable where T : class
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
+        lock (_reloadLock)
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        }
         _watcher.Dispose();
         _debounce.Dispose();
     }

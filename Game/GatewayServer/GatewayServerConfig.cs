@@ -19,6 +19,9 @@ public sealed class GatewayOptions
     public uint ClientMaxPacketsPerSec = 120;               // 클라이언트 세션당 초당 수신 패킷 상한. 넘으면 연결을 끊는다. 0이면 제한 없음. 존 서버의 종류별 빈도 제한(RequestGuard) 합계보다 커야 한다
     public string MySqlConnectionString = "";              // 비우면 DB 없이 동작(상태는 Gateway 메모리에 잠깐만 보관). 값이 있으면 MySQL 에 저장/복원한다
     public uint SaveFlushIntervalMs = 1000;                // DB 로 내려 쓰는 최소 간격(그 사이 요청은 모아서, 같은 캐릭터는 최신 하나로)
+    public bool ExperimentalOwnershipTransfer = false; // Existing versioned final receipts only.
+    public string PlayerJournalPath = ""; // 선택적 동기 영속 저장; 단일 Gateway 전용
+    public int ShutdownDrainTimeoutMs = 10000; // bounded final-state and persistence drain
     public int SaveBatchSize = 100;                        // 한 번에 내려 쓰는 최대 캐릭터 수
     public string SchemaDir = "";                          // 비우면 스키마를 건드리지 않는다. 폴더를 주면 시작할 때 그 안의 NNN_이름.sql 을 아직 적용하지 않은 것만 순서대로 적용한다(MySQL 사용 시). "embedded" 면 실행 파일에 내장된 스크립트를 쓴다
     public Game.Persistence.IPlayerStore? PlayerStore;     // 직접 넘기는 저장소(테스트용). 있으면 MySqlConnectionString 보다 우선
@@ -31,6 +34,7 @@ public sealed class GatewayOptions
     public Game.Persistence.IAccountStore? AccountStore;   // 직접 넘기는 계정 저장소(테스트용). 있으면 MySQL/메모리보다 우선
     public string ZoneAuthSecret = "";                     // 존 서버 연결 인증 비밀(16자 이상). 비우면 인증 없이 등록을 받는다 — 존 포트(ZonePort)를 내부망/루프백으로 격리했을 때만 그렇게 둔다. 존 서버의 AuthSecret 과 같아야 한다. 설정 파일에는 평문이라 파일 권한을 잠가야 한다
     public int ClientIdleTimeoutMs = 300_000;              // 클라이언트 연결이 이 시간 동안 아무것도 보내지 않거나 불완전한 패킷을 완성하지 못하면 끊는다(연결만 열어 두는 연결이 세션 수를 채우지 못하게). 0이면 사용 안 함. 존 안에서는 클라이언트가 핑을 보내므로 로그인/캐릭터 선택 화면에서 이 시간 넘게 가만히 있는 경우만 해당한다
+    public bool ProductionMode = false; // Explicit opt-in; rejects unsafe development settings.
     public bool AdminCommands = false;                     // 클라이언트 관리 창의 서버 목록 보기(Gateway 설정과 연결된 존 서버의 주소/상태, ServerListPackets.cs). 주소가 드러나므로 운영 서버에서는 끈다
     public uint ClientMaxSendQueueBytes = 1024 * 1024;     // 클라이언트 세션당 송신 대기 한도. 넘으면 끊는다(응답 없는 클라이언트가 메모리를 쌓지 못하게). 0이면 무제한
 }
@@ -69,15 +73,19 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         r.ReadUInt("ClientMaxSendQueueBytes", ref o.ClientMaxSendQueueBytes, 0, uint.MaxValue);
         r.ReadInt("ClientIdleTimeoutMs", ref o.ClientIdleTimeoutMs, 0, int.MaxValue);
         r.ReadString("ZoneAuthSecret", ref o.ZoneAuthSecret);
+        r.ReadBool("ProductionMode", ref o.ProductionMode);
         r.ReadBool("AdminCommands", ref o.AdminCommands);
         r.ReadString("GameDB", ref o.MySqlConnectionString);
         r.ReadString("SchemaDir", ref o.SchemaDir);
+        r.ReadString("PlayerJournalPath", ref o.PlayerJournalPath);
+        r.ReadBool("ExperimentalOwnershipTransfer", ref o.ExperimentalOwnershipTransfer);
         r.ReadBool("RequireAccountAuth", ref o.RequireAccountAuth);
         r.ReadString("AuthSecret", ref o.AuthSecret);
         r.ReadUInt("AuthTokenTtlSec", ref o.AuthTokenTtlSec, 60, 30u * 24 * 3600);
         r.ReadInt("MaxCharactersPerAccount", ref o.MaxCharactersPerAccount, 1, Game.ZoneCommon.AccountLimits.MaxListed);
         r.ReadString("GameDataDir", ref o.GameDataDir);
         r.ReadUInt("SaveFlushIntervalMs", ref o.SaveFlushIntervalMs, 10, 3600000);
+        r.ReadInt("ShutdownDrainTimeoutMs", ref o.ShutdownDrainTimeoutMs, 0, 120000);
         r.ReadInt("SaveBatchSize", ref o.SaveBatchSize, 1, 10000);
         o.ClientPort = (ushort)clientPort;
         o.ZonePort = (ushort)zonePort;
@@ -106,15 +114,19 @@ public sealed class GatewayServerConfig : Game.ZoneCommon.IServerConfig<GatewayO
         w.Write("ClientMaxSendQueueBytes", o.ClientMaxSendQueueBytes);
         w.Write("ClientIdleTimeoutMs", o.ClientIdleTimeoutMs);
         w.Write("ZoneAuthSecret", o.ZoneAuthSecret);
+        w.Write("ProductionMode", o.ProductionMode);
         w.Write("AdminCommands", o.AdminCommands);
         w.Write("GameDB", o.MySqlConnectionString);
         w.Write("SchemaDir", o.SchemaDir);
+        w.Write("PlayerJournalPath", o.PlayerJournalPath);
+        w.Write("ExperimentalOwnershipTransfer", o.ExperimentalOwnershipTransfer);
         w.Write("RequireAccountAuth", o.RequireAccountAuth);
         w.Write("AuthSecret", o.AuthSecret);
         w.Write("AuthTokenTtlSec", o.AuthTokenTtlSec);
         w.Write("MaxCharactersPerAccount", o.MaxCharactersPerAccount);
         w.Write("GameDataDir", o.GameDataDir);
         w.Write("SaveFlushIntervalMs", o.SaveFlushIntervalMs);
+        w.Write("ShutdownDrainTimeoutMs", o.ShutdownDrainTimeoutMs);
         w.Write("SaveBatchSize", o.SaveBatchSize);
         return w.Save(path);
     }

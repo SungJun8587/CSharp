@@ -21,6 +21,7 @@ namespace GameViewer.Core.Ui
         private readonly UiBagView _view;
         private readonly UiIconView _icon;
         private readonly UiLabel _name, _kind, _price, _empty;
+        private readonly UiGlyphView _emptyIcon;
         private readonly UiButton _use, _discard, _expand;
         private readonly Func<UiEquipInfo> _equip;
         private readonly Action<int, int> _wearEquip;
@@ -59,15 +60,17 @@ namespace GameViewer.Core.Ui
             _kind = info.Add(new UiLabel("", new UiRect(80, 30, PanelW - 92, 16), new UiTextStyle(11, UiTheme.TextDim)));
             _price = info.Add(new UiLabel("", new UiRect(80, 48, PanelW - 92, 16), new UiTextStyle(11, UiTheme.Gold)));
             _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(16, 12, PanelW - 32, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
+            _emptyIcon = info.Add(new UiGlyphView(new UiRect(14, 14, 24, 24), UiGlyph.Info));
+            if (UiSkin.GlyphOn) _empty.Bounds = new UiRect(46, 12, PanelW - 62, 60); else _emptyIcon.Visible = false;
             _use = info.Add(new UiButton("사용", new UiRect(PanelW - 10 - 80 - 6 - 80, 54, 80, 24), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
             _discard = info.Add(new UiButton("버리기", new UiRect(PanelW - 10 - 80, 54, 80, 24), delegate { ConfirmDiscard(_grid.Selected); }));
 
             float row = UiWindowSize.BottomRow(H, 28) - 10, fx = 40;      // 틀 아래 모서리 장식(배지 보석)에 겹치지 않게 위로 10, 양옆 40 띄운다
                       // 맨 아래 줄: 정렬 | 칸 수 | 재화(재화 줄이 남는 폭을 모두 쓴다. 서로 겹치지 않는다)
-            Add(new UiButton("정렬", new UiRect(fx, row, 52, 28), delegate { _backend.Sort(); }));
-            _expand = Add(new UiButton("", new UiRect(fx + 56, row, 84, 28), delegate { ConfirmExpand(); }));       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
+            Add(new UiButton("정렬", new UiRect(fx, row, 58, 28), delegate { _backend.Sort(); }) { Glyph = UiGlyph.Sort });
+            _expand = Add(new UiButton("", new UiRect(fx + 62, row, 106, 28), delegate { ConfirmExpand(); }) { Glyph = UiGlyph.Expand });       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
             RefreshExpand();
-            float cx = fx + 56 + 84 + 6;
+            float cx = fx + 62 + 106 + 6;
             Add(new UiCurrencyBar(new UiRect(cx, row, W - fx - cx, 28), delegate { return _wallet.List; }));
             _bag.Changed += Refresh;
             Refresh();
@@ -146,7 +149,7 @@ namespace GameViewer.Core.Ui
             _icon.Kind = UiIconKind.Item;
             _price.Style = _price.Style.With(UiTheme.Gold);
             bool has = s >= 0 && s < _bag.SlotCount && _bag.Id[s] != 0;       // 빈 칸을 골라 둔 채로도 키보드로 이동할 수 있다(정보는 비움)
-            _empty.Visible = !has;
+            _empty.Visible = !has; _emptyIcon.Visible = !has && UiSkin.GlyphOn;
             _icon.Visible = _name.Visible = _kind.Visible = _price.Visible = _use.Visible = _discard.Visible = has;
             if (!has) return;
             ItemInfo info = _bag.Catalog.Get(_bag.Id[s]);
@@ -162,7 +165,7 @@ namespace GameViewer.Core.Ui
         /// <summary>장비 칸을 골랐을 때의 정보. 입는 동작이 연결돼 있으면 [장착](입고 있는 단계는 비활성)을 보이고, 버리기는 없다(장비는 버릴 수 없다).</summary>
         private void ShowEquip(int slot, int tier)
         {
-            _empty.Visible = false;
+            _empty.Visible = false; _emptyIcon.Visible = false;
             _icon.Visible = _name.Visible = _kind.Visible = _price.Visible = true;
             bool acc = slot >= EquipNames.AccessorySlot, worn = IsWorn(slot, tier);
             _use.Visible = acc ? _acc != null : _wearEquip != null; _discard.Visible = false;
@@ -269,7 +272,7 @@ namespace GameViewer.Core.Ui
         public override bool WantsHand { get { return Enabled; } }
 
         /// <summary>i 번째 물약 칩의 화면 영역(창 좌표 아님, 절대 좌표).</summary>
-        public UiRect ChipRect(int i) { UiRect r = AbsBounds; return new UiRect(r.X + 66 + i * ChipW, r.Y + 2, ChipW - 4, r.H - 4); }
+        public UiRect ChipRect(int i) { UiRect r = AbsBounds; return new UiRect(r.X + 66 + UiSkin.GlyphW(18) + i * ChipW, r.Y + 2, ChipW - 4, r.H - 4); }
 
         private int At(float ax, float ay)
         {
@@ -297,10 +300,12 @@ namespace GameViewer.Core.Ui
             UiRect r = AbsBounds;
             c.Gradient(r, unchecked((int)0xFF14181F), unchecked((int)0xFF0D1015), 5);
             c.Stroke(r, unchecked((int)0xFF3A424E), 1, 5);
-            c.Text("물약 보관", new UiRect(r.X + 10, r.Y, 58, r.H), new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, true));
+            float gw = UiSkin.GlyphW(18);
+            UiSkin.Glyph(c, r.X + 8, r.Y + (r.H - 18) / 2f, 18, UiGlyph.Potion);
+            c.Text("물약 보관", new UiRect(r.X + 10 + gw, r.Y, 58, r.H), new UiTextStyle(UiSkin.GlyphOn ? 12 : 11, UiSkin.GlyphOn ? UiTheme.TextTitle : UiTheme.TextDim, UiAlign.Left, true));
             if (_bag.Potions.Count == 0)
             {
-                c.Text("없음", new UiRect(r.X + 66, r.Y, 60, r.H), new UiTextStyle(11, UiTheme.Disabled, UiAlign.Left, false));
+                c.Text("없음", new UiRect(r.X + 66 + gw, r.Y, 60, r.H), new UiTextStyle(11, UiTheme.Disabled, UiAlign.Left, false));
                 return;
             }
             int hover = ctx != null && IsHover(ctx) ? At(ctx.PointerX, ctx.PointerY) : -1;

@@ -71,7 +71,7 @@ namespace GameViewer.Core.Data
         public bool AutoStart { get { return GiverNpcId == 0; } }
         public bool AutoComplete { get { return TurnInNpcId == 0; } }
         /// <summary>서브/일일만 포기할 수 있다(첫 걸음과 본편은 이야기가 끊긴다).</summary>
-        public bool CanAbandon { get { return Category == Side || Category == Daily; } }
+        public bool CanAbandon { get { return Category == Side || (Category == Daily && GiverNpcId != 0); } }
         public static string CategoryName(string c) { switch (c) { case Tutorial: return "첫 걸음"; case Main: return "본편"; case Side: return "서브"; case Daily: return "일일"; default: return c; } }
     }
     public sealed class MonsterRow { public uint Id; public string Name; public int MaxHp, Attack, Defense; public double AttackRange, Speed, AggroRange; public uint AttackIntervalMs; }

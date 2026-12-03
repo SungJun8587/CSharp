@@ -47,6 +47,10 @@ public sealed class RedisParser
     // 증분 스캔 상태. 위치는 모두 미처리 데이터 시작(_start) 기준이라 Feed()의 앞당기기와 무관하다.
     private bool _scanning;
     private int _scanOffset;        // 지금까지 구조 검사를 마친 위치
+    private int _scanLineFrom;
+    private long _scanValues;
+    private int _buildValues;
+    public const int MaxTotalValues = 200_000;
     private int _scanDepth;         // 열려 있는 배열 단계(0 = 최상위 값)
     private long[]? _scanRemain;    // 단계별로 더 읽어야 하는 원소 수
 
@@ -129,6 +133,7 @@ public sealed class RedisParser
             if (pending < DirectParseLimit)
             {
                 int offset = 0;
+                _buildValues = 0;
                 RedisParseResult result = ParseValue(span, ref offset, out RedisValue parsed, 0);
                 if (result == RedisParseResult.Success)
                 {
@@ -147,6 +152,7 @@ public sealed class RedisParser
             _scanDepth = 0;
             _scanRemain ??= new long[RedisConst.MaxParseDepth + 2];
             _scanRemain[0] = 1;
+            _scanValues = 1;
         }
 
         RedisParseResult scan = Scan(span, out int end);
@@ -159,6 +165,7 @@ public sealed class RedisParser
 
         // 구조가 완성됐음을 확인했으므로 값을 한 번만 만든다.
         int off = 0;
+        _buildValues = 0;
         RedisParseResult built = ParseValue(span.Slice(0, end), ref off, out RedisValue full, 0);
         ResetScan();
 
@@ -176,6 +183,7 @@ public sealed class RedisParser
         _scanning = false;
         _scanOffset = 0;
         _scanDepth = 0;
+        _scanLineFrom = 0;
     }
 
     // 값 하나를 소비한 뒤 미처리 영역을 앞으로 보낸다. 다 비면 커서를 되돌리고 커진 버퍼는 작은 것으로 바꾼다.
@@ -219,9 +227,16 @@ public sealed class RedisParser
                 break;
 
             byte prefix = buf[offset];
-            int idx = buf.Slice(offset + 1).IndexOf("\r\n"u8);
-            if (idx < 0)
+            int lineStart = offset + 1;
+            int searchStart = Math.Max(lineStart, _scanLineFrom);
+            int found = buf.Slice(searchStart).IndexOf("\r\n"u8);
+            if (found < 0)
+            {
+                _scanLineFrom = Math.Max(lineStart, buf.Length - 1);
                 break;
+            }
+            int idx = searchStart + found - lineStart;
+            _scanLineFrom = 0;
 
             ReadOnlySpan<byte> line = buf.Slice(offset + 1, idx);
             int next = offset + 1 + idx + 2;
@@ -266,6 +281,7 @@ public sealed class RedisParser
 
                     if (count > 0)
                     {
+                        if ((_scanValues += count) > MaxTotalValues) return RedisParseResult.ProtocolError;
                         --remain[d];
                         remain[++d] = count;
                         offset = next;
@@ -297,7 +313,7 @@ public sealed class RedisParser
             return RedisParseResult.NeedMoreData;
 
         // 중첩 배열의 재귀 깊이 제한 — 스택 오버플로 방지.
-        if (depth > RedisConst.MaxParseDepth)
+        if (++_buildValues > MaxTotalValues || depth > RedisConst.MaxParseDepth)
             return RedisParseResult.ProtocolError;
 
         int saved = offset;
@@ -376,7 +392,7 @@ public sealed class RedisParser
                 if (!RedisHelper.ParseInteger(line, out long count))
                     break;
 
-                if (count < -1 || count > RedisConst.MaxArrayElements)
+                if (count < -1 || count > RedisConst.MaxArrayElements || count > MaxTotalValues - _buildValues)
                     break;
 
                 if (count == -1)

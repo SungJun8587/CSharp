@@ -23,6 +23,8 @@ namespace Game.GatewayServer;
 /// </summary>
 public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 {
+    private int _stopping;
+    private int _disconnectingClients;
     private const int MaintenanceTickMs = 500;      // 감시 스레드 틱 간격
 
     [ThreadStatic] private static List<GatewayClientSession>? t_recipients;
@@ -30,14 +32,32 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     private readonly ZoneRouter _router = new ZoneRouter();
     private readonly ConcurrentDictionary<ulong, GatewayClientSession> _clients = new ConcurrentDictionary<ulong, GatewayClientSession>();      // 클라이언트 세션 ID -> 세션
     private readonly ConcurrentDictionary<ulong, ulong> _chars = new ConcurrentDictionary<ulong, ulong>();    // 로그인 중인 캐릭터 ID -> 클라이언트 세션 ID (중복 로그인 차단)
+    private readonly ConcurrentDictionary<ulong, ParkedEnter> _enterAttempts = new();
     private readonly object _maintenanceLock = new object();
 
     // 존 이동/재접속 상태 유지. 존 서버가 플레이어가 떠날 때 보내는 상태(ZoneStateSave)를 잠시 보관했다가 같은 캐릭터의 다음 입장 직전에 돌려준다.
     private const long StateTtlMs = 120000;         // 보관 시간: 이 안에 다시 입장하면 체력/가방/관문 도착 지점이 이어진다
-    private const long SaveWaitMs = 2000;           // 떠난 존의 상태가 도착하기를 기다리는 최대 시간(그 뒤엔 상태 없이 입장)
+    private const long SaveWaitMs = 2000;           // 떠난 존의 상태가 도착하기를 기다리는 최대 시간(그 뒤엔 입장 거부)
     private readonly ConcurrentDictionary<ulong, StoredState> _states = new ConcurrentDictionary<ulong, StoredState>();
     private WriteBehindPlayerStore? _store;         // 캐릭터 상태 저장소(없으면 DB 없이 동작). 쓰기는 큐에 넣고 워커가 모아서 내려 쓴다
+    private sealed record PendingAck(GatewayZoneSession Session, ulong ClientId, ulong Epoch, ulong Revision, long Expires);
+    private readonly ConcurrentDictionary<ulong, PendingAck> _pendingAcks = new();
+    private sealed class FinalSave
+    {
+        public readonly GatewayZoneSession Session;
+        public readonly PlayerState State;
+        public readonly Guid TransferId = Guid.NewGuid(); // local correlation only; not a wire identifier
+        public int Accepted;
+        public int Committed;
+        public FinalSave(GatewayZoneSession session, PlayerState state) { Session = session; State = state; }
+    }
+    private readonly ConcurrentDictionary<ulong, FinalSave> _finalSaves = new();
+    private sealed record FinalReceipt(GatewayZoneSession Session, ulong Epoch, ulong Revision, long Expires);
+    private readonly ConcurrentDictionary<ulong, FinalReceipt> _finalReceipts = new();
+    // Only epochs acquired locally and never exposed to a Zone may be reused.
+    private readonly ConcurrentDictionary<ulong, ulong> _unexposedEpochs = new();
     private readonly object _travelLock = new object();
+    private readonly Dictionary<ulong, GatewayZoneSession> _finalSources = new(); // protected by _travelLock
     private readonly Dictionary<ulong, long> _savePending = new Dictionary<ulong, long>();             // 캐릭터 ID -> 상태를 기다리는 마감 시각(TickCount64). _travelLock으로 보호
     private readonly Dictionary<ulong, ParkedEnter> _parkedEnters = new Dictionary<ulong, ParkedEnter>();   // 상태를 기다리느라 보류된 입장 요청. _travelLock으로 보호
 
@@ -84,6 +104,17 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>존 서버용 서비스를 먼저 시작해 존 서버가 등록할 수 있게 한 뒤, 클라이언트용 서비스를 시작한다.</summary>
     public bool Start(GatewayOptions options)
     {
+        if (options.ProductionMode && !ProductionSecurity.ValidateGateway(options, out string securityError))
+        {
+            LogManager.Error("[GatewayServerMain] production policy rejected: {0}", securityError);
+            return false;
+        }
+        // The experimental protocol is not end-to-end recoverable yet. Reject it before opening resources.
+        if (options.ExperimentalOwnershipTransfer)
+        {
+            LogManager.Error("[GatewayServerMain] ExperimentalOwnershipTransfer is not supported for live admission.");
+            return false;
+        }
         _options = options;
         _startedMs = Environment.TickCount64;
 
@@ -148,6 +179,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>클라이언트 서비스를 먼저 닫는다 — 각 클라이언트 세션의 OnDisconnected가 존 서버로 퇴장을 통지하므로 존 서버 연결이 아직 살아있어야 한다.</summary>
     public void Stop()
     {
+        if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
         lock (_maintenanceLock)
         {
             _maintenanceStop = true;
@@ -161,6 +193,25 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         ServerService? client = _clientService;
         _clientService = null;
         client?.Close();
+
+        // Keep the zone transport and persistence alive while final snapshots arrive.
+        long drainDeadline = Environment.TickCount64 + _options.ShutdownDrainTimeoutMs;
+        if (_store != null && _zoneService != null)
+        {
+            while (true)
+            {
+                CheckTravel();
+                int pending;
+                lock (_travelLock) pending = _savePending.Count;
+                if (pending == 0 && _clients.IsEmpty && _enterAttempts.IsEmpty && Volatile.Read(ref _disconnectingClients) == 0) break;
+                if (_store.IsFaulted || Environment.TickCount64 >= drainDeadline)
+                {
+                    LogManager.Error("[GatewayServerMain] shutdown final-state drain incomplete. pending={0}, clients={1}, admissions={2}", pending, _clients.Count, _enterAttempts.Count);
+                    break;
+                }
+                Thread.Sleep(20);
+            }
+        }
 
         ServerService? zone = _zoneService;
         _zoneService = null;
@@ -176,7 +227,16 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (store != null)
         {
             LogManager.Info("[GatewayServerMain] player store closing. pending={0}, saved={1}, dropped={2}", store.Pending, store.Saved, store.Dropped);
+            int remaining = (int)Math.Max(0, drainDeadline - Environment.TickCount64);
+            if (!store.Flush(remaining))
+                LogManager.Error("[GatewayServerMain] shutdown persistence drain incomplete. pending={0}, dropped={1}", store.Pending, store.Dropped);
+            store.SaveCommitted -= OnSaveCommitted;
             store.Dispose();
+            _pendingAcks.Clear();
+            _finalSaves.Clear();
+            _finalReceipts.Clear();
+            _unexposedEpochs.Clear();
+            lock (_travelLock) _finalSources.Clear();
         }
     }
 
@@ -214,7 +274,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             }
             catch (Exception e)
             {
-                LogManager.Error("[GatewayServerMain] MySQL store open failed: {0}", e.Message);
+                LogManager.Error("[GatewayServerMain] MySQL store open failed: {0}", e.GetType().Name);
                 return false;
             }
 #else
@@ -223,9 +283,21 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 #endif
         }
         if (inner == null)
+            return string.IsNullOrWhiteSpace(options.PlayerJournalPath);
+        if (!string.IsNullOrWhiteSpace(options.PlayerJournalPath) && inner is InMemoryPlayerStore)
+            return false;
+        try
+        {
+            _store = new WriteBehindPlayerStore(inner, (int)options.SaveFlushIntervalMs, options.SaveBatchSize, journalPath: options.PlayerJournalPath);
+            _store.SaveCommitted += OnSaveCommitted;
             return true;
-        _store = new WriteBehindPlayerStore(inner, (int)options.SaveFlushIntervalMs, options.SaveBatchSize);
-        return true;
+        }
+        catch (Exception e)
+        {
+            LogManager.Error("[GatewayServerMain] player store recovery failed: {0}", e.GetType().Name);
+            (inner as IDisposable)?.Dispose();
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -241,17 +313,25 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// </summary>
     internal void OnClientDisconnected(GatewayClientSession session)
     {
-        // 클라이언트 레지스트리에서 먼저 뺀다. 입장 처리(EnterZoneCore)는 락 안에서 레지스트리를 보고 끊긴 클라이언트의 입장을 시작하지 않으며,
-        // 비동기 로그인 마무리(FinishLogin)도 이 순서 덕분에 "내가 등록한 캐릭터를 끊긴 쪽이 못 풀었다"를 스스로 알아챈다.
-        ulong sessionId = session.ClientSessionId;
-        _clients.TryRemove(new KeyValuePair<ulong, GatewayClientSession>(sessionId, session));
-        DetachFromZone(session);
-        if (session.IsLoggedIn)
+        Interlocked.Increment(ref _disconnectingClients);
+        try
         {
-            lock (_travelLock)
-                if (_parkedEnters.TryGetValue(session.CharId, out ParkedEnter? pe) && ReferenceEquals(pe.Client, session))
-                    _parkedEnters.Remove(session.CharId);      // 끊긴 클라이언트의 보류 입장은 바로 버린다(저장 대기 자체는 상태 수신/마감 때 풀린다)
-            _chars.TryRemove(new KeyValuePair<ulong, ulong>(session.CharId, sessionId));
+            // 클라이언트 레지스트리에서 먼저 뺀다. 입장 처리(EnterZoneCore)는 락 안에서 레지스트리를 보고 끊긴 클라이언트의 입장을 시작하지 않으며,
+            // 비동기 로그인 마무리(FinishLogin)도 이 순서 덕분에 "내가 등록한 캐릭터를 끊긴 쪽이 못 풀었다"를 스스로 알아챈다.
+            ulong sessionId = session.ClientSessionId;
+            _clients.TryRemove(new KeyValuePair<ulong, GatewayClientSession>(sessionId, session));
+            DetachFromZone(session);
+            if (session.IsLoggedIn)
+            {
+                lock (_travelLock)
+                    if (_parkedEnters.TryGetValue(session.CharId, out ParkedEnter? pe) && ReferenceEquals(pe.Client, session))
+                        _parkedEnters.Remove(session.CharId);      // 끊긴 클라이언트의 보류 입장은 바로 버린다(저장 대기 자체는 상태 수신/마감 때 풀린다)
+                _chars.TryRemove(new KeyValuePair<ulong, ulong>(session.CharId, sessionId));
+            }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _disconnectingClients);
         }
     }
 
@@ -299,12 +379,15 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (session.ZoneId == 0)
             return type == ZoneServerPacketType.ZoneRegisterReq && HandleZoneRegister(session, packet);
 
+        if (!ReferenceEquals(_router.Find(session.ZoneId)?.Session, session)) return false;
+
         switch (type)
         {
             case ZoneServerPacketType.ZoneHeartbeat: return HandleZoneHeartbeat(session, packet);
             case ZoneServerPacketType.ZoneEnterRes: return HandleZoneEnterRes(session, packet);
             case ZoneServerPacketType.ZoneKickNotify: return HandleZoneKick(session, packet);
             case (ZoneServerPacketType)PlayerStatePacketType.Save: return HandleStateSave(session, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedSave: return HandleOwnedStateSave(session, packet);
             case ZoneServerPacketType.ZoneRelayToClient: return HandleRelayToClient(session, packet);
             case ZoneServerPacketType.ZoneRelayToClients: return HandleRelayToClients(session, packet);
             default:
@@ -435,12 +518,22 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             SendEnterZoneRes(client, GatewayResult.ZoneNotFound, zoneId, 0.0f, 0.0f);
             return true;
         }
+        if (Volatile.Read(ref _stopping) != 0 || _store?.IsFaulted == true)
+        {
+            SendEnterZoneRes(client, GatewayResult.ZoneError, zoneId, 0.0f, 0.0f);
+            return true;
+        }
         // 방금 떠난 존이 이 캐릭터의 상태를 아직 보내지 않았다면(존 이동/빠른 재접속) 도착할 때까지 입장을 잠시 보류한다.
-        // 그래야 체력/가방/도착 지점이 새 존의 입장에 실린다. 마감(SaveWaitMs)이 지나면 상태 없이 입장한다.
+        // 그래야 체력/가방/도착 지점이 새 존의 입장에 실린다. 마감(SaveWaitMs)이 지나면 입장을 거부한다.
         lock (_travelLock)
         {
-            if (_savePending.ContainsKey(client.CharId))
+            if (_savePending.TryGetValue(client.CharId, out long deadline))
             {
+                if (deadline <= TimeUtil.MonotonicNowMillis() || deadline == long.MaxValue)
+                {
+                    SendEnterZoneRes(client, GatewayResult.ZoneError, zoneId, 0.0f, 0.0f);
+                    return true;
+                }
                 if (_parkedEnters.ContainsKey(client.CharId))       // 이미 보류된 입장이 있으면 중복 요청은 거부(앞 요청이 응답 없이 사라지지 않게)
                 {
                     SendEnterZoneRes(client, GatewayResult.AlreadyInZone, zoneId, 0.0f, 0.0f);
@@ -451,14 +544,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             }
         }
 
-        // 메모리에 보관한 상태가 없고 저장소가 있으면 DB 에서 읽어 온 뒤 입장한다(읽기가 끝날 때까지 패킷 처리는 막지 않는다).
-        if (_store != null && !HasLiveState(client.CharId))
-        {
-            LoadThenEnter(_store, client, zoneId, heroId);
-            return true;
-        }
-
-        EnterZoneCore(client, zoneId, heroId);
+        BeginEnter(new ParkedEnter(client, zoneId, heroId));
         return true;
     }
 
@@ -482,28 +568,93 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
     /// <summary>저장소에서 상태를 읽어 보관 상태로 올린 뒤 입장을 이어간다. 저장된 적이 없으면(새 캐릭터) 상태 없이 입장한다.
     /// 읽기에 실패하면 입장시키지 않는다: 빈 상태로 입장시키면 나중에 그 빈 상태가 저장돼 DB 의 좋은 데이터를 덮어쓴다.</summary>
-    private void LoadThenEnter(WriteBehindPlayerStore store, GatewayClientSession client, uint zoneId, uint heroId)
+    private bool IsCurrentEnterClient(GatewayClientSession client, ulong charId)
     {
+        return Volatile.Read(ref _stopping) == 0 && client.IsLoggedIn && client.CharId == charId &&
+            _chars.TryGetValue(charId, out ulong id) && id == client.ClientSessionId &&
+            _clients.TryGetValue(id, out GatewayClientSession? alive) && ReferenceEquals(alive, client);
+    }
+
+    private void BeginEnter(ParkedEnter request)
+    {
+        GatewayClientSession client = request.Client;
         ulong charId = client.CharId;
-        // DB 가 응답하지 않아도 입장 요청이 끝없이 매달리지 않도록 읽기에 제한 시간을 둔다.
-        CancellationTokenSource loadCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
-        store.LoadAsync(charId, loadCts.Token).ContinueWith(t =>
+        if (!IsCurrentEnterClient(client, charId)) return;
+        if (!_enterAttempts.TryAdd(charId, request))
         {
-            loadCts.Dispose();
-            if (t.IsFaulted || t.IsCanceled)
+            SendEnterZoneRes(client, GatewayResult.AlreadyInZone, request.ZoneId, 0.0f, 0.0f);
+            return;
+        }
+        _ = CompleteEnterAsync(request, charId);
+    }
+
+    private async Task CompleteEnterAsync(ParkedEnter request, ulong charId)
+    {
+        GatewayClientSession client = request.Client;
+        try
+        {
+            WriteBehindPlayerStore? store = _store;
+            if (store != null && store.HasDurableOwnershipBackend)
             {
-                Exception? err = t.Exception?.GetBaseException();
-                if (err is CircuitOpenException)
-                    LogManager.Warning("[GatewayServerMain] player load rejected (database circuit open). charId={0}", charId);
-                else
-                    LogManager.Error("[GatewayServerMain] player load failed. charId={0}: {1}", charId, err?.Message ?? "canceled");
-                SendEnterZoneRes(client, GatewayResult.ZoneError, zoneId, 0.0f, 0.0f);     // 이 시점엔 아직 존을 점유하지 않았다
-                return;
+                using CancellationTokenSource guardCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
+                if (await store.LoadOwnershipForAdmissionAsync(charId, guardCts.Token).ConfigureAwait(false) != null)
+                    throw new InvalidOperationException("Managed ownership requires the durable admission protocol; legacy admission is disabled.");
+                if (!IsCurrentEnterClient(client, charId) || !ReferenceEquals(store, _store)) return;
             }
-            if (t.Result != null)
-                PutLoadedState(charId, new StoredState(t.Result, TimeUtil.MonotonicNowMillis() + StateTtlMs));     // 그 사이 존이 더 새 상태를 보냈으면 그것을 지키려고 덮어쓰지 않는다
-            RunParkedEnter(new ParkedEnter(client, zoneId, heroId));
-        }, TaskScheduler.Default);
+            if (_options.ExperimentalOwnershipTransfer && store != null)
+            {
+                using CancellationTokenSource ownershipCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
+                PlayerState? committed = await store.LoadCommittedAsync(charId, ownershipCts.Token).ConfigureAwait(false);
+                if (!IsCurrentEnterClient(client, charId) || client.ZoneId != 0) return;
+                if (committed != null && committed.OwnershipEpoch != 0)
+                {
+                    PlayerState restored;
+                    if (committed.SaveRevision == 0 && _unexposedEpochs.TryGetValue(charId, out ulong unusedEpoch) && unusedEpoch == committed.OwnershipEpoch)
+                    {
+                        restored = committed;
+                    }
+                    else
+                    {
+                        lock (_travelLock)
+                        {
+                            if (_savePending.ContainsKey(charId) || !_finalReceipts.TryGetValue(charId, out FinalReceipt? receipt) || receipt.Expires <= TimeUtil.MonotonicNowMillis() || receipt.Epoch != committed.OwnershipEpoch || receipt.Revision != committed.SaveRevision)
+                                throw new InvalidOperationException("Previous ownership termination is not confirmed.");
+                        }
+                        restored = await Task.Run(() => store.TryAcquireCommittedStateAsync(charId, committed.OwnershipEpoch, committed.SaveRevision, 3000, ownershipCts.Token), ownershipCts.Token).ConfigureAwait(false)
+                            ?? throw new InvalidOperationException("Ownership acquisition failed.");
+                        if (!ReferenceEquals(store, _store) || store.IsFaulted) return;
+                        _unexposedEpochs[charId] = restored.OwnershipEpoch;
+                    }
+                    if (!IsCurrentEnterClient(client, charId) || client.ZoneId != 0 || !ReferenceEquals(store, _store) || store.IsFaulted) return;
+                    _states[charId] = new StoredState(restored, TimeUtil.MonotonicNowMillis() + StateTtlMs);
+                }
+                else if (committed != null && !HasLiveState(charId))
+                    PutLoadedState(charId, new StoredState(committed, TimeUtil.MonotonicNowMillis() + StateTtlMs));
+            }
+            else if (store != null && !HasLiveState(charId))
+            {
+                using CancellationTokenSource loadCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
+                PlayerState? loaded = await store.LoadAsync(charId, loadCts.Token).ConfigureAwait(false);
+                loadCts.Token.ThrowIfCancellationRequested();
+                if (!IsCurrentEnterClient(client, charId)) return;
+                if (!ReferenceEquals(store, _store) || store.IsFaulted)
+                    throw new InvalidOperationException("Player store changed during admission.");
+                if (loaded != null)
+                    PutLoadedState(charId, new StoredState(loaded, TimeUtil.MonotonicNowMillis() + StateTtlMs));
+            }
+            if (IsCurrentEnterClient(client, charId))
+                EnterZoneCore(client, request.ZoneId, request.HeroId);
+        }
+        catch (Exception e)
+        {
+            LogManager.Error("[GatewayServerMain] admission failed. charId={0}: {1}", charId, e.GetType().Name);
+            if (IsCurrentEnterClient(client, charId))
+                SendEnterZoneRes(client, GatewayResult.ZoneError, request.ZoneId, 0.0f, 0.0f);
+        }
+        finally
+        {
+            _enterAttempts.TryRemove(new KeyValuePair<ulong, ParkedEnter>(charId, request));
+        }
     }
 
     /// <summary>입장 요청의 본 처리: 존 점유 -> 노드/슬롯 확인 -> 보관 상태가 있으면 복원 패킷 -> 존 서버에 입장 요청. 결과는 클라이언트에 비동기로 간다.</summary>
@@ -524,8 +675,12 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     private GatewayResult TryEnterLocked(GatewayClientSession client, uint zoneId, uint heroId)
     {
         // 이미 연결이 끊긴 클라이언트는 입장시키지 않는다(끊김 처리의 Detach가 먼저 지나갔다면 아무도 정리해 주지 않는다).
-        if (!_clients.TryGetValue(client.ClientSessionId, out GatewayClientSession? alive) || !ReferenceEquals(alive, client))
+        if (!IsCurrentEnterClient(client, client.CharId))
             return GatewayResult.NotLoggedIn;
+
+        if (_store?.IsFaulted == true) return GatewayResult.ZoneError;
+        lock (_travelLock)
+            if (_savePending.ContainsKey(client.CharId)) return GatewayResult.ZoneError;
 
         // 입장 레벨 제한: 보관 상태를 꺼내기(복원 패킷 송신) 전에 거른다. 거부해도 상태는 그대로 남는다.
         // 보관 상태가 없는 캐릭터(새 캐릭터)는 1레벨로 본다. 존 서버도 자기 규칙으로 한 번 더 거른다.
@@ -540,6 +695,16 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                     return GatewayResult.LevelTooLow;
             }
         }
+
+        StoredState? versionedRestore = null;
+        if (_states.TryGetValue(client.CharId, out StoredState? candidate) && candidate.State.OwnershipEpoch != 0)
+        {
+            if (!_options.ExperimentalOwnershipTransfer || candidate.ExpireMs <= TimeUtil.MonotonicNowMillis() || candidate.State.SaveRevision != 0 ||
+                !_unexposedEpochs.TryGetValue(client.CharId, out ulong epoch) || epoch != candidate.State.OwnershipEpoch)
+                return GatewayResult.ZoneError;
+            versionedRestore = candidate;
+        }
+        else if (_unexposedEpochs.ContainsKey(client.CharId)) return GatewayResult.ZoneError;
 
         if (!client.TryAssignZone(zoneId))
             return GatewayResult.AlreadyInZone;
@@ -562,8 +727,21 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         client.SetZoneRoute(node.Seq, zoneSession);
 
         // 보관해 둔 상태는 입장 요청보다 먼저 보낸다(같은 연결이라 존에도 이 순서로 도착한다).
-        if (_states.TryRemove(client.CharId, out StoredState? stored) && stored.ExpireMs > TimeUtil.MonotonicNowMillis())
-            zoneSession.SendPacket(new ZoneStateRestore { State = stored.State });
+        if (versionedRestore != null && !_unexposedEpochs.TryRemove(new KeyValuePair<ulong, ulong>(client.CharId, versionedRestore.State.OwnershipEpoch)))
+        {
+            if (client.ClearZoneIf(zoneId)) ZoneRouter.ReleaseSlot(node);
+            return GatewayResult.ZoneError;
+        }
+        StoredState? stored = versionedRestore;
+        if (stored != null || (_states.TryGetValue(client.CharId, out stored) && stored.ExpireMs > TimeUtil.MonotonicNowMillis()))
+        {
+            if (!zoneSession.SendPacket(new ZoneStateRestore { State = stored.State }))
+            {
+                if (client.ClearZoneIf(zoneId))
+                    ZoneRouter.ReleaseSlot(node);
+                return GatewayResult.ZoneError;
+            }
+        }
 
         if (client.CharName.Length != 0)
             zoneSession.SendPacket(new ZoneCharName { CharId = client.CharId, Name = client.CharName });       // 이름도 입장 요청보다 먼저(같은 연결이라 이 순서로 도착한다)
@@ -743,7 +921,10 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         // 추방은 존이 상태(ZoneStateSave)를 바로 이어서 보낸다. 그 상태가 오기 전에 같은 캐릭터가 다시 들어오면 오래된 상태로 복원되므로 입장을 보류한다.
         if (client.IsLoggedIn)
             lock (_travelLock)
+            {
                 _savePending[client.CharId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
+                _finalSources[client.CharId] = session;
+            }
         SendZoneLost(client, zoneId);
         return true;
     }
@@ -797,12 +978,51 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     }
 
     /// <summary>존 서버가 보낸 떠난 플레이어의 상태를 보관하고, 그 상태를 기다리던 입장이 있으면 이어서 처리한다.</summary>
+    // Fail closed until durable ownership issuance binds a transfer to a specific zone session.
+    // A registered zone or a matching database transfer ID alone is not an authorization.
+    private bool HandleOwnedStateSave(GatewayZoneSession session, ReadOnlySpan<byte> packet)
+    {
+        if (!_options.ExperimentalOwnershipTransfer || _zoneAuthKey == null || !session.IsAuthenticated) return false;
+        if (!ReferenceEquals(_router.Find(session.ZoneId)?.Session, session)) return false;
+        if (!ZoneOwnedSave.TryRead(packet, out ZoneOwnedSave save)) return false;
+        WriteBehindPlayerStore? store = _store;
+        if (store == null || store.IsFaulted || !store.SupportsDurableOwnership) return false;
+        ulong charId = save.State.CharId;
+        if (save.Release)
+        {
+            lock (_travelLock)
+            {
+                if (!_savePending.ContainsKey(charId) || !_finalSources.TryGetValue(charId, out GatewayZoneSession? source) || !ReferenceEquals(source, session)) return false;
+            }
+        }
+        else if (!_chars.TryGetValue(charId, out ulong clientId) || !_clients.TryGetValue(clientId, out GatewayClientSession? owner) || !ReferenceEquals(owner.GetZoneSession(), session)) return false;
+
+        // No durable transfer-to-session binding exists yet. Do not enqueue or ACK.
+        LogThrottle.Warning("gw.owned-save-unbound", 2000, "[GatewayServerMain] owned save rejected: durable session binding not enabled. charId={0}", charId);
+        return false;
+    }
+
     private bool HandleStateSave(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
         if (!ZoneStateSave.TryRead(packet, out ZoneStateSave save) || save.State.CharId == 0)
             return false;
 
         ulong charId = save.State.CharId;
+        // Reject packets from a replaced zone connection, even when the ZoneId is unchanged.
+        if (!ReferenceEquals(_router.Find(session.ZoneId)?.Session, session)) return false;
+        lock (_travelLock)
+        {
+            if (_finalSources.TryGetValue(charId, out GatewayZoneSession? expectedSource) && !ReferenceEquals(expectedSource, session)) return false;
+        }
+        // A retransmission of a committed final snapshot must not enter the save queue again.
+        if (!save.State.Interim && save.State.OwnershipEpoch != 0 &&
+            _finalReceipts.TryGetValue(charId, out FinalReceipt? receipt) &&
+            ReferenceEquals(receipt.Session, session) && receipt.Epoch == save.State.OwnershipEpoch &&
+            receipt.Revision == save.State.SaveRevision && receipt.Expires > TimeUtil.MonotonicNowMillis())
+        {
+            session.SendPacket(new ZoneStateSaveAck { CharId = charId, OwnershipEpoch = receipt.Epoch, SaveRevision = receipt.Revision });
+            return true;
+        }
         if (IsSupersededZoneState(session.ZoneId, charId))
         {
             // 퇴장 상태가 기다리는 시간(SaveWaitMs)보다 늦게 왔고 그 사이 캐릭터가 다른 존에 입장했다: 이 상태는 그 존의 진행보다 옛것이라
@@ -810,11 +1030,57 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             LogThrottle.Warning("gw.stale-state", 2000, "[GatewayServerMain] stale zone state dropped. charId={0}, fromZone={1}", charId, session.ZoneId);
             return true;
         }
-        _states[charId] = new StoredState(save.State, TimeUtil.MonotonicNowMillis() + StateTtlMs);
-        // DB 로는 비동기로 내려 쓴다(패킷 처리는 기다리지 않는다). 종료 중이라 받지 못하면 이 상태는 DB 에 남지 않으므로 알린다.
         WriteBehindPlayerStore? store = _store;
+        bool versionedFinal = !save.State.Interim && save.State.OwnershipEpoch != 0;
+        FinalSave? final = null;
+        if (versionedFinal)
+        {
+            if (store == null || save.State.SaveRevision == 0) return false;
+            lock (_travelLock)
+            {
+                if (_finalReceipts.TryGetValue(charId, out FinalReceipt? completed) && ReferenceEquals(completed.Session, session) && completed.Epoch == save.State.OwnershipEpoch && completed.Revision == save.State.SaveRevision && completed.Expires > TimeUtil.MonotonicNowMillis())
+                {
+                    session.SendPacket(new ZoneStateSaveAck { CharId = charId, OwnershipEpoch = completed.Epoch, SaveRevision = completed.Revision });
+                    return true;
+                }
+                if (!_savePending.ContainsKey(charId) || !_finalSources.TryGetValue(charId, out GatewayZoneSession? source) || !ReferenceEquals(source, session)) return false;
+                if (_finalSaves.TryGetValue(charId, out FinalSave? existing))
+                {
+                    // Do not replace a final snapshot while its outcome is unresolved.
+                    return ReferenceEquals(existing.Session, session) && PlayerState.CompareVersion(existing.State, save.State) == 0 && (Volatile.Read(ref existing.Accepted) != 0 || store.IsFaulted == false);
+                }
+                final = new FinalSave(session, save.State);
+                if (!_finalSaves.TryAdd(charId, final)) return false;
+            }
+        }
+        else if (_finalSaves.ContainsKey(charId)) return false;
+        if (save.State.Interim && save.State.OwnershipEpoch != 0 &&
+            (store == null || save.State.SaveRevision == 0 || !_chars.TryGetValue(charId, out ulong activeId) ||
+             !_clients.TryGetValue(activeId, out GatewayClientSession? activeOwner) || !ReferenceEquals(activeOwner.GetZoneSession(), session)))
+            return false;
+        PendingAck? pending = null;
+        if (store != null && save.State.Interim && save.State.OwnershipEpoch != 0 && save.State.SaveRevision != 0 &&
+            _chars.TryGetValue(charId, out ulong clientId) && _clients.TryGetValue(clientId, out GatewayClientSession? owner) && ReferenceEquals(owner.GetZoneSession(), session))
+        {
+            pending = new PendingAck(session, clientId, save.State.OwnershipEpoch, save.State.SaveRevision, TimeUtil.MonotonicNowMillis() + StateTtlMs);
+            _pendingAcks[charId] = pending;
+        }
         if (store != null && !store.Enqueue(save.State))
-            LogManager.Error("[GatewayServerMain] player state not queued for saving (store is shutting down). charId={0}, interim={1}", charId, save.State.Interim);
+        {
+            if (pending != null) _pendingAcks.TryRemove(new KeyValuePair<ulong, PendingAck>(charId, pending));
+            // A failed enqueue must not leave a permanently accepted-looking duplicate.
+            if (final != null && !store.IsFaulted && Volatile.Read(ref final.Committed) == 0)
+                _finalSaves.TryRemove(new KeyValuePair<ulong, FinalSave>(charId, final));
+            LogManager.Error("[GatewayServerMain] player state not accepted. charId={0}, interim={1}, transferId={2}", charId, save.State.Interim, final?.TransferId);
+            return false;
+        }
+        if (final != null)
+        {
+            // Commit may have arrived synchronously inside Enqueue. Publish acceptance last.
+            Volatile.Write(ref final.Accepted, 1);
+            return true;
+        }
+        _states[charId] = new StoredState(save.State, TimeUtil.MonotonicNowMillis() + StateTtlMs);
         // 중간 저장(플레이어가 아직 존에 있음)은 퇴장 대기를 풀지 않는다. 풀면 퇴장 때의 도착 지점이 없는 상태로 다음 입장이 처리된다.
         if (!save.State.Interim)
             ReleaseSavePending(charId);
@@ -826,6 +1092,21 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// 정상 흐름에서는 상태가 오기 전에 다음 입장이 보류되므로 이런 일이 없고, 마감이 지나 상태 없이 입장한 경우에만 생긴다.
     /// 연결이 끊겨 클라이언트가 없거나 아직 어느 존에도 없으면 늘 받는다.
     /// </summary>
+    private void OnSaveCommitted(ZoneStateSaveAck ack)
+    {
+        if (_finalSaves.TryGetValue(ack.CharId, out FinalSave? final) && final.State.OwnershipEpoch == ack.OwnershipEpoch && final.State.SaveRevision == ack.SaveRevision)
+        {
+            Volatile.Write(ref final.Committed, 1);
+            return;
+        }
+        if (!_pendingAcks.TryGetValue(ack.CharId, out PendingAck? pending) || pending.Epoch != ack.OwnershipEpoch || pending.Revision != ack.SaveRevision)
+            return;
+        if (!_pendingAcks.TryRemove(new KeyValuePair<ulong, PendingAck>(ack.CharId, pending))) return;
+        if (pending.Expires <= TimeUtil.MonotonicNowMillis() || !_chars.TryGetValue(ack.CharId, out ulong clientId) || clientId != pending.ClientId || !_clients.TryGetValue(clientId, out GatewayClientSession? owner) || !ReferenceEquals(owner.GetZoneSession(), pending.Session) || !pending.Session.IsConnected)
+            return;
+        pending.Session.SendPacket(ack);
+    }
+
     private bool IsSupersededZoneState(uint fromZoneId, ulong charId)
     {
         if (!_chars.TryGetValue(charId, out ulong sessionId) || !_clients.TryGetValue(sessionId, out GatewayClientSession? c))
@@ -841,6 +1122,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         lock (_travelLock)
         {
             _savePending.Remove(charId);
+            _finalSources.Remove(charId);
             _parkedEnters.Remove(charId, out parked);
         }
         RunParkedEnter(parked);
@@ -853,13 +1135,32 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         GatewayClientSession c = parked.Client;
         if (!c.IsLoggedIn || !_clients.TryGetValue(c.ClientSessionId, out GatewayClientSession? alive) || !ReferenceEquals(alive, c))
             return;
-        EnterZoneCore(c, parked.ZoneId, parked.HeroId);
+        BeginEnter(parked);
     }
 
     /// <summary>상태가 끝내 오지 않은 대기(존 서버가 죽었거나 지연)를 마감 시각에 풀고, 오래된 보관 상태를 지운다.</summary>
     internal void CheckTravel()
     {
         long now = TimeUtil.MonotonicNowMillis();
+        // Never release travel from a persistence callback (it may run inside Enqueue).
+        foreach (KeyValuePair<ulong, FinalSave> kv in _finalSaves)
+        {
+            FinalSave final = kv.Value;
+            if (_store == null || _store.IsFaulted || Volatile.Read(ref final.Accepted) == 0 || Volatile.Read(ref final.Committed) == 0) continue;
+            ParkedEnter? parked;
+            lock (_travelLock)
+            {
+                if (!_savePending.ContainsKey(kv.Key) || !_finalSources.TryGetValue(kv.Key, out GatewayZoneSession? source) || !ReferenceEquals(source, final.Session)) continue;
+                if (!_finalSaves.TryRemove(kv)) continue;
+                _finalReceipts[kv.Key] = new FinalReceipt(final.Session, final.State.OwnershipEpoch, final.State.SaveRevision, now + StateTtlMs);
+                _states[kv.Key] = new StoredState(final.State, now + StateTtlMs);
+                _savePending.Remove(kv.Key);
+                _finalSources.Remove(kv.Key);
+                _parkedEnters.Remove(kv.Key, out parked);
+            }
+            final.Session.SendPacket(new ZoneStateSaveAck { CharId = kv.Key, OwnershipEpoch = final.State.OwnershipEpoch, SaveRevision = final.State.SaveRevision });
+            RunParkedEnter(parked);
+        }
         List<ParkedEnter>? release = null;
         lock (_travelLock)
         {
@@ -872,7 +1173,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                 if (expired != null)
                     foreach (ulong id in expired)
                     {
-                        _savePending.Remove(id);
+                        _savePending[id] = long.MaxValue;
                         if (_parkedEnters.Remove(id, out ParkedEnter? p))
                             (release ??= new List<ParkedEnter>()).Add(p);
                     }
@@ -880,7 +1181,15 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         }
         if (release != null)
             foreach (ParkedEnter p in release)
-                RunParkedEnter(p);
+                SendEnterZoneRes(p.Client, GatewayResult.ZoneError, p.ZoneId, 0.0f, 0.0f);
+
+        foreach (KeyValuePair<ulong, FinalReceipt> kv in _finalReceipts)
+            if (kv.Value.Expires <= now || !kv.Value.Session.IsConnected)
+                _finalReceipts.TryRemove(kv);
+
+        foreach (KeyValuePair<ulong, PendingAck> kv in _pendingAcks)
+            if (kv.Value.Expires <= now || !kv.Value.Session.IsConnected)
+                _pendingAcks.TryRemove(kv);
 
         if (!_states.IsEmpty)
             foreach (KeyValuePair<ulong, StoredState> kv in _states)
@@ -922,12 +1231,14 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             ulong charId = client.CharId;
             if (track)
                 lock (_travelLock)
+                {
                     _savePending[charId] = TimeUtil.MonotonicNowMillis() + SaveWaitMs;
+                    _finalSources[charId] = node.Session;
+                }
 
             ZoneLeaveReq leave = new ZoneLeaveReq { ClientSessionId = client.ClientSessionId, CharId = charId };
             if (!node.Session.SendPacket(leave) && track)
-                lock (_travelLock)
-                    _savePending.Remove(charId);        // 퇴장 요청이 가지 못했으니 기다릴 상태도 없다
+                LogManager.Error("[GatewayServerMain] leave send failed; state remains pending. charId={0}", charId);
         }
         return zoneId;
     }

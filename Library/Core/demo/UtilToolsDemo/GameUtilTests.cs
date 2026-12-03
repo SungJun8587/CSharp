@@ -882,7 +882,8 @@ internal static class GameUtilTests
         var t = new ManualTimeProvider(1000, 5_000_000);
         var clock = t.AsMonotonicClock();
         var breaker = new CircuitBreaker(2, 1000, clock);
-        breaker.OnFailure(); breaker.OnFailure();
+        breaker.TryAllow(out var first); breaker.OnFailure(first);
+        breaker.TryAllow(out var second); breaker.OnFailure(second);
         check("ManualTimeProvider: 서킷 브레이커 시간 주입", breaker.State == CircuitState.Open);
         t.Advance(1000);
         check("ManualTimeProvider Advance", breaker.State == CircuitState.HalfOpen && t.WallMs == 5_001_000);

@@ -156,6 +156,19 @@ internal static class Program
         Check(pa.TryParse(out _) == RedisParseResult.ProtocolError, "parser: array cap");
         var pd = new RedisParser(); pd.Feed(Encoding.ASCII.GetBytes(new string('*', 100).Replace("*", "*1\r\n")));
         Check(pd.TryParse(out _) == RedisParseResult.ProtocolError, "parser: depth cap");
+        var stage3Parser = new RedisParser();
+        bool stage3Split = true;
+        foreach (byte ch in Encoding.ASCII.GetBytes("+" + new string('x', 20000) + "\r\n"))
+        {
+            stage3Parser.Feed(new byte[] { ch });
+            var result = stage3Parser.TryParse(out var parsed);
+            if (ch != (byte)'\n') stage3Split &= result == RedisParseResult.NeedMoreData;
+            else stage3Split &= result == RedisParseResult.Success && parsed!.StrVal.Length == 20000;
+        }
+        Check(stage3Split, "stage3: fragmented long line");
+        stage3Parser.Reset();
+        stage3Parser.Feed("*200000\r\n"u8);
+        Check(stage3Parser.TryParse(out _) == RedisParseResult.ProtocolError, "stage3: total value budget");
         ParserTests.Run(Check);
 
         var rs = new RedisResultSet(new RedisValue { Type = RedisType.Array, ArrayVal = new[] {
@@ -365,14 +378,14 @@ internal static class Program
         Thread.Sleep(200);
         var rt = new TaskCompletionSource<RedisValue>();
         var sw = Stopwatch.StartNew();
-        RedisRetry.SendCommandWithRetry(svc, jq, null, new[] { "PING" }, 10, 500, v => rt.TrySetResult(v));
+        RedisRetry.SendCommandWithRetry(svc, jq, null, new[] { "PING" }, 10, 500, v => rt.TrySetResult(v), RedisRetrySafety.Idempotent);
         Thread.Sleep(800);
         s1.Start();
         bool ok = rt.Task.Wait(20000);
         Check(ok && rt.Task.Result.StrVal == "PONG", $"retry succeeds after restart ({sw.ElapsedMilliseconds}ms)");
 
         var rt2 = new TaskCompletionSource<RedisValue>();
-        RedisRetry.SendCommandWithRetry(svc, jq, null, new[] { "NOSUCHCMD" }, 3, 50, v => rt2.TrySetResult(v));
+        RedisRetry.SendCommandWithRetry(svc, jq, null, new[] { "NOSUCHCMD" }, 3, 50, v => rt2.TrySetResult(v), RedisRetrySafety.Idempotent);
         Check(rt2.Task.Wait(3000) && rt2.Task.Result.Type == RedisType.Error && !RedisHelper.IsConnectionError(rt2.Task.Result), "retry: server error not retried");
 
         // Heartbeat
@@ -405,10 +418,44 @@ internal static class Program
         jq.Close(true);
     }
 
+    sealed class RetryFake : IRedisCommandSender
+    {
+        public int Calls;
+        public bool Silent;
+        public short DefaultNodeId => 0;
+        public bool SendCommand(IReadOnlyList<string> args, RedisCallback? callback)
+        {
+            int n = Interlocked.Increment(ref Calls);
+            if (!Silent) callback?.Invoke(n == 1 ? RedisHelper.MakeError(RedisConst.ErrConnectionClosed) : new RedisValue { Type = RedisType.SimpleString, StrVal = "OK" });
+            return true;
+        }
+        public bool SendCommand(short nodeId, IReadOnlyList<string> args, RedisCallback? callback) => SendCommand(args, callback);
+    }
+    static void Stage2Tests()
+    {
+        foreach (var safety in new[] { RedisRetrySafety.Never, RedisRetrySafety.Idempotent })
+        {
+            var fake = new RetryFake();
+            var done = new TaskCompletionSource<RedisValue>();
+            RedisRetry.SendCommandWithRetry(fake, null, null, new[] { "PING" }, 2, 0, v => done.TrySetResult(v), safety, timeoutMs: 2000);
+            Check(done.Task.Wait(3000) && fake.Calls == (safety == RedisRetrySafety.Never ? 1 : 2), "Stage2 retry policy " + safety);
+        }
+        var silent = new RetryFake { Silent = true };
+        var timeout = new TaskCompletionSource<RedisValue>();
+        RedisRetry.SendCommandWithRetry(silent, null, null, new[] { "PING" }, 2, 0, v => timeout.TrySetResult(v), timeoutMs: 50);
+        Check(timeout.Task.Wait(3000) && timeout.Task.Result.StrVal == "RETRY_TIMEOUT", "Stage2 retry timeout");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        var canceled = new TaskCompletionSource<RedisValue>();
+        RedisRetry.SendCommandWithRetry(silent, null, null, new[] { "PING" }, 2, 0, v => canceled.TrySetResult(v), cancellationToken: cancel.Token);
+        Check(canceled.Task.Wait(3000) && canceled.Task.Result.StrVal == "RETRY_CANCELED" && silent.Calls == 1, "Stage2 retry cancellation");
+    }
+
     static int Main()
     {
         try
         {
+            Stage2Tests();
             UnitTests();
             ClientTests();
             PoolTests();

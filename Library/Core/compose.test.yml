@@ -1,0 +1,22 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: local-test-root
+      MYSQL_DATABASE: core_test
+      MYSQL_USER: core_test
+      MYSQL_PASSWORD: local-test-password
+    ports: ["127.0.0.1:13306:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -ucore_test -plocal-test-password core_test -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40

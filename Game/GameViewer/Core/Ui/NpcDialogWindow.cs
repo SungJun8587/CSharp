@@ -17,6 +17,7 @@ namespace GameViewer.Core.Ui
     public sealed class UiNpcTalk
     {
         public NpcRow Npc;
+        public bool QuickQuests;               // true 면 퀘스트 대화창에는 대화가 필요한 것(QuestQuick.NeedsDialog)만 보인다(나머지는 앱이 바로 받고 완료한다)
         public uint FocusQuest;                // 퀘스트 대화창이 열릴 때 먼저 보일 퀘스트(추적창에서 완료하러 온 경우). 창이 한 번 쓰고 비운다
         public Func<NpcTalkState> State = delegate { return NpcTalkState.Done; };
         public Func<string, string> Fill;      // 기본은 {level} 만 NPC 의 필요 레벨로 채운다. GameCanvas 가 계급 자리표시자까지 채우는 것으로 바꾼다 // 대사의 {level} {rank} 같은 자리표시자를 채운다

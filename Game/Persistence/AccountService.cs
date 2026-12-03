@@ -111,7 +111,7 @@ public sealed class AccountService
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            LogManager.Error("[AccountService] register failed: {0}", e.Message);
+            LogManager.Error("[AccountService] register failed: {0}", e.GetType().Name);
             return new AuthOutcome(AccountResult.ServerError);
         }
     }
@@ -145,7 +145,7 @@ public sealed class AccountService
                     if (ranHash)        // 바쁘면 이번에는 건너뛴다(다음 로그인에서 다시 시도한다)
                         await _store.UpdatePasswordHashAsync(a.AccountId, newHash, ct).ConfigureAwait(false);
                 }
-                catch (Exception e) when (e is not OperationCanceledException) { LogManager.Warning("[AccountService] rehash save failed: {0}", e.Message); }
+                catch (Exception e) when (e is not OperationCanceledException) { LogManager.Warning("[AccountService] rehash save failed: {0}", e.GetType().Name); }
             }
             long exp = _o.NowMs() + _o.TokenTtlMs;
             string token = _signer.Issue(a.AccountId.ToString(System.Globalization.CultureInfo.InvariantCulture), exp);
@@ -153,7 +153,7 @@ public sealed class AccountService
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            LogManager.Error("[AccountService] login failed: {0}", e.Message);
+            LogManager.Error("[AccountService] login failed: {0}", e.GetType().Name);
             return new AuthOutcome(AccountResult.ServerError);
         }
     }
@@ -173,7 +173,7 @@ public sealed class AccountService
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            LogManager.Error("[AccountService] token login failed: {0}", e.Message);
+            LogManager.Error("[AccountService] token login failed: {0}", e.GetType().Name);
             return new AuthOutcome(AccountResult.ServerError);
         }
     }
@@ -188,7 +188,7 @@ public sealed class AccountService
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            LogManager.Error("[AccountService] list characters failed: {0}", e.Message);
+            LogManager.Error("[AccountService] list characters failed: {0}", e.GetType().Name);
             return (AccountResult.ServerError, Array.Empty<CharacterInfo>());
         }
     }
@@ -203,7 +203,7 @@ public sealed class AccountService
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            LogManager.Error("[AccountService] create character failed: {0}", e.Message);
+            LogManager.Error("[AccountService] create character failed: {0}", e.GetType().Name);
             return new CreateCharacterOutcome(AccountResult.ServerError);
         }
     }

@@ -1,4 +1,4 @@
-﻿// ZoneLinkSession.cs : 존 서버가 Gateway로 맺는 서버 간 연결 세션(클라이언트 측 세션).
+// ZoneLinkSession.cs : 존 서버가 Gateway로 맺는 서버 간 연결 세션(클라이언트 측 세션).
 using System;
 using System.Net.Sockets;
 using Core.Net;
@@ -31,7 +31,7 @@ public sealed class ZoneLinkSession : PacketSession
 
     protected override void OnRecvPacket(ReadOnlySpan<byte> packet)
     {
-        if (!_server.OnGatewayPacket(packet))
+        if (!_server.OnGatewayPacket(this, packet))
             Disconnect(CloseReason.ProtocolError);
     }
 }

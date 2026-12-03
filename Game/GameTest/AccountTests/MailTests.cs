@@ -90,9 +90,9 @@ internal static class MailTests
         byte[] buf = new byte[ZoneStateSave.PacketSize];
         new ZoneStateSave { State = st }.Write(buf);
         bool ok = ZoneStateSave.TryRead(buf, out ZoneStateSave got);
-        Program.Check("우편 저장: 상태 패킷 왕복", ok && ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) && ZoneStateSave.PacketSize < ProtocolConst.MaxServerPacketBytes && got.State.Mails.Count == 3
+        Program.Check("우편 저장: 상태 패킷 왕복", ok && ZoneStateSave.PacketSize == 760 + PlayerState.NoSlotReserve * 8 + PlayerState.MailBlockSize + (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize + PlayerState.VersionBlockSize) && ZoneStateSave.PacketSize < ProtocolConst.MaxServerPacketBytes && got.State.Mails.Count == 3
             && got.State.Mails[1].Kind == MailKind.Package && got.State.Mails[2].Claimed && got.State.Mails[0].Rewards[0].Key == 1001);
-        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize) - PlayerState.MailBlockSize] = (byte)(PlayerState.MaxMails + 1);
+        buf[buf.Length - (PlayerState.RankBlockSize + PlayerState.QuestBlockSize + PlayerState.AttendanceBlockSize + PlayerState.GrowthBlockSize + PlayerState.EnhanceBlockSize + PlayerState.VersionBlockSize) - PlayerState.MailBlockSize] = (byte)(PlayerState.MaxMails + 1);
         Program.Check("우편 저장: 깨진 개수는 거부", !ZoneStateSave.TryRead(buf, out _));
 
         PlayerState copy = PlayerStateCopy.Clone(st);

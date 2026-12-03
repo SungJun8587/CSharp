@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Core.Data;
 using Core.Net;
 using Game.GatewayServer;
+using Game.Persistence;
 using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
@@ -860,6 +861,448 @@ public static class Program
     }
 
     // 쓰기 큐: 같은 캐릭터 합치기, 대기 중 최신 상태 읽기, 실패 후 재시도, 문제 있는 한 건 격리(버림), 종료 때 내려 쓰기.
+    class ResultStore : Game.Persistence.IPlayerStore, Game.Persistence.IPlayerSaveResultStore, Game.Persistence.IPlayerOwnershipStore
+    {
+        public Game.Persistence.PlayerSaveResult Result;
+        public ulong Epoch;
+        public bool FailClaim;
+        public int CircuitFailures;
+        public int SaveCalls;
+        public Task<ulong?> TryAcquireOwnershipAsync(ulong id, ulong expectedEpoch, ulong expectedRevision, CancellationToken ct)
+        {
+            if (FailClaim) throw new InvalidOperationException("Unknown commit outcome.");
+            if (Epoch != expectedEpoch || expectedRevision != 0) return Task.FromResult<ulong?>(null);
+            return Task.FromResult<ulong?>(++Epoch);
+        }
+
+        public Task<PlayerState?> LoadAsync(ulong id, CancellationToken ct) => Task.FromResult<PlayerState?>(null);
+        public Task SaveAsync(PlayerState state, CancellationToken ct) => throw new InvalidOperationException("Legacy API must not be called.");
+        public Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct) => throw new InvalidOperationException("Legacy API must not be called.");
+        public Task<Game.Persistence.PlayerSaveResult> SaveWithResultAsync(PlayerState state, CancellationToken ct)
+        {
+            Interlocked.Increment(ref SaveCalls);
+            if (Interlocked.Decrement(ref CircuitFailures) >= 0) throw new Core.Util.CircuitOpenException();
+            return Task.FromResult(Result);
+        }
+        public Task<IReadOnlyDictionary<ulong, Game.Persistence.PlayerSaveResult>> SaveBatchWithResultsAsync(IReadOnlyList<PlayerState> states, CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<ulong, Game.Persistence.PlayerSaveResult>>(states.ToDictionary(s => s.CharId, s => Result));
+    }
+
+    sealed class BlockingOwnedStore : ResultStore, Game.Persistence.IDurablePlayerOwnershipStore
+    {
+        public readonly TaskCompletionSource<bool> Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<bool> ReleaseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly List<ulong> Revisions = new();
+        public async Task<Game.Persistence.PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct)
+        {
+            Entered.TrySetResult(true);
+            await ReleaseGate.Task.ConfigureAwait(false);
+            Revisions.Add(state.SaveRevision);
+            return Game.Persistence.PlayerSaveResult.Applied;
+        }
+        public Task<Game.Persistence.PlayerOwnershipSnapshot?> LoadOwnershipAsync(ulong id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> BootstrapReleasedAsync(ulong id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ulong?> ReserveAsync(ulong id, ulong epoch, ulong revision, Guid transferId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TransitionAsync(ulong id, ulong epoch, ulong revision, Guid transferId, Game.Persistence.PlayerOwnershipPhase from, Game.Persistence.PlayerOwnershipPhase to, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    sealed class TransitionStore : ResultStore, IDurablePlayerOwnershipStore
+    {
+        public PlayerOwnershipSnapshot Current = new(9050, 0, 0, Guid.NewGuid(), PlayerOwnershipPhase.Released);
+        public bool CorruptRead;
+        public Task<PlayerOwnershipSnapshot?> LoadOwnershipAsync(ulong id, CancellationToken ct) => Task.FromResult<PlayerOwnershipSnapshot?>(id == Current.CharId ? (CorruptRead ? Current with { TransferId = Guid.Empty } : Current) : null);
+        public Task<bool> BootstrapReleasedAsync(ulong id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ulong?> ReserveAsync(ulong id, ulong epoch, ulong revision, Guid transferId, CancellationToken ct)
+        {
+            if (id != Current.CharId || epoch != Current.OwnershipEpoch || revision != Current.SaveRevision || Current.Phase != PlayerOwnershipPhase.Released) return Task.FromResult<ulong?>(null);
+            Current = new(id, epoch + 1, 0, transferId, PlayerOwnershipPhase.Reserved);
+            return Task.FromResult<ulong?>(Current.OwnershipEpoch);
+        }
+        public Task<bool> TransitionAsync(ulong id, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, CancellationToken ct)
+        {
+            if (Current != new PlayerOwnershipSnapshot(id, epoch, revision, transferId, from)) return Task.FromResult(false);
+            Current = Current with { Phase = to };
+            return Task.FromResult(true);
+        }
+    }
+
+    static void TestStablePersistenceGuards()
+    {
+        using GatewayServerMain gateway = new GatewayServerMain();
+        Check(!gateway.Start(new GatewayOptions { ExperimentalOwnershipTransfer = true }), "unfinished ownership protocol cannot start");
+        using WriteBehindPlayerStore wb = new WriteBehindPlayerStore(new FlakyStore());
+        bool rejected = false;
+        try { wb.Enqueue(PS(0, 10)); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected && wb.Pending == 0, "zero character snapshot rejected before memory queue");
+    }
+
+    static void TestManagedAdmissionGuard()
+    {
+        TransitionStore inner = new();
+        using WriteBehindPlayerStore wb = new(inner);
+        Check(wb.HasDurableOwnershipBackend && !wb.SupportsDurableOwnership, "ownership guard available without journal");
+        Check(wb.LoadOwnershipForAdmissionAsync(inner.Current.CharId, CancellationToken.None).GetAwaiter().GetResult() == inner.Current, "managed ownership visible without journal");
+        Check(wb.LoadOwnershipForAdmissionAsync(inner.Current.CharId + 1, CancellationToken.None).GetAwaiter().GetResult() == null, "unmanaged ownership absent");
+        inner.CorruptRead = true;
+        bool rejected = false;
+        try { wb.LoadOwnershipForAdmissionAsync(inner.Current.CharId, CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "corrupt ownership rejected on admission");
+    }
+
+    static void TestDurableOwnershipTransitions()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+        try
+        {
+            TransitionStore inner = new();
+            using WriteBehindPlayerStore wb = new(inner, journalPath: path);
+            var reserved = wb.ReserveDurableOwnershipAsync(inner.Current, Guid.NewGuid(), 3000, CancellationToken.None).GetAwaiter().GetResult();
+            Check(reserved != null && reserved.OwnershipEpoch == 1 && reserved.Phase == PlayerOwnershipPhase.Reserved, "durable reserve verified");
+            if (reserved == null) return;
+            var stale = reserved with { TransferId = Guid.NewGuid() };
+            Check(wb.TransitionDurableOwnershipAsync(stale, PlayerOwnershipPhase.Restoring, 3000, CancellationToken.None).GetAwaiter().GetResult() == null && !wb.IsFaulted, "stale transition rejected without fault");
+            bool rejected = false;
+            try { wb.TransitionDurableOwnershipAsync(reserved, PlayerOwnershipPhase.Active, 3000, CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected, "phase skip rejected");
+            var restoring = wb.TransitionDurableOwnershipAsync(reserved, PlayerOwnershipPhase.Restoring, 3000, CancellationToken.None).GetAwaiter().GetResult();
+            Check(restoring?.Phase == PlayerOwnershipPhase.Restoring, "restoring verified");
+            if (restoring == null) return;
+            var active = wb.TransitionDurableOwnershipAsync(restoring, PlayerOwnershipPhase.Active, 3000, CancellationToken.None).GetAwaiter().GetResult();
+            Check(active?.Phase == PlayerOwnershipPhase.Active, "active verified");
+            if (active == null) return;
+            rejected = false;
+            try { wb.TransitionDurableOwnershipAsync(active, PlayerOwnershipPhase.Released, 3000, CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected, "direct release rejected");
+            inner.CorruptRead = true;
+            rejected = false;
+            try { wb.TransitionDurableOwnershipAsync(active, PlayerOwnershipPhase.Releasing, 3000, CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && wb.IsFaulted && inner.Current.Phase == PlayerOwnershipPhase.Releasing, "unverified committed transition faults store");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void TestOwnedSessionBinding()
+    {
+        using GatewayServerMain gateway = new GatewayServerMain();
+        GatewayZoneSession first = new GatewayZoneSession(gateway);
+        GatewayZoneSession second = new GatewayZoneSession(gateway);
+        Guid transfer = Guid.NewGuid();
+        var ownership = new Game.Persistence.PlayerOwnershipSnapshot(9040, 1, 0, transfer, Game.Persistence.PlayerOwnershipPhase.Reserved);
+        var binding = new OwnedSessionBinding(first, ownership);
+        var bindings = new OwnedSessionBindings();
+        PlayerState state = PS(9040, 10);
+        state.OwnershipEpoch = 1;
+        state.SaveRevision = 1;
+        state.Interim = true;
+        ZoneOwnedSave save = new ZoneOwnedSave { State = state, TransferId = transfer, Release = false };
+        Check(bindings.TryAdd(binding), "owned binding added");
+        Check(!bindings.TryAdd(new OwnedSessionBinding(second, ownership)), "owned binding cannot be replaced");
+        Check(bindings.Matches(first, save), "owned binding matches original session");
+        Check(!bindings.Matches(second, save), "owned binding rejects different session");
+        save.TransferId = Guid.NewGuid();
+        Check(!bindings.Matches(first, save), "owned binding rejects different transfer");
+        save.TransferId = transfer;
+        state.OwnershipEpoch = 2;
+        Check(!bindings.Matches(first, save), "owned binding rejects different epoch");
+        state.OwnershipEpoch = 1;
+        Check(!bindings.TryRemove(new OwnedSessionBinding(first, ownership)), "owned binding rejects unrelated removal");
+        Check(bindings.TryRemove(binding) && !bindings.Matches(first, save), "owned binding exact removal");
+    }
+
+    static void TestOwnedQueueDrain()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+        BlockingOwnedStore inner = new();
+        try
+        {
+            using Game.Persistence.WriteBehindPlayerStore wb = new(inner, journalPath: path, ownedQueueCapacity: 1, shutdownTimeoutMs: 10000);
+            Guid transfer = Guid.NewGuid();
+            PlayerState state = PS(9020, 10);
+            state.OwnershipEpoch = 1;
+            state.SaveRevision = 1;
+            state.Interim = true;
+            int rejected = 0;
+            wb.SaveCommitted += _ =>
+            {
+                try { wb.Flush(100); }
+                catch (InvalidOperationException) { Interlocked.Increment(ref rejected); }
+                try { wb.Dispose(); }
+                catch (InvalidOperationException) { Interlocked.Increment(ref rejected); }
+            };
+            Task<bool> first = wb.EnqueueOwnedAsync(state, transfer, false);
+            try
+            {
+                Check(inner.Entered.Task.Wait(3000), "owned consumer entered");
+                state.SaveRevision = 2;
+                Task<bool> second = wb.EnqueueOwnedAsync(state, transfer, false);
+                state.SaveRevision = 3;
+                Check(!wb.EnqueueOwnedAsync(state, transfer, false).GetAwaiter().GetResult(), "owned queue backpressure");
+                Check(wb.AsyncOwnedPending == 2 && !wb.Flush(0), "owned pending includes active request");
+                Task shutdown = Task.Run(wb.Dispose);
+                // Full queue or closed admission must reject without blocking.
+                Check(!wb.EnqueueOwnedAsync(state, transfer, false).GetAwaiter().GetResult(), "owned admission during shutdown");
+                inner.ReleaseGate.TrySetResult(true);
+                Check(Task.WaitAll(new Task[] { first, second, shutdown }, 8000), "owned shutdown drains");
+                Check(first.IsCompletedSuccessfully && first.Result && second.IsCompletedSuccessfully && second.Result, "accepted requests committed");
+                Check(inner.Revisions.SequenceEqual(new ulong[] { 1, 2 }), "owned FIFO and snapshot isolation");
+                Check(rejected == 4 && wb.AsyncOwnedPending == 0, "observer reentry rejected and queue drained");
+                Check(!wb.EnqueueOwnedAsync(state, transfer, false).GetAwaiter().GetResult(), "disposed admission rejected");
+            }
+            finally { inner.ReleaseGate.TrySetResult(true); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void TestMixedJournalQueue()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+        BlockingOwnedStore inner = new() { Result = Game.Persistence.PlayerSaveResult.Applied };
+        try
+        {
+            using Game.Persistence.WriteBehindPlayerStore wb = new(inner, journalPath: path, ownedQueueCapacity: 1);
+            Guid transfer = Guid.NewGuid();
+            PlayerState owned = PS(9030, 10);
+            owned.OwnershipEpoch = 1;
+            owned.SaveRevision = 1;
+            owned.Interim = true;
+            List<ulong> order = new();
+            List<ZoneOwnedSaveAck> receipts = new();
+            wb.SaveCommitted += ack => order.Add(ack.CharId);
+            wb.OwnedSaveCommitted += ack => { receipts.Add(ack); order.Add(ack.CharId); };
+            Task<bool> first = wb.EnqueueOwnedAsync(owned, transfer, false);
+            try
+            {
+                Check(inner.Entered.Task.Wait(3000), "mixed queue consumer entered");
+                PlayerState ordinary = PS(9031, 20);
+                ordinary.OwnershipEpoch = 1;
+                ordinary.SaveRevision = 2;
+                Task<bool> second = wb.EnqueueJournalAsync(ordinary);
+                Check(!wb.EnqueueJournalAsync(ordinary).GetAwaiter().GetResult(), "mixed queue backpressure");
+                Check(wb.AsyncJournalPending == 2 && inner.SaveCalls == 0, "ordinary waits behind owned");
+                inner.ReleaseGate.TrySetResult(true);
+                Check(Task.WaitAll(new Task[] { first, second }, 8000), "mixed queue completes");
+                Check(first.IsCompletedSuccessfully && first.Result && second.IsCompletedSuccessfully && second.Result, "mixed saves committed");
+                Check(wb.Flush(1000) && order.SequenceEqual(new ulong[] { 9030, 9031 }), "mixed FIFO");
+                Check(receipts.Count == 1 && receipts[0].TransferId == transfer && !receipts[0].Release, "owned receipt identity");
+            }
+            finally { inner.ReleaseGate.TrySetResult(true); }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void TestOwnedRestoreStaging()
+    {
+        OwnedRestoreStaging staging = new(1);
+        PlayerState state = PS(9040, 100);
+        state.OwnershipEpoch = 2;
+        ZoneOwnedRestore request = new() { State = state, TransferId = Guid.NewGuid() };
+        Check(staging.TryStage(request, out ZoneOwnedRestoreAck ack) && request.MatchesAck(ack), "stage owned restore");
+        Check(staging.Contains(state.CharId) && staging.Count == 1, "stage retained");
+        Check(staging.TryStage(request, out ack) && request.MatchesAck(ack), "stage duplicate ack");
+        state.Hp++;
+        Check(!staging.TryStage(request, out _), "stage changed snapshot rejected");
+        state.Hp--;
+        state.OwnershipEpoch--;
+        Check(!staging.TryStage(request, out _), "stage older epoch rejected");
+        state.OwnershipEpoch += 2;
+        Check(!staging.TryStage(request, out _), "stage newer epoch requires recovery");
+        state.OwnershipEpoch--;
+        ZoneOwnedRestore wrong = request;
+        wrong.TransferId = Guid.NewGuid();
+        Check(!staging.TryStage(wrong, out _), "stage wrong transfer rejected");
+        PlayerState other = PS(9041, 100);
+        other.OwnershipEpoch = 1;
+        Check(!staging.TryStage(new ZoneOwnedRestore { State = other, TransferId = Guid.NewGuid() }, out _), "stage capacity rejected");
+        Check(staging.TryStage(request, out ack) && request.MatchesAck(ack), "stage original retained");
+    }
+
+    static void TestOwnedActivation()
+    {
+        OwnedRestoreStaging staging = new(1);
+        PlayerState state = PS(9050, 100);
+        state.OwnershipEpoch = 3;
+        Guid transfer = Guid.NewGuid();
+        ZoneOwnedActivate request = new() { CharId = state.CharId, OwnershipEpoch = 3, TransferId = transfer, ClientSessionId = 42 };
+        Check(!staging.TryAuthorize(request, out _), "activation without restore rejected");
+        Check(staging.TryStage(new ZoneOwnedRestore { State = state, TransferId = transfer }, out _), "activation stage");
+        byte[] bytes = new byte[ZoneOwnedActivate.PacketSize];
+        Check(request.Write(bytes) == bytes.Length && ZoneOwnedActivate.TryRead(bytes, out _), "activation packet roundtrip");
+        Check(staging.TryAuthorize(request, out ZoneOwnedActivateAck ack) && request.MatchesAck(ack), "activation authorized");
+        byte[] receipt = new byte[ZoneOwnedActivateAck.PacketSize];
+        Check(ack.Write(receipt) == receipt.Length && ZoneOwnedActivateAck.TryRead(receipt, out ZoneOwnedActivateAck decoded) && request.MatchesAck(decoded), "activation ack roundtrip");
+        Check(staging.TryAuthorize(request, out ack) && request.MatchesAck(ack), "activation duplicate");
+        ZoneOwnedActivate wrong = request;
+        wrong.ClientSessionId++;
+        Check(!staging.TryAuthorize(wrong, out _), "activation wrong client");
+        wrong = request;
+        wrong.OwnershipEpoch++;
+        Check(!staging.TryAuthorize(wrong, out _), "activation wrong epoch");
+        wrong = request;
+        wrong.TransferId = Guid.NewGuid();
+        Check(!staging.TryAuthorize(wrong, out _), "activation wrong transfer");
+        Check(staging.TryGetAuthorized(request, out ZoneOwnedRestore restored) && restored.State.Hp == 100, "activation snapshot retained");
+        restored.State.Hp++;
+        Check(staging.TryGetAuthorized(request, out restored) && restored.State.Hp == 100, "activation snapshot immutable");
+        Check(staging.Contains(state.CharId), "activation does not consume stage");
+        Check(!ZoneOwnedActivate.TryRead(bytes.AsSpan(0, bytes.Length - 1), out _), "activation truncated");
+    }
+
+    static void TestOwnedRestorePacket()
+    {
+        PlayerState state = PS(9033, 123);
+        state.OwnershipEpoch = 2;
+        state.SaveRevision = 0;
+        state.Interim = false;
+        Guid transfer = Guid.NewGuid();
+        ZoneOwnedRestore restore = new() { State = state, TransferId = transfer };
+        byte[] bytes = new byte[ZoneOwnedRestore.PacketSize];
+        Check(bytes.Length <= 8192 && restore.Write(bytes) == bytes.Length, "owned restore size");
+        Check(ZoneOwnedRestore.TryRead(bytes, out ZoneOwnedRestore decoded), "owned restore decode");
+        Check(decoded.State.CharId == state.CharId && decoded.State.Hp == state.Hp && decoded.State.OwnershipEpoch == 2 && decoded.State.SaveRevision == 0 && !decoded.State.Interim && decoded.TransferId == transfer, "owned restore roundtrip");
+        ZoneOwnedRestoreAck ack = new() { CharId = state.CharId, OwnershipEpoch = 2, TransferId = transfer };
+        byte[] receipt = new byte[ZoneOwnedRestoreAck.PacketSize];
+        Check(ack.Write(receipt) == receipt.Length, "owned restore ack size");
+        Check(ZoneOwnedRestoreAck.TryRead(receipt, out ZoneOwnedRestoreAck parsed) && decoded.MatchesAck(parsed), "owned restore matching ack");
+        parsed.OwnershipEpoch++;
+        Check(!decoded.MatchesAck(parsed), "owned restore wrong epoch");
+        parsed = ack;
+        parsed.CharId++;
+        Check(!decoded.MatchesAck(parsed), "owned restore wrong character");
+        parsed = ack;
+        parsed.TransferId = Guid.NewGuid();
+        Check(!decoded.MatchesAck(parsed), "owned restore wrong transfer");
+        Check(!ZoneOwnedRestore.TryRead(bytes.AsSpan(0, bytes.Length - 1), out _), "owned restore truncated");
+        bytes[24] |= 2;
+        Check(!ZoneOwnedRestore.TryRead(bytes, out _), "owned restore interim");
+        restore.Write(bytes);
+        bytes[bytes.Length - 24] = 1;
+        Check(!ZoneOwnedRestore.TryRead(bytes, out _), "owned restore nonzero revision");
+        restore.Write(bytes);
+        Array.Clear(bytes, bytes.Length - 16, 16);
+        Check(!ZoneOwnedRestore.TryRead(bytes, out _), "owned restore empty transfer");
+        restore.Write(bytes);
+        Array.Clear(bytes, 4, 8);
+        Check(!ZoneOwnedRestore.TryRead(bytes, out _), "owned restore empty character");
+        Check(!ZoneOwnedRestoreAck.TryRead(receipt.AsSpan(0, receipt.Length - 1), out _), "owned restore ack truncated");
+        Array.Clear(receipt, 20, 16);
+        Check(!ZoneOwnedRestoreAck.TryRead(receipt, out _), "owned restore ack empty transfer");
+    }
+
+    static void TestOwnedSavePacket()
+    {
+        PlayerState state = PS(9032, 123);
+        state.OwnershipEpoch = 2;
+        state.SaveRevision = 3;
+        Guid transfer = Guid.NewGuid();
+        foreach (bool release in new[] { false, true })
+        {
+            state.Interim = !release;
+            ZoneOwnedSave save = new() { State = state, TransferId = transfer, Release = release };
+            byte[] bytes = new byte[ZoneOwnedSave.PacketSize];
+            Check(bytes.Length <= 8192 && save.Write(bytes) == bytes.Length, "owned save size");
+            Check(ZoneOwnedSave.TryRead(bytes, out ZoneOwnedSave decoded), "owned save decode");
+            Check(decoded.State.CharId == state.CharId && decoded.State.Hp == state.Hp && decoded.State.OwnershipEpoch == 2 && decoded.State.SaveRevision == 3 && decoded.State.Interim == !release && decoded.TransferId == transfer && decoded.Release == release, "owned save roundtrip");
+            ZoneOwnedSaveAck ack = new() { CharId = state.CharId, OwnershipEpoch = 2, SaveRevision = 3, TransferId = transfer, Release = release };
+            Check(decoded.MatchesAck(ack), "owned save matching ack");
+            ack.TransferId = Guid.Empty;
+            Check(!decoded.MatchesAck(ack), "owned save wrong transfer ack");
+            ack.TransferId = transfer;
+            ack.Release = !release;
+            Check(!decoded.MatchesAck(ack), "owned save wrong release ack");
+            Check(!ZoneOwnedSave.TryRead(bytes.AsSpan(0, bytes.Length - 1), out _), "owned save truncated");
+            bytes[^1] = 2;
+            Check(!ZoneOwnedSave.TryRead(bytes, out _), "owned save invalid release");
+            bytes[^1] = release ? (byte)0 : (byte)1;
+            Check(!ZoneOwnedSave.TryRead(bytes, out _), "owned save inconsistent release");
+            bytes[^1] = release ? (byte)1 : (byte)0;
+            Array.Clear(bytes, bytes.Length - 17, 16);
+            Check(!ZoneOwnedSave.TryRead(bytes, out _), "owned save empty transfer");
+            save.Write(bytes);
+            Array.Clear(bytes, 4, 8);
+            Check(!ZoneOwnedSave.TryRead(bytes, out _), "owned save empty character");
+        }
+    }
+
+    static void TestOwnedAckPacket()
+    {
+        ZoneOwnedSaveAck ack = new() { CharId = 9030, OwnershipEpoch = 2, SaveRevision = 3, TransferId = Guid.NewGuid(), Release = true };
+        byte[] bytes = new byte[ZoneOwnedSaveAck.PacketSize];
+        Check(ack.Write(bytes) == bytes.Length && ZoneOwnedSaveAck.TryRead(bytes, out ZoneOwnedSaveAck decoded) && decoded.CharId == ack.CharId && decoded.OwnershipEpoch == ack.OwnershipEpoch && decoded.SaveRevision == ack.SaveRevision && decoded.TransferId == ack.TransferId && decoded.Release, "owned ack roundtrip");
+        Check(!ZoneOwnedSaveAck.TryRead(bytes.AsSpan(0, bytes.Length - 1), out _), "owned ack truncated");
+        bytes[44] = 2;
+        Check(!ZoneOwnedSaveAck.TryRead(bytes, out _), "owned ack invalid release flag");
+        bytes[44] = 1;
+        Array.Clear(bytes, 28, 16);
+        Check(!ZoneOwnedSaveAck.TryRead(bytes, out _), "owned ack empty transfer");
+    }
+
+    static void TestOwnershipAdapter()
+    {
+        ResultStore inner = new ResultStore();
+        using Game.Persistence.WriteBehindPlayerStore wb = new Game.Persistence.WriteBehindPlayerStore(inner);
+        Check(wb.SupportsOwnership, "ownership capability");
+        Check(wb.TryAcquireOwnershipAsync(9001, 0, 0, 100, CancellationToken.None).GetAwaiter().GetResult() == 1, "first claim");
+        Check(wb.TryAcquireOwnershipAsync(9001, 0, 0, 100, CancellationToken.None).GetAwaiter().GetResult() == null && !wb.IsFaulted, "CAS mismatch");
+        inner.FailClaim = true;
+        bool failed = false;
+        try { wb.TryAcquireOwnershipAsync(9001, 1, 0, 100, CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException) { failed = true; }
+        Check(failed && wb.IsFaulted && !wb.Enqueue(PS(9001, 100)), "unknown claim blocks admission");
+    }
+
+    static void TestWriteBehindResults()
+    {
+        foreach (Game.Persistence.PlayerSaveResult result in new[] { Game.Persistence.PlayerSaveResult.Applied, Game.Persistence.PlayerSaveResult.DuplicateVersion, Game.Persistence.PlayerSaveResult.StaleVersion, Game.Persistence.PlayerSaveResult.InvalidOwnership })
+        {
+            using Game.Persistence.WriteBehindPlayerStore wb = new Game.Persistence.WriteBehindPlayerStore(new ResultStore { Result = result }, flushIntervalMs: 20, maxAttempts: 1, retryBackoffMs: 10);
+            PlayerState state = PS(9001, 100); state.OwnershipEpoch = 1; state.SaveRevision = 1;
+            int notifications = 0;
+            wb.SaveCommitted += ack => { if (ack.CharId == 9001 && ack.OwnershipEpoch == 1 && ack.SaveRevision == 1) Interlocked.Increment(ref notifications); };
+            wb.SaveCommitted += _ => throw new InvalidOperationException("observer failure");
+            Check(wb.Enqueue(state), "result store accepts queue request");
+            bool accepted = result == Game.Persistence.PlayerSaveResult.Applied || result == Game.Persistence.PlayerSaveResult.DuplicateVersion;
+            Check(WaitFor(() => wb.Pending == 0), "result store drains");
+            Check(wb.IsFaulted == !accepted && wb.Saved == (accepted ? 1 : 0), "result store distinguishes " + result);
+            Check(wb.FlushCharacter(state.CharId, 100) == accepted, "result store flush distinguishes " + result);
+            Check(Volatile.Read(ref notifications) == (accepted ? 1 : 0), "commit notification distinguishes " + result);
+        }
+    }
+
+    static void TestJournalOutageRetry()
+    {
+        foreach (int failures in new[] { 2, 3 })
+        {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+            try
+            {
+                ResultStore inner = new ResultStore { CircuitFailures = failures, Result = Game.Persistence.PlayerSaveResult.Applied };
+                using Game.Persistence.WriteBehindPlayerStore wb = new Game.Persistence.WriteBehindPlayerStore(inner, journalPath: path, journalOutageRetries: 2, journalRetryBackoffMs: 1);
+                bool saved = wb.Enqueue(PS(9011, 10));
+                Check(saved == (failures == 2), "journal retry budget");
+                Check(inner.SaveCalls == 3, "journal retries same entry");
+                Check(wb.IsFaulted == !saved && wb.Pending == (saved ? 0 : 1), "journal retains exhausted entry");
+            }
+            finally { File.Delete(path); }
+        }
+    }
+
+    static void TestCommittedLoad()
+    {
+        FlakyStore inner = new FlakyStore();
+        using Game.Persistence.WriteBehindPlayerStore wb = new Game.Persistence.WriteBehindPlayerStore(inner, flushIntervalMs: 60000);
+        Check(wb.Enqueue(PS(9010, 10)) && wb.Flush(3000), "seed committed state");
+        Check(wb.Enqueue(PS(9010, 20)), "queue newer state");
+        Check(wb.LoadAsync(9010, CancellationToken.None).GetAwaiter().GetResult()?.Hp == 20, "pending read");
+        Check(wb.LoadCommittedAsync(9010, CancellationToken.None).GetAwaiter().GetResult()?.Hp == 10, "committed read bypasses pending");
+        Check(wb.Flush(3000), "drain newer state");
+        Check(wb.LoadCommittedAsync(9010, CancellationToken.None).GetAwaiter().GetResult()?.Hp == 20, "committed read after drain");
+    }
+
     static void TestWriteBehind()
     {
         FlakyStore fs = new FlakyStore();
@@ -887,9 +1330,18 @@ public static class Program
             Check(WaitFor(() => failed.IsCompleted) && failed.IsFaulted, "a db read failure surfaces as an error, not as 'new character'");
             fs.FailAll = false;
 
-            wb.Enqueue(PS(5, 90));
+            Check(!wb.Enqueue(PS(5, 90)), "faulted store rejects new writes");
         }
-        Check(fs.Inner.Peek(5)?.Hp == 90, "dispose flushes what is still queued");
+        using (Game.Persistence.WriteBehindPlayerStore healthy = new Game.Persistence.WriteBehindPlayerStore(fs, flushIntervalMs: 60000))
+        {
+            PlayerState newer = PS(5, 90); newer.OwnershipEpoch = 2; newer.SaveRevision = 8;
+            PlayerState older = PS(5, 10); older.OwnershipEpoch = 2; older.SaveRevision = 6;
+            Check(healthy.Enqueue(newer) && healthy.Enqueue(older), "versioned enqueue");
+            Check(healthy.LoadAsync(5, CancellationToken.None).GetAwaiter().GetResult()?.Hp == 90, "older queued state cannot replace newer");
+            Check(healthy.FlushCharacter(5, 3000), "character flush drains pending state");
+            Check(healthy.Enqueue(PS(6, 91)), "healthy store accepts shutdown write");
+        }
+        Check(fs.Inner.Peek(5)?.Hp == 90 && fs.Inner.Peek(6)?.Hp == 91, "flush and dispose preserve latest state");
     }
 
     // Gateway + 저장소: 떠날 때 상태가 저장되고, 새 Gateway(메모리 상태 없음)가 저장소에서 읽어 복원하며, 읽기 실패는 입장을 거부한다.
@@ -1212,6 +1664,25 @@ public static class Program
         TestSkillBook();
         TestPotions();
         TestWriteBehind();
+        TestWriteBehindResults();
+        TestOwnershipAdapter();
+        TestCommittedLoad();
+        TestJournalOutageRetry();
+        TestOwnedQueueDrain();
+        TestMixedJournalQueue();
+        TestOwnedAckPacket();
+        TestOwnedSavePacket();
+        TestOwnedRestorePacket();
+        TestOwnedRestoreStaging();
+        TestOwnedActivation();
+        TestOwnedSessionBinding();
+        TestStablePersistenceGuards();
+        TestManagedAdmissionGuard();
+        TestDurableOwnershipTransitions();
+        byte[] ackBytes = new byte[ZoneStateSaveAck.PacketSize];
+        new ZoneStateSaveAck { CharId = 7, OwnershipEpoch = 8, SaveRevision = 9 }.Write(ackBytes);
+        Check(ZoneStateSaveAck.TryRead(ackBytes, out ZoneStateSaveAck ack) && ack.CharId == 7 && ack.OwnershipEpoch == 8 && ack.SaveRevision == 9, "save ack round trip");
+        Check(!ZoneStateSaveAck.TryRead(ackBytes.AsSpan(0, ackBytes.Length - 1), out _), "save ack truncated rejected");
         TestWriteBehindOutage();
         TestPersistence();
         TestSqlBuilder();

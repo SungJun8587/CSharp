@@ -143,7 +143,7 @@ public abstract class Session : INetSession
             return false;
 
         if (needRegister)
-            RegisterSend();
+            StartSend();
 
         return true;
     }
@@ -403,7 +403,7 @@ public abstract class Session : INetSession
             {
                 isPending = _socket!.ReceiveAsync(_recvArgs);
             }
-            catch (ObjectDisposedException)
+            catch (Exception e) when (e is ObjectDisposedException || e is SocketException || e is InvalidOperationException)
             {
                 Disconnect(CloseReason.RecvError);
                 DecrementPending();
@@ -508,11 +508,16 @@ public abstract class Session : INetSession
     /// <summary>큐가 빌 때까지 배치를 만들어 전송한다. 비동기 대기에 들어가면 완료 콜백이 이어받는다.</summary>
     private void RegisterSend()
     {
-        while (BuildBatch())
+        // Hold a lifetime reference while building a batch, including the gaps between socket operations.
+        Interlocked.Increment(ref _pendingIoCount);
+        try
         {
-            if (!PostSend())
-                return;
+            while (IsConnected && BuildBatch())
+            {
+                if (!PostSend()) return;
+            }
         }
+        finally { DecrementPending(); }
     }
 
     /// <summary>
@@ -550,14 +555,13 @@ public abstract class Session : INetSession
                 return false;
             }
 
-            BuildSegments();
-
             bool isPending;
             try
             {
+                BuildSegments();
                 isPending = _socket!.SendAsync(_sendArgs);
             }
-            catch (ObjectDisposedException)
+            catch (Exception e) when (e is ObjectDisposedException || e is SocketException || e is InvalidOperationException)
             {
                 Disconnect(CloseReason.SendError);
                 DecrementPending();
@@ -674,15 +678,15 @@ public abstract class Session : INetSession
 
     private void OnSendCompleted(SocketAsyncEventArgs args)
     {
-        SendResult result = ProcessSend(args);
-
-        if (result == SendResult.Failed)
-            return;
-
-        if (result == SendResult.Partial && !PostSend())
-            return;
-
-        RegisterSend();
+        Interlocked.Increment(ref _pendingIoCount);
+        try
+        {
+            SendResult result = ProcessSend(args);
+            if (result == SendResult.Failed || !IsConnected) return;
+            if (result == SendResult.Partial && !PostSend()) return;
+            RegisterSend();
+        }
+        finally { DecrementPending(); }
     }
 
     //****************************************************************
@@ -756,6 +760,8 @@ public abstract class Session : INetSession
             return;
 
         _send.Close();
+        if (_sending.Count != 0)
+            _send.Complete(_sendBatchBytes);
         _sending.Clear();
 
         Volatile.Read(ref _gracefulTimer)?.Cancel();

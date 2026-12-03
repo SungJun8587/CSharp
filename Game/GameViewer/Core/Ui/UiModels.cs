@@ -46,7 +46,8 @@ namespace GameViewer.Core.Ui
             if (data == null) return;
             foreach (GameViewer.Core.Data.ConsumableInfoRow r in data.Consumables.Values)
             {
-                if (_items.ContainsKey(r.Id)) continue;
+                ItemInfo have;
+                if (_items.TryGetValue(r.Id, out have)) { if (r.NoSlot) have.NoSlot = true; have.MaxStack = 9999; continue; }           // 이미 있는 항목(데모 값)도 칸 없음 여부는 표를, 최대 수량은 서버 한도(GameConsts.MaxItemStack 9999)를 따른다(데모의 99 로 두면 많이 가진 사람이 못 산다)
                 List<string> parts = new List<string>();
                 if (r.HpHeal > 0) parts.Add("체력을 " + r.HpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
                 if (r.MpHeal > 0) parts.Add("마나를 " + r.MpHeal.ToString("N0", CultureInfo.InvariantCulture) + " 회복한다.");
@@ -79,8 +80,8 @@ namespace GameViewer.Core.Ui
         public static ItemCatalog Demo()
         {
             ItemCatalog c = new ItemCatalog();
-            c.Add(new ItemInfo { Id = 1001, Name = "체력 물약", Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 50, SellPrice = 12, Desc = "마셔서 체력을 즉시 100, 이어서 5초 동안 200 회복한다." });
-            c.Add(new ItemInfo { Id = 1002, Name = "마나 물약", Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 60, SellPrice = 15, Desc = "마셔서 마나를 200 회복한다." });
+            c.Add(new ItemInfo { Id = 1001, Name = "체력 물약", NoSlot = true, Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 50, SellPrice = 12, Desc = "마셔서 체력을 즉시 100, 이어서 5초 동안 200 회복한다." });
+            c.Add(new ItemInfo { Id = 1002, Name = "마나 물약", NoSlot = true, Kind = ItemKind.Consumable, Grade = 0, MaxStack = 99, BuyPrice = 60, SellPrice = 15, Desc = "마셔서 마나를 200 회복한다." });
             c.Add(new ItemInfo { Id = 1003, Name = "고급 체력 물약", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 99, BuyPrice = 260, SellPrice = 65, Desc = "체력을 즉시 400, 이어서 8초 동안 800 회복한다. 사용 후 3초 동안 방어력이 30% 오른다." });
             c.Add(new ItemInfo { Id = 1005, Name = "고급 마나 물약", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 99, BuyPrice = 280, SellPrice = 70, Desc = "마나를 800 회복한다. 사용 후 5초 동안 공격력이 20% 오른다." });
             c.Add(new ItemInfo { Id = 1004, Name = "귀환 주문서", Kind = ItemKind.Consumable, Grade = 1, MaxStack = 20, BuyPrice = 300, SellPrice = 75, Desc = "사용하면 5초 뒤 마을로 돌아간다. 이동하거나 공격받으면 취소된다." });

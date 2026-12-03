@@ -130,6 +130,14 @@ namespace GameViewer.Core.Ui
     {
         QuestSpot SpotOf(UiQuest q);
         void Go(QuestSpot spot);
+        /// <summary>진행 중인 퀘스트의 목표(순번)를 하러 간다(처치 목표면 그 몬스터에게, 아니면 그 지점으로). 기본은 아무것도 하지 않는다.</summary>
+        void GoObjective(UiQuest q, int objectiveIndex) { }
+    }
+
+    /// <summary>NPC 에게 퀘스트를 받거나 완료할 때 대화창을 거치는가. 받기는 늘 바로 받고, 완료도 바로 하되 본편(Main) 퀘스트의 완료만 마무리 이야기를 보이도록 대화창을 연다.</summary>
+    public static class QuestQuick
+    {
+        public static bool NeedsDialog(UiQuest q) { return q != null && q.State == UiQuestState.Ready && q.Category == "Main"; }
     }
 
     /// <summary>안내가 없는 쪽(서버에 접속하지 않은 데모, 시험): 가기 단추가 보이지 않는다.</summary>
@@ -144,6 +152,7 @@ namespace GameViewer.Core.Ui
     {
         private readonly Func<ViewerSession> _session;
         public Action<QuestSpot> OnGo;
+        public Action<uint, int> OnGoObjective;
         public SessionQuestGuide(Func<ViewerSession> session) { _session = session; }
 
         public QuestSpot SpotOf(UiQuest q)
@@ -153,5 +162,6 @@ namespace GameViewer.Core.Ui
         }
 
         public void Go(QuestSpot spot) { if (spot != null && OnGo != null) OnGo(spot); }
+        public void GoObjective(UiQuest q, int objectiveIndex) { if (q != null && OnGoObjective != null) OnGoObjective(q.Id, objectiveIndex); }
     }
 }

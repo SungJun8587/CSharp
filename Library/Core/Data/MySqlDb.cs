@@ -122,7 +122,7 @@ public sealed class MySqlDb : IDisposable
     /// <summary>시도 하나를 회로를 거쳐 실행한다. 열려 있으면 접속하지 않고 거절한다.</summary>
     private async Task<T> Guarded<T>(Func<Task<T>> attempt, CancellationToken ct)
     {
-        if (!_breaker.TryAllow())
+        if (!_breaker.TryAllow(out var permit))
         {
             Metrics.Reject();
             throw new CircuitOpenException();
@@ -131,33 +131,33 @@ public sealed class MySqlDb : IDisposable
         {
             T r = await attempt().ConfigureAwait(false);
             CircuitState before = _breaker.State;
-            _breaker.OnSuccess();
-            if (before == CircuitState.HalfOpen)
+            _breaker.OnSuccess(permit);
+            if (before == CircuitState.HalfOpen && _breaker.State == CircuitState.Closed)
                 LogManager.Info("[{0}] circuit closed (database reachable again)", _tag);
             return r;
         }
         catch (Exception ex)
         {
             if (ct.IsCancellationRequested)
-                _breaker.OnNeutral();       // 호출자가 취소했다: DB 상태와 무관(서버가 "쿼리 중단"으로 답해도 성공이 아니다)
+                _breaker.OnNeutral(permit);       // 호출자가 취소했다: DB 상태와 무관(서버가 "쿼리 중단"으로 답해도 성공이 아니다)
             else if (IsPoolExhausted(ex))
             {
                 Metrics.PoolTimeout();      // 이쪽 부하: 서킷에 세지 않는다
-                _breaker.OnNeutral();
+                _breaker.OnNeutral(permit);
             }
             else if (IsCommandTimeout(ex))
-                _breaker.OnNeutral();       // 느린 쿼리: DB 장애로도 정상으로도 세지 않는다
+                _breaker.OnNeutral(permit);       // 느린 쿼리: DB 장애로도 정상으로도 세지 않는다
             else if (IsOutage(ex))
             {
                 CircuitState before = _breaker.State;
-                _breaker.OnFailure();
+                _breaker.OnFailure(permit);
                 if (before != CircuitState.Open && _breaker.State == CircuitState.Open)
                     LogManager.Error("[{0}] circuit opened (database unreachable): {1}", _tag, ex.Message);
             }
             else if (ex is MySqlException)
-                _breaker.OnSuccess();       // 서버가 응답했다(교착, 제약 위반 등): 닿는다
+                _breaker.OnSuccess(permit);       // 서버가 응답했다(교착, 제약 위반 등): 닿는다
             else
-                _breaker.OnNeutral();
+                _breaker.OnNeutral(permit);
             throw;
         }
     }
@@ -194,17 +194,24 @@ public sealed class MySqlDb : IDisposable
         }
     }
 
-    /// <summary>연결 하나를 빌려 작업을 하고 돌려준다. 일시적 오류면 새 연결에서 작업을 다시 한다(읽기용). op 는 계측/느린 쿼리 로그에 남는 작업 이름이다.</summary>
+    /// <summary>Legacy API: executes once. Use QueryWithRetryAsync for explicitly replay-safe work.</summary>
+    [Obsolete("Use QueryWithRetryAsync or ExecuteOnceAsync explicitly.")]
     public Task<T> WithConnectionAsync<T>(string op, Func<MySqlConnection, CancellationToken, Task<T>> work, CancellationToken ct)
+        => ExecuteOnceAsync(op, work, ct);
+
+    public Task<T> QueryWithRetryAsync<T>(string op, Func<MySqlConnection, CancellationToken, Task<T>> work, CancellationToken ct)
+        => _retry.ExecuteAsync(t => ExecuteOnceAsync(op, work, t), ex => ShouldRetry(ex, ct), ct);
+
+    public Task<T> ExecuteOnceAsync<T>(string op, Func<MySqlConnection, CancellationToken, Task<T>> work, CancellationToken ct)
     {
-        return _retry.ExecuteAsync(t => Guarded(async () =>
+        return Guarded(async () =>
         {
             long t0 = Stopwatch.GetTimestamp();
             bool failed = true;
             try
             {
-                await using MySqlConnection conn = await _ds.OpenConnectionAsync(t).ConfigureAwait(false);
-                T r = await work(conn, t).ConfigureAwait(false);
+                await using MySqlConnection conn = await _ds.OpenConnectionAsync(ct).ConfigureAwait(false);
+                T r = await work(conn, ct).ConfigureAwait(false);
                 failed = false;
                 return r;
             }
@@ -212,7 +219,7 @@ public sealed class MySqlDb : IDisposable
             {
                 Metrics.Record(op, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, failed);
             }
-        }, ct), ex => ShouldRetry(ex, ct), ct);
+        }, ct);
     }
 
     /// <summary>트랜잭션 하나로 작업을 하고 커밋한다. op 는 계측/느린 쿼리 로그에 남는 작업 이름이다. 일시적 오류면 롤백하고 새 연결/새 트랜잭션으로 통째로 다시 한다.</summary>

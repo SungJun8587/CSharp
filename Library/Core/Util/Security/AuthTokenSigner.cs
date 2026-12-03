@@ -17,6 +17,7 @@ public enum TokenStatus
     Replayed,
     /// <summary>토큰이 가리키는 키 ID를 이 서명기가 모른다(폐기된 키이거나 다른 환경의 토큰).</summary>
     UnknownKey,
+    StoreUnavailable,
 }
 
 /// <summary>
@@ -30,6 +31,8 @@ public enum TokenStatus
 /// </summary>
 public sealed class AuthTokenSigner
 {
+    public const int MaxTokenLength = 1024;
+    private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
     private readonly Dictionary<string, byte[]> _keys;
     private readonly string _currentKeyId;
 
@@ -63,11 +66,14 @@ public sealed class AuthTokenSigner
     {
         if (string.IsNullOrEmpty(accountId) || accountId.IndexOf('|') >= 0)
             throw new ArgumentException("잘못된 accountId", nameof(accountId));
+        if (expireAtMs <= 0) throw new ArgumentOutOfRangeException(nameof(expireAtMs));
         Span<byte> nb = stackalloc byte[12];
         RandomNumberGenerator.Fill(nb);
         nonce = Convert.ToHexString(nb);
         string payload = _currentKeyId + "|" + accountId + "|" + expireAtMs.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + nonce;
-        byte[] pb = Encoding.UTF8.GetBytes(payload);
+        byte[] pb = StrictUtf8.GetBytes(payload);
+        if (((long)pb.Length * 4 + 2) / 3 + 44 > MaxTokenLength)
+            throw new ArgumentException("Token exceeds maximum length", nameof(accountId));
         byte[] sig = HMACSHA256.HashData(_keys[_currentKeyId], pb);
         return Base64Url(pb) + "." + Base64Url(sig);
     }
@@ -77,8 +83,27 @@ public sealed class AuthTokenSigner
     /// <summary>서명과 만료를 확인한다. nonceCache가 있으면 같은 토큰의 두 번째 사용을 <see cref="TokenStatus.Replayed"/>로 거절한다.</summary>
     public TokenStatus Verify(string token, long nowMs, out string accountId, NonceCache? nonceCache = null)
     {
+        return VerifyCore(token, nowMs, out accountId, out _, out _, nonceCache);
+    }
+
+    public async System.Threading.Tasks.ValueTask<(TokenStatus Status, string AccountId)> VerifyOnceAsync(
+        string token, long nowMs, INonceStore store, System.Threading.CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ct.ThrowIfCancellationRequested();
+        var status = VerifyCore(token, nowMs, out string account, out string nonce, out long exp, null);
+        if (status != TokenStatus.Ok) return (status, "");
+        var result = await store.TryUseAsync(nonce, exp, nowMs, ct).ConfigureAwait(false);
+        return result == NonceUseResult.Accepted ? (TokenStatus.Ok, account) :
+            (result == NonceUseResult.Rejected ? TokenStatus.Replayed : TokenStatus.StoreUnavailable, "");
+    }
+
+    private TokenStatus VerifyCore(string token, long nowMs, out string accountId, out string nonce, out long expiry, NonceCache? nonceCache)
+    {
         accountId = "";
-        if (string.IsNullOrEmpty(token) || token.Length > 1024)
+        nonce = "";
+        expiry = 0;
+        if (string.IsNullOrEmpty(token) || token.Length > MaxTokenLength)
             return TokenStatus.Malformed;
         int dot = token.IndexOf('.');
         if (dot <= 0 || dot == token.Length - 1)
@@ -86,16 +111,18 @@ public sealed class AuthTokenSigner
 
         byte[]? pb = FromBase64Url(token.AsSpan(0, dot));
         byte[]? sig = FromBase64Url(token.AsSpan(dot + 1));
-        if (pb == null || sig == null)
+        if (pb == null || sig == null || sig.Length != 32)
             return TokenStatus.Malformed;
         // 정규 인코딩만 받는다. base64는 마지막 글자의 남는 비트를 바꿔도 같은 바이트로 풀려서, 다른 문자열이 같은 토큰으로 통과하게 된다
         // (토큰 문자열로 중복 판정이나 차단 목록을 만들면 우회된다).
         if (!token.AsSpan(0, dot).SequenceEqual(Base64Url(pb)) || !token.AsSpan(dot + 1).SequenceEqual(Base64Url(sig)))
             return TokenStatus.Malformed;
 
-        string payload = Encoding.UTF8.GetString(pb);
+        string payload;
+        try { payload = StrictUtf8.GetString(pb); }
+        catch (DecoderFallbackException) { return TokenStatus.Malformed; }
         string[] parts = payload.Split('|');
-        if (parts.Length != 4)
+        if (parts.Length != 4 || parts[1].Length == 0 || parts[3].Length != 24 || !IsHex(parts[3]))
             return TokenStatus.Malformed;
         if (!_keys.TryGetValue(parts[0], out byte[]? key))
             return TokenStatus.UnknownKey;
@@ -113,8 +140,16 @@ public sealed class AuthTokenSigner
         if (nonceCache != null && !nonceCache.TryUse(parts[3], exp, nowMs))
             return TokenStatus.Replayed;
 
+        nonce = parts[3];
+        expiry = exp;
         accountId = parts[1];
         return TokenStatus.Ok;
+    }
+
+    private static bool IsHex(string value)
+    {
+        foreach (char c in value) if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'F')) return false;
+        return true;
     }
 
     private static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');

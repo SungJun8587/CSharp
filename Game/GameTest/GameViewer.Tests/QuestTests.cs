@@ -100,8 +100,8 @@ namespace GameViewer.Tests
             T.Eq(382u, w.Data.Find(383).PrereqId, "bamboo keeper step 3");
             T.Eq(108u, w.Data.Find(391).PrereqId, "panda keeper chain starts after reaching zone 2");
             T.Eq(391u, w.Data.Find(392).PrereqId, "panda keeper step 2");
-            for (uint id = 391; id <= 392; ++id) T.Check(w.Data.Find(id).GiverNpcId == 8 && w.Data.Find(id).TurnInNpcId == 8, "quest " + id + " is given and turned in at NPC 8");
-            for (uint id = 381; id <= 383; ++id) T.Check(w.Data.Find(id).GiverNpcId == 6 && w.Data.Find(id).TurnInNpcId == 6, "quest " + id + " is given and turned in at NPC 6");
+            for (uint id = 391; id <= 392; ++id) T.Check(w.Data.Find(id).GiverNpcId == 8 && w.Data.Find(id).TurnInNpcId == 0 && w.Data.Find(id).AutoComplete, "quest " + id + " is given at NPC 8 and completes by itself");
+            for (uint id = 381; id <= 383; ++id) T.Check(w.Data.Find(id).GiverNpcId == 6 && w.Data.Find(id).TurnInNpcId == 0 && w.Data.Find(id).AutoComplete, "quest " + id + " is given at NPC 6 and completes by itself");
         }
 
         public static void Chains()
@@ -123,8 +123,8 @@ namespace GameViewer.Tests
             foreach (QuestData.Quest r in w.Data.Roots()) { seen.Add(r.Id); open.Enqueue(r.Id); }
             while (open.Count > 0) foreach (QuestData.Quest n in w.Data.After(open.Dequeue())) if (seen.Add(n.Id)) open.Enqueue(n.Id);
             T.Eq(w.Data.Count, seen.Count, "every quest is reachable from a root");
-            // 일일은 선행 없이 NPC 에게서 받고, 목표를 채우면 NPC 를 거치지 않고 바로 완료(보상)된다.
-            foreach (uint id in w.Data.Ids) { QuestData.Quest q = w.Data.Find(id); if (q.Daily) T.Check(q.PrereqId == 0 && q.GiverNpcId != 0 && q.TurnInNpcId == 0 && q.AutoComplete, "daily quest " + id); }
+            // 일일은 선행 없이 저절로 시작하고, 목표를 채우면 NPC 를 거치지 않고 바로 완료(보상)된다.
+            foreach (uint id in w.Data.Ids) { QuestData.Quest q = w.Data.Find(id); if (q.Daily) T.Check(q.PrereqId == 0 && q.GiverNpcId == 0 && q.AutoStart && q.TurnInNpcId == 0 && q.AutoComplete, "daily quest " + id); }
         }
 
         public static void ClientNames()
@@ -412,7 +412,7 @@ namespace GameViewer.Tests
             T.Check(Check(Q1.Replace("\"Skippable\":true", "\"PrereqId\":1"), O1, R1).Contains("itself"), "self prereq");
             T.Check(Check(Q1.Replace("\"Skippable\":true", "\"PrereqId\":9"), O1, R1).Contains("unknown prereq"), "unknown prereq");
             T.Check(Check(Q1.Replace("Tutorial", "Main").Replace("\"Skippable\":true", "\"Skippable\":true"), O1, R1).Contains("tutorial"), "only tutorial quests are skippable");
-            T.Check(Check(Q1.Replace("Tutorial", "Daily"), O1, R1).Contains("Daily"), "daily needs Repeat, a giver and no prereq");
+            T.Check(Check(Q1.Replace("Tutorial", "Daily"), O1, R1).Contains("Daily"), "daily needs Repeat and no prereq");
             T.Check(Check(Q1, "{\"QuestObjective\":[]}", R1).Contains("objectives"), "a quest needs objectives");
             T.Check(Check("{\"Quest\":[{\"Id\":1,\"Category\":\"Main\",\"Name\":\"가\",\"Summary\":\"나\",\"PrereqId\":2},{\"Id\":2,\"Category\":\"Main\",\"Name\":\"가\",\"Summary\":\"나\",\"PrereqId\":1}]}",
                 O1.Replace("}]}", "},{\"QuestId\":2,\"No\":1,\"Kind\":\"OpenWindow\",\"Target\":\"pet\",\"Text\":\"창\"}]}"), R1.Replace("}]}", "},{\"QuestId\":2,\"No\":1,\"CurrencyId\":1,\"Count\":10}]}")).Contains("loops"), "prereq loop");

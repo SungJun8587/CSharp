@@ -53,7 +53,7 @@ C# 공용 라이브러리. 어셈블리 여럿으로 나뉘며 `Core.Net`, `Core
     static readonly RedisScript Consume = new RedisScript("return redis.call('GET', KEYS[1])");
     Consume.Run(redis, new[] { "key" }, Array.Empty<string>(), res => { ... });   // EVALSHA, NOSCRIPT이면 EVAL로 한 번 재전송
 
-    RedisRetry.SendCommandWithRetry(redis, jobs, null, args, maxRetry: 3, retryDelayMs: 200, onResult);  // 연결 오류만 재시도
+    RedisRetry.SendCommandWithRetry(redis, jobs, null, args, maxRetry: 3, retryDelayMs: 200, onResult, safety: RedisRetrySafety.Idempotent);  // 연결 오류만 재시도
     redis.Subscribe("chan", (channel, payload) => { ... });                   // 재연결 시 자동 재구독
 
 문자열 인자/응답은 UTF-8로 인코딩/디코딩하고(`RedisValue.StrVal`), 바이너리는 `RedisBinaryArgs`로 보내고(`IReadOnlyList<string>`이라 기존 SendCommand에 그대로 넘긴다) `RedisValue.BytesVal`로 손상 없이 읽는다. 구독 메시지는 `SubscribeBinary`/`PSubscribeBinary`가 페이로드를 바이트 그대로 준다. 풀은 연결당 동시에 명령 하나만 보내고, 연결이 모두 사용 중이면 대기 큐(최대 2000건, 5초)에 둔다. 접수가 거부되면(`SendCommand`가 false) 콜백은 호출되지 않는다.
@@ -158,3 +158,20 @@ RESP 파서는 증분 방식이다. 응답이 여러 번에 나뉘어 도착해�
 - `HistoryBuffer<T>`: 일련번호(틱 번호)로 최근 Capacity개를 보관하는 단일 스레드 버퍼. 슬롯마다 번호를 기억해 안 쓴 번호나 덮어써진 번호는 옛 값을 돌려주지 않고 실패한다. `TryGetAtOrBefore`는 번호가 건너뛰어 쓰였을 때 그 시점 이하에서 가장 가까운 값을 찾는다. 틱별 스냅샷을 쌓아 렉 보상/롤백에 쓴다.
 - `LocalAddress.GetIPv4()`: 동작 중인 어댑터의 IPv4만 돌려주고 루프백, 링크 로컬(169.254.x.x), 가상 어댑터(이름/설명에 제외 문자열 포함)는 뺀다. 가상 어댑터 판정은 휴리스틱이라 환경에 맞지 않으면 `excludeTokens`를 지정한다.
 - `PendingRequests<TResponse>`: 요청 id(1 이상)로 응답을 요청에 연결한다. `Register`(콜백) 또는 `RequestAsync`(Task)로 등록하고, 응답 핸들러에서 `TryComplete(id, owner, response)`를 부른다. owner 가 요청자와 다르면 거부하므로 다른 세션이 남의 요청에 응답할 수 없다. 응답이 없으면 호출자가 주기적으로 부르는 `Advance()`가 `Timeout`으로 끝내고, 세션이 끊길 때 `CancelOwner(sessionId)`로 그 세션의 요청을 `OwnerClosed`로 끝낸다. 콜백은 요청당 정확히 한 번, 락 밖에서 호출된다. `maxPerOwner`(기본 1024)로 소유자별 대기 수를 제한한다.
+
+
+### Stage 4 공용 API 및 빌드
+
+`IPoolLease<T>`는 풀 임대의 공통 계약이며 `StringBuilderPool.Lease()`도 제공한다. `IWorkExecutor.Submit(Action)`은 JobQueue와 WorkerPool의 접수 계약이다. 실행 순서와 종료 정책은 각 구현의 문서를 따른다. 기존 API는 유지한다.
+
+기존 공용 Bin 경로는 기본값이다. 프로젝트별 출력 분리는 `dotnet build Core.sln -p:CoreIsolatedOutput=true`로 선택한다. MySQL 없는 순수 Data 라이브러리 빌드는 `dotnet build Data/Core.Data.csproj -p:SkipMySql=true`를 사용한다(전체 솔루션의 DataDemo에는 적용하지 않는다). 자세한 내용은 STAGE4.md 참고.
+
+## Stage 5
+
+자동 테스트 및 벤치마크 실행 방법: [STAGE5.md](STAGE5.md).
+
+See [STAGE7_RECOVERY.md](STAGE7_RECOVERY.md) for the optional durable operation journal.
+
+See [STAGE7_HARDENED.md](STAGE7_HARDENED.md) for drained journal reset and socket/database tests.
+
+Stage 8 validation: see [STAGE8.md](STAGE8.md) and `scripts/validate-stage8.ps1`.

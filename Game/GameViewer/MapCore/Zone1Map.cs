@@ -133,12 +133,23 @@ public static class Zone1Map
             }
     }
 
+    /// <summary>들꽃(flowers_*) 중 keepPercent % 만 남긴다. 위치로만 정하므로 같은 씨앗이면 늘 같은 결과다.</summary>
+    private static void ThinFlowers(MapFile m, int keepPercent)
+    {
+        m.Objects.RemoveAll(o => o.Template.StartsWith("flowers_") && (int)(((uint)(o.X * 11.7f + o.Y * 5.3f + 1000f) * 2654435761u) >> 24) % 100 >= keepPercent);
+    }
+
     /// <summary>훈련소 그림(가로 약 24, 바닥 가운데가 놓는 점보다 4.9 위)과 마을 집(house_*, 몸체 아래 가로 약 13)이 서는 자리를 흙으로 깐다.</summary>
     internal static void StampDirt(MapFile m, float px, float py) { StampDirtShape(m, px, py - 4.9f, 12.4f, 6.2f); }
 
     internal static void StampHouses(MapFile m)
     {
-        foreach (MapObject o in m.Objects) if (o.Template.StartsWith("house_")) StampDirtShape(m, o.X, o.Y - 0.8f, 8f, 3.2f);
+        foreach (MapObject o in m.Objects)
+            if (o.Template.StartsWith("house_"))
+            {
+                StampDirtShape(m, o.X, o.Y - 1.2f, 5f, 1f);                  // 집 밑동 폭만큼만 흙(앞쪽은 풀이 바짝 닿게 좁힌다. 넓으면 집이 흙 받침대 위에 뜬 것처럼 보인다)
+                StampDirtShape(m, o.X, o.Y + 2.4f, 0.5f, 0.8f);              // 문 앞에서 NPC 가 서는 곳까지 이어지는 짧은 길
+            }
     }
 
     /// <summary>훈련소 그림이 덮는 사각형(식생과 소품을 놓지 않는 곳).</summary>
@@ -160,6 +171,8 @@ public static class Zone1Map
         Add(Tpl("sign", a, 2, 3, 0.95f, 0, 0, false, Circle(0, -0.25f, 0.3f)));
         Add(Tpl("flowers_a", a, 2, 1.5f, 0.9f, 0.6f, 0.9f, false));
         Add(Tpl("flowers_b", a, 2, 1.5f, 0.9f, 0.6f, 0.9f, false));
+        Add(Tpl("flowers_c", a, 2, 1.5f, 0.9f, 0.6f, 0.9f, false));                 // 여름 들꽃: 노랑(zone 2)
+        Add(Tpl("flowers_d", a, 2, 1.5f, 0.9f, 0.6f, 0.9f, false));                 // 여름 들꽃: 연보라(zone 2)
         // 소품(AddZone1Props.py 가 Atlas 에 덧붙인다)
         Add(Tpl("fence_h", a, 5f, 2.25f, 0.9f, 0, 0, false, Rect(-2.4f, -0.5f, 4.8f, 0.5f)));
         Add(Tpl("stump", a, 2.5f, 2f, 0.88f, 0.5f, 1.4f, false, Circle(0, -0.45f, 0.6f)));
@@ -464,6 +477,7 @@ public static class Zone1Map
             Only = new[] { "bush_s1", "bush_s2", "bush_s4", "bush_s5", "bush_s6", "flowers_a", "flowers_b", "tree_s3", "tree_s6" } }));
 
         AddBambooGrove(m, seed);
+        ThinFlowers(m, 34);                                                                          // 꽃이 너무 많아 보여 위치로 정한 약 3분의 1만 남긴다(분포 모양은 그대로)
 
         // ---- 스폰
         foreach (var sp in SpawnPlan) m.Spawns.Add(new SpawnArea { MonsterId = sp.Monster, Count = sp.Count, X = sp.X, Y = sp.Y, Radius = sp.R });
