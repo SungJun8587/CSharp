@@ -23,6 +23,8 @@ namespace GameViewer.App.Render
         private readonly StringFormat _center = new StringFormat { Alignment = StringAlignment.Center };
         private Bitmap _base;
         private string _key = "";
+        private GameData _baseData;
+        private Game.MapCore.MapFile _baseMap;
 
         public MiniMapView(Resources res) { _res = res; }
 
@@ -30,6 +32,9 @@ namespace GameViewer.App.Render
         {
             if (_base != null) _base.Dispose();
             _base = null;
+            _left.Dispose();
+            _right.Dispose();
+            _center.Dispose();
         }
 
         // ------------------------------------------------------------------ 프레임마다
@@ -39,21 +44,24 @@ namespace GameViewer.App.Render
             GameData d = s.Data;
             float x = (float)Math.Floor(mr.X), y = (float)Math.Floor(mr.Y), w = mr.Width, h = mr.Height;
             float wx0 = d.WorldMinX, wy0 = d.WorldMinY, ww = d.WorldMaxX - d.WorldMinX, wh = d.WorldMaxY - d.WorldMinY;
+            if (ww <= 0f || wh <= 0f || w < 1f || h < 1f) return;
             float k = w / ww;
             MapColors pal = MapPalette.For(ZoneTheme.Current);
 
             string key = ZoneTheme.CurrentZoneId + "|" + (int)ZoneTheme.Current + "|" + (int)Math.Ceiling(w) + "x" + (int)Math.Ceiling(h) + "|" + d.Blocks.Count + "|" + d.Spawns.Count + "|" + d.Gates.Count + "|" + (d.Map != null ? "map" : "");
-            if (_base == null || key != _key)
+            if (_base == null || key != _key || !ReferenceEquals(_baseData, d) || !ReferenceEquals(_baseMap, d.Map))
             {
                 if (_base != null) _base.Dispose();
                 _base = BuildBase(d, pal, w, h, k);
                 _key = key;
+                _baseData = d;
+                _baseMap = d.Map;
             }
             g.DrawImageUnscaled(_base, (int)(x - Pad), (int)(y - Pad));
             if (d.Map != null && d.Map.Regions.Count > 0)                                                    // 지역: 영역 + 아이콘 + 작은 이름(영역은 지도 안으로 자른다)
             {
                 GfxState rs = g.Save();
-                using (GraphicsPath cp = P.RoundPath(x, y, w, h, 8f)) g.SetClip(cp, CombineMode.Replace);
+                using (GraphicsPath cp = P.RoundPath(x, y, w, h, 8f)) g.SetClip(cp, CombineMode.Intersect);
                 foreach (Game.MapCore.MapRegion rg in d.Map.Regions)
                 {
                     float rcx = x + (rg.X - wx0) * k, rcy = y + (rg.Y - wy0) * k, rrx = rg.Rx * k, rry = rg.Ry * k;
@@ -67,6 +75,18 @@ namespace GameViewer.App.Render
                 g.Restore(rs);
             }
 
+            // NPC markers use the same role colors as the world nameplates.
+            GfxState markers = g.Save();
+            using (GraphicsPath clip = P.RoundPath(x, y, w, h, 8f)) g.SetClip(clip, CombineMode.Intersect);
+            foreach (NpcRow npc in d.Npcs)
+            {
+                if (npc.IsGate) continue; // already represented by the portal
+                float nx = x + (npc.X - wx0) * k, ny = y + (npc.Y - wy0) * k;
+                Color nc = Color.FromArgb(npc.AccentArgb);
+                if (npc.IsShop || npc.IsPromote || npc.IsPetGift)
+                    MapMarks.Diamond(g, _res, nx, ny, 3.8f, nc, Color.FromArgb(240, 15, 20, 25));
+                else MapMarks.Dot(g, _res, nx, ny, 2.8f, nc, Color.FromArgb(240, 15, 20, 25));
+            }
             Entity me = s.World.Self;
             // 아이템 -> 죽은 몬스터 -> 산 몬스터 -> 동료 순으로 그려 중요한 것이 위에 온다
             for (int pass = 0; pass < 4; ++pass)
@@ -135,13 +155,13 @@ namespace GameViewer.App.Render
                 g.FillEllipse(_res.Brush(70, 255, 232, 90), cx - glow, cy - glow, glow * 2, glow * 2);
                 PointF[] arrow = new PointF[]
                 {
-                    new PointF(cx + fx * 6.6f, cy + fy * 6.6f),
+                    new PointF(cx + fx * 8f, cy + fy * 8f),
                     new PointF(cx - fx * 4.2f + px * 4.4f, cy - fy * 4.2f + py * 4.4f),
                     new PointF(cx - fx * 1.8f, cy - fy * 1.8f),
                     new PointF(cx - fx * 4.2f - px * 4.4f, cy - fy * 4.2f - py * 4.4f),
                 };
                 using (Pen o = new Pen(Color.FromArgb(235, 40, 26, 0), 2.6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(o, arrow);
-                g.FillPolygon(_res.Brush(255, 255, 236, 96), arrow);
+                g.FillPolygon(_res.Brush(255, 255, 240, 170), arrow);
                 using (Pen hi = new Pen(Color.FromArgb(230, 255, 255, 220), 1f) { LineJoin = LineJoin.Round }) g.DrawPolygon(hi, arrow);
             }
 
@@ -153,14 +173,13 @@ namespace GameViewer.App.Render
                 {
                     float mx, my; me.PosAt(now, out mx, out my);
                     float pcx = x + (mx - wx0) * k, pcy = y + (my - wy0) * k;
-                    for (int i = 0; i < 2; ++i)
                     {
-                        float ph = ((now + i * 1100) % 2200) / 2200f, rr = 4f + 30f * ph;
+                        float ph = (now % 2200) / 2200f, rr = 4f + 30f * ph;
                         g.DrawEllipse(_res.Pen((int)(150 * (1f - ph)), 255, 236, 120, 1.4f), pcx - rr, pcy - rr, rr * 2f, rr * 2f);
                     }
                 }
                 float st2 = (now % 7000) / 7000f;
-                if (st2 < 0.3f)
+                if (st2 < 0.3f && d.Map == null)
                 {
                     float f = st2 / 0.3f, sw = w * 0.22f, sxp = x - sw + (w + sw * 2f) * f, al = (float)Math.Sin(f * Math.PI);
                     PointF[] band = { new PointF(sxp, y + h), new PointF(sxp + sw, y + h), new PointF(sxp + sw + h * 0.5f, y), new PointF(sxp + h * 0.5f, y) };
@@ -169,30 +188,108 @@ namespace GameViewer.App.Render
                 g.Restore(fs);
             }
 
-            // 글자 칩: 존 이름(왼쪽 위), 내 좌표(오른쪽 위)
-            Chip(g, ZoneTheme.NameOf(s.ZoneId), x + 6f, y + 6f, false, Color.FromArgb(240, 246, 232, 186), pal.Accent);
+            g.Restore(markers);
+
+            // Information lives outside the clickable terrain rectangle.
+            RectangleF panel = HudRenderer.MiniMapPanelRect(mr);
+            float row = HudRenderer.MiniMapHeader, right = panel.Right - 6f;
+            DrawInfoBand(g, new RectangleF(panel.X, panel.Y, panel.Width, HudRenderer.MiniMapHeader));
+            float titleX = panel.X + MapButton.Inset + MapButton.Size + 4f;
+            // WeatherLabel is the existing scene's combined time/weather label.
+            // Clear daytime is represented by null when weather is enabled.
+            string label = v.WeatherLabel ?? "";
+            string tod = label.Contains("밤") ? "밤" : label.Contains("해질녘") ? "해질녘" : "낮";
+            string weather = label.Replace("해질녘", "").Replace("밤", "").Replace("·", "").Trim();
+            if (weather.Length == 0) weather = "맑음";
+            float coordRight = right;
+            if (v.Settings.WeatherOn)
+            {
+                float cy = panel.Y + row * 0.5f;
+                float textWidth = g.MeasureString(weather, _res.Small).Width + 4f;
+                bool showText = right - titleX >= textWidth + 100f;
+                float wx = right - (showText ? textWidth : 0f) - 9f;
+                float tx = wx - 23f;
+                DrawStatusIcon(g, tx, cy, tod);
+                DrawStatusIcon(g, wx, cy, weather);
+                if (showText)
+                    g.DrawString(weather, _res.Small, _res.Brush(Color.FromArgb(245, 218, 232, 238)), new RectangleF(wx + 10f, panel.Y, textWidth, row), _res.Center);
+                coordRight = tx - 10f;
+                if (v.MouseY >= panel.Y && v.MouseY < panel.Y + row && v.MouseX >= tx - 10f && v.MouseX <= right)
+                {
+                    string tip = tod + " · " + weather;
+                    float tw = g.MeasureString(tip, _res.Small).Width + 16f;
+                    RectangleF tr = new RectangleF(Math.Max(0f, right - tw), Math.Max(0f, panel.Y - 27f), tw, 23f);
+                    DrawInfoBand(g, tr);
+                    g.DrawString(tip, _res.Small, _res.Brush(Color.FromArgb(245, 218, 232, 238)), tr, _res.Center);
+                }
+            }
             if (me != null)
             {
                 float mx, my; me.PosAt(now, out mx, out my);
-                Chip(g, ((int)mx).ToString() + ", " + ((int)my).ToString(), x + w - 6f, y + 6f, true, Color.FromArgb(235, 214, 226, 214), pal.Accent);
+                Chip(g, ((int)mx).ToString() + ", " + ((int)my).ToString(), titleX, panel.Y, false, Color.FromArgb(245, 218, 232, 238), coordRight - titleX, row);
             }
-            if (v.WeatherLabel != null) _res.OutlinedText(g, v.WeatherLabel, _res.Small, Color.FromArgb(225, 204, 228, 255), x + 7f, y + h - 18f, _left);
-            if (v.BgmLabel != null) _res.OutlinedText(g, "♪ " + v.BgmLabel, _res.Small, Color.FromArgb(205, 218, 238, 255), x + w - 6f, y + h - 18f, _right);
         }
 
-        // ------------------------------------------------------------------ 작은 도형
-
-        /// <summary>작은 글자 칩. right 이면 (x, y)가 칩의 오른쪽 위 모서리다.</summary>
-        private void Chip(IGfx g, string text, float x, float y, bool right, Color textColor, Color accent)
+        private void DrawStatusIcon(IGfx g, float x, float y, string state)
         {
-            float tw = g.MeasureString(text, _res.Small).Width, cw = tw + 12f, ch = 16f;
-            float cx = right ? x - cw : x;
-            using (GraphicsPath p = P.RoundPath(cx, y, cw, ch, 8f))
+            Color c = Color.FromArgb(245, 239, 198, 104);
+            if (state == "밤")
             {
-                g.FillPath(_res.Brush(150, 6, 10, 16), p);
-                g.DrawPath(_res.Pen(Color.FromArgb(120, accent), 1f), p);
+                g.FillEllipse(_res.Brush(Color.FromArgb(245, 184, 209, 245)), x - 7f, y - 7f, 14f, 14f);
+                g.FillEllipse(_res.Brush(245, 22, 32, 42), x - 1f, y - 8f, 12f, 12f);
             }
-            g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y, cw, ch + 1f), _res.Center);
+            else if (state == "낮" || state == "맑음" || state == "해질녘")
+            {
+                if (state == "해질녘") c = Color.FromArgb(245, 255, 155, 91);
+                g.FillEllipse(_res.Brush(c), x - 4f, y - 4f, 8f, 8f);
+                for (int i = 0; i < 8; ++i)
+                {
+                    double a = i * Math.PI / 4;
+                    float dx = (float)Math.Cos(a), dy = (float)Math.Sin(a);
+                    g.DrawLine(_res.Pen(c, 1.2f), x + dx * 6f, y + dy * 6f, x + dx * 8f, y + dy * 8f);
+                }
+            }
+            else
+            {
+                c = state.Contains("모래") ? Color.FromArgb(245, 218, 183, 125) : Color.FromArgb(245, 174, 205, 230);
+                g.FillEllipse(_res.Brush(c), x - 8f, y - 4f, 10f, 7f);
+                g.FillEllipse(_res.Brush(c), x - 3f, y - 7f, 10f, 10f);
+                g.FillEllipse(_res.Brush(c), x + 1f, y - 3f, 8f, 6f);
+                for (int i = -1; i <= 1; ++i)
+                {
+                    float px = x + i * 5f;
+                    if (state.Contains("눈")) g.FillEllipse(_res.Brush(c), px - 1f, y + 5f, 2f, 2f);
+                    else if (state == "비" || state == "폭풍") g.DrawLine(_res.Pen(c, 1.3f), px, y + 4f, px - 2f, y + 8f);
+                    else g.DrawLine(_res.Pen(c, 1.2f), x - 7f, y + 5f + i * 2f, x + 7f, y + 5f + i * 2f);
+                }
+            }
+        }
+
+        private void DrawInfoBand(IGfx g, RectangleF r)
+        {
+            using (GraphicsPath p = P.RoundPath(r.X, r.Y, r.Width, r.Height, 5f))
+            {
+                g.FillPath(_res.Brush(245, 22, 32, 42), p);
+                g.DrawPath(_res.Pen(220, 181, 153, 103, 1f), p);
+            }
+        }
+
+        private void Chip(IGfx g, string text, float x, float y, bool right, Color textColor, float maxWidth, float ch)
+        {
+            if (string.IsNullOrEmpty(text) || maxWidth < 20f) return;
+            float available = maxWidth - 12f;
+            if (g.MeasureString(text, _res.Small).Width > available)
+            {
+                string suffix = "…";
+                if (g.MeasureString(suffix, _res.Small).Width > available) return;
+                int length = text.Length;
+                while (length > 0 && g.MeasureString(text.Substring(0, length) + suffix, _res.Small).Width > available) --length;
+                if (length > 0 && char.IsHighSurrogate(text[length - 1])) --length;
+                text = text.Substring(0, length) + suffix;
+            }
+            float cw = Math.Min(maxWidth, g.MeasureString(text, _res.Small).Width + 12f);
+            float cx = right ? x - cw : x;
+            g.DrawString(text, _res.Small, _res.Brush(textColor), new RectangleF(cx, y, cw, ch), _res.Center);
         }
 
         // ------------------------------------------------------------------ 한 번만 그리는 바탕
@@ -227,7 +324,7 @@ namespace GameViewer.App.Render
             using (GraphicsPath mp = P.RoundPath(x, y, w, h, 8f))
             {
                 GfxState st = g.Save();
-                g.SetClip(mp, CombineMode.Replace);
+                g.SetClip(mp, CombineMode.Intersect);
 
                 // 바탕: 왼쪽 위가 밝고 오른쪽 아래가 어두운 그라데이션
                 using (LinearGradientBrush bg = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Col.Light(pal.Bg, 0.12f), Col.Dark(pal.Bg, 0.28f), LinearGradientMode.ForwardDiagonal))
@@ -264,12 +361,12 @@ namespace GameViewer.App.Render
                     BlockRow b = d.Blocks[i];
                     if (b.IsCircle)
                     {
-                        float r = Math.Max(1.8f, b.R * k);
+                        float r = Math.Max(d.Map != null ? 0.45f : 1.8f, b.R * k);
                         float cx = x + (b.X - wx0) * k, cy = y + (b.Y - wy0) * k;
-                        g.FillEllipse(_res.Brush(70, 0, 0, 0), cx - r + 0.8f, cy - r + 1.2f, r * 2, r * 2);
-                        g.FillEllipse(_res.Brush(pal.Tree), cx - r, cy - r, r * 2, r * 2);
-                        g.FillEllipse(_res.Brush(Color.FromArgb(110, Col.Light(pal.Tree, 0.6f))), cx - r * 0.62f, cy - r * 0.7f, r * 1.0f, r * 0.85f);
-                        g.DrawEllipse(_res.Pen(Color.FromArgb(150, Col.Dark(pal.Tree, 0.55f)), 1f), cx - r, cy - r, r * 2, r * 2);
+                        if (d.Map == null) g.FillEllipse(_res.Brush(70, 0, 0, 0), cx - r + 0.8f, cy - r + 1.2f, r * 2, r * 2);
+                        g.FillEllipse(_res.Brush(Color.FromArgb(d.Map != null ? 110 : 255, pal.Tree)), cx - r, cy - r, r * 2, r * 2);
+                        if (d.Map == null) g.FillEllipse(_res.Brush(Color.FromArgb(110, Col.Light(pal.Tree, 0.6f))), cx - r * 0.62f, cy - r * 0.7f, r * 1.0f, r * 0.85f);
+                        if (d.Map == null) g.DrawEllipse(_res.Pen(Color.FromArgb(150, Col.Dark(pal.Tree, 0.55f)), 1f), cx - r, cy - r, r * 2, r * 2);
                     }
                     else
                     {
@@ -298,7 +395,7 @@ namespace GameViewer.App.Render
                     using (PathGradientBrush pb = new PathGradientBrush(vp))
                     {
                         pb.CenterColor = Color.FromArgb(0, 0, 0, 0);
-                        pb.SurroundColors = new Color[] { Color.FromArgb(96, 0, 0, 0) };
+                        pb.SurroundColors = new Color[] { Color.FromArgb(28, 0, 0, 0) };
                         g.FillPath(pb, vp);
                     }
                 }
@@ -309,47 +406,21 @@ namespace GameViewer.App.Render
 
                 // 가장자리 어둠(비네트)과 위쪽 유리빛: 지도가 안쪽으로 모여 보이고 판이 입체적으로 보인다
                 const float Vg = 30f;
-                VGrad(g, new RectangleF(x, y, w, Vg), Color.FromArgb(120, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 90f);
-                VGrad(g, new RectangleF(x, y + h - Vg, w, Vg), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(120, 0, 6, 14), 90f);
-                VGrad(g, new RectangleF(x, y, Vg, h), Color.FromArgb(100, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 0f);
-                VGrad(g, new RectangleF(x + w - Vg, y, Vg, h), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(100, 0, 6, 14), 0f);
+                VGrad(g, new RectangleF(x, y, w, Vg), Color.FromArgb(76, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 90f);
+                VGrad(g, new RectangleF(x, y + h - Vg, w, Vg), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(76, 0, 6, 14), 90f);
+                VGrad(g, new RectangleF(x, y, Vg, h), Color.FromArgb(60, 0, 6, 14), Color.FromArgb(0, 0, 6, 14), 0f);
+                VGrad(g, new RectangleF(x + w - Vg, y, Vg, h), Color.FromArgb(0, 0, 6, 14), Color.FromArgb(60, 0, 6, 14), 0f);
                 VGrad(g, new RectangleF(x, y, w, h * 0.38f), Color.FromArgb(34, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
                 g.Restore(st);
             }
 
             // 테두리: 금속 + 안쪽 어두운 선 + 네 모서리 장식
             using (GraphicsPath op = P.RoundPath(x - 1f, y - 1f, w + 2f, h + 2f, 9f))
-            using (LinearGradientBrush eb = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Color.FromArgb(255, 240, 212, 134), Color.FromArgb(255, 118, 82, 32), LinearGradientMode.Vertical))
+            using (LinearGradientBrush eb = GfxBrush.Linear(new RectangleF(x, y, w, h + 1f), Color.FromArgb(255, 241, 221, 177), Color.FromArgb(255, 128, 98, 61), LinearGradientMode.Vertical))
             using (Pen ep = new Pen(eb, 3f))
                 g.DrawPath(ep, op);
             using (GraphicsPath ip = P.RoundPath(x + 1.2f, y + 1.2f, w - 2.4f, h - 2.4f, 7f))
                 g.DrawPath(_res.Pen(160, 0, 0, 0, 1.2f), ip);
-            using (GraphicsPath hp = P.RoundPath(x - 2.2f, y - 2.2f, w + 4.4f, h + 4.4f, 10f))
-                g.DrawPath(_res.Pen(70, 255, 246, 214, 1f), hp);
-            using (GraphicsPath op2 = P.RoundPath(x - 4.2f, y - 4.2f, w + 8.4f, h + 8.4f, 12f))
-                g.DrawPath(_res.Pen(110, 214, 176, 96, 1f), op2);                                            // 바깥 가는 금선(이중 테)
-            using (GraphicsPath op3 = P.RoundPath(x - 5.4f, y - 5.4f, w + 10.8f, h + 10.8f, 13f))
-                g.DrawPath(_res.Pen(120, 0, 0, 0, 1f), op3);
-            for (int i = 0; i < 4; ++i)                                                                     // 네 모서리: 금 ㄱ자 장식 + 붉은 보석
-            {
-                float dxs = (i & 1) == 0 ? 1f : -1f, dys = (i & 2) == 0 ? 1f : -1f;
-                float px = (i & 1) == 0 ? x - 3.2f : x + w + 3.2f, py = (i & 2) == 0 ? y - 3.2f : y + h + 3.2f;
-                g.DrawLine(_res.Pen(210, 36, 22, 6, 4.2f), px, py + dys * 16f, px, py);
-                g.DrawLine(_res.Pen(210, 36, 22, 6, 4.2f), px, py, px + dxs * 16f, py);
-                g.DrawLine(_res.Pen(255, 238, 204, 112, 2.2f), px, py + dys * 15f, px, py);
-                g.DrawLine(_res.Pen(255, 238, 204, 112, 2.2f), px, py, px + dxs * 15f, py);
-                g.FillEllipse(_res.Brush(255, 70, 46, 14), px - 4f, py - 4f, 8f, 8f);
-                g.FillEllipse(_res.Brush(255, 244, 214, 128), px - 3.2f, py - 3.2f, 6.4f, 6.4f);
-                g.FillEllipse(_res.Brush(255, 206, 48, 56), px - 1.9f, py - 1.9f, 3.8f, 3.8f);
-                g.FillEllipse(_res.Brush(200, 255, 255, 255), px - 1.2f, py - 1.4f, 1.3f, 1.3f);
-            }
-            float mxm = x + w / 2f, mym = y + h;                                                            // 위/아래 가운데의 금 마름모
-            foreach (float yy in new[] { y - 3.2f, y + h + 3.2f })
-            {
-                PointF[] dm = { new PointF(mxm, yy - 4.4f), new PointF(mxm + 6f, yy), new PointF(mxm, yy + 4.4f), new PointF(mxm - 6f, yy) };
-                g.FillPolygon(_res.Brush(255, 70, 46, 14), new PointF[] { new PointF(mxm, yy - 5.4f), new PointF(mxm + 7.2f, yy), new PointF(mxm, yy + 5.4f), new PointF(mxm - 7.2f, yy) });
-                g.FillPolygon(_res.Brush(255, 244, 214, 128), dm);
-            }
         }
 
         private void PaintGate(IGfx g, GameData d, ZoneGate gt, float x, float y, float w, float h, float k)

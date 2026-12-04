@@ -19,6 +19,11 @@ namespace Core.Ui
         public const int MaxToasts = 4;
 
         public float Width = 1280, Height = 720;
+        public float Scale { get; private set; } = 1f;
+        public float DockScale { get; private set; } = 1f;
+        public float TrackerScale { get; private set; } = 1f;
+        public float DockWidth => Width * Scale / DockScale;
+        public float TrackerWidth => Width * Scale / TrackerScale;
         public readonly UiContext Ctx = new UiContext();
         /// <summary>창 id 별로 기억한 위치(창을 끌어 옮긴 뒤 다시 열면 그 자리에 열린다). 설정 파일에 저장해 둘 수 있다.</summary>
         public readonly Dictionary<string, UiPoint> WindowPositions = new Dictionary<string, UiPoint>();
@@ -43,10 +48,38 @@ namespace Core.Ui
         public int OpenCount { get { return _wins.Count; } }
         public IList<UiWindow> Windows { get { return _wins.AsReadOnly(); } }
 
-        public void Resize(float w, float h)
+        public void Resize(float w, float h, int uiScalePercent = 100, int dockPercent = 115, int trackerPercent = 100)
         {
-            Width = w; Height = h;
-            for (int i = 0; i < _wins.Count; ++i) Clamp(_wins[i]);
+            if (!float.IsFinite(w) || !float.IsFinite(h) || w <= 0 || h <= 0) return;
+            float scale = Math.Clamp(Math.Min(w / 1920f, h / 1080f), 0.65f, 2f);
+            DockScale = Math.Min(scale * Math.Clamp(dockPercent, 100, 150) / 100f, Math.Min(w / 760f, h / 680f));
+            TrackerScale = Math.Min(scale * Math.Clamp(trackerPercent, 100, 150) / 100f, Math.Min(w / 760f, h / 680f));
+            scale *= Math.Clamp(uiScalePercent, 100, 150) / 100f;
+            // Keep standard tall/wide windows accessible even on small displays.
+            scale = Math.Min(scale, Math.Min(w / 760f, h / 680f));
+            float width = w / scale, height = h / scale;
+            if (Width == width && Height == height && Scale == scale) return;
+            float px = Ctx.PointerX * Scale, py = Ctx.PointerY * Scale;
+            float oldWidth = Width, oldHeight = Height;
+            Scale = scale; Width = width; Height = height;
+            Ctx.PointerX = px / Scale; Ctx.PointerY = py / Scale;
+            for (int i = 0; i < _wins.Count; ++i)
+            {
+                UiWindow win = _wins[i];
+                UiRect r = win.Bounds;
+                if (win != _dragWin)
+                {
+                    float x = Reposition(r.X, r.W, oldWidth, Width, win.Modal);
+                    float y = Reposition(r.Y, r.H, oldHeight, Height, win.Modal);
+                    win.Bounds = new UiRect(x, y, r.W, r.H);
+                }
+                Clamp(win);
+            }
+            if (_dragWin != null)
+            {
+                _dragDx = Ctx.PointerX - _dragWin.Bounds.X;
+                _dragDy = Ctx.PointerY - _dragWin.Bounds.Y;
+            }
         }
 
         // ------------------------------------------------------------------ 창 열고 닫기
@@ -130,16 +163,31 @@ namespace Core.Ui
             return false;
         }
 
+        private static float Reposition(float pos, float size, float oldExtent, float newExtent, bool center)
+        {
+            float room = newExtent - size;
+            if (center || room <= 0) return Math.Max(0, room / 2);
+            float oldRoom = oldExtent - size;
+            float fraction = oldRoom > 0 && float.IsFinite(pos) ? Math.Clamp(pos / oldRoom, 0f, 1f) : 0.5f;
+            return room * fraction;
+        }
+
         private void Clamp(UiWindow w)
         {
             float x = w.Bounds.X, y = w.Bounds.Y;
-            x = Math.Max(-w.Bounds.W + 80, Math.Min(Width - 80, x));            // 제목줄이 화면 안에 조금은 남게
-            y = Math.Max(0, Math.Min(Height - UiWindow.TitleH, y));
+            // Keep the entire window visible whenever it fits. Oversized windows
+            // retain horizontal panning and access to their title bar.
+            if (!float.IsFinite(x)) x = 0;
+            if (!float.IsFinite(y)) y = 0;
+            x = w.Bounds.W <= Width ? Math.Clamp(x, 0, Width - w.Bounds.W)
+                : Math.Clamp(x, Width - w.Bounds.W, 0);
+            y = w.Bounds.H <= Height ? Math.Clamp(y, 0, Height - w.Bounds.H)
+                : Math.Clamp(y, Height - w.Bounds.H, 0);
             w.Bounds = new UiRect(x, y, w.Bounds.W, w.Bounds.H);
         }
 
         /// <summary>이 좌표가 열린 창 위인가(게임 월드를 가리키는지 판단할 때).</summary>
-        public bool IsOverWindow(float x, float y) { return WindowAt(x, y) != null; }
+        public bool IsOverWindow(float x, float y) { return WindowAt(x / Scale, y / Scale) != null; }
 
         private UiWindow Modal()
         {
@@ -163,19 +211,20 @@ namespace Core.Ui
 
         public bool PointerDown(float x, float y, int button)
         {
+            x /= Scale; y /= Scale;
             Ctx.PointerX = x; Ctx.PointerY = y;
             UiWindow modal = Modal();
             UiWindow top = WindowAt(x, y);
             if (modal != null && top != modal) return true;                   // 모달 밖 클릭은 삼킨다
             if (top == null)
             {
-                if (Dock.HandleAt(x, y, Width)) { if (button == 0) Dock.HandleDown = true; return true; }
-                int d = button == 0 ? Dock.IndexAt(x, y, Width) : -1;
+                if (Dock.HandleAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth)) { if (button == 0) Dock.HandleDown = true; return true; }
+                int d = button == 0 ? Dock.IndexAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth) : -1;
                 if (d >= 0) { Dock.Down = d; if (Dock.OnPress != null) Dock.OnPress(d); return true; }
-                if (Dock.IndexAt(x, y, Width) >= 0) return true;
-                if (modal == null && Tracker.Contains(x, y, Width))
+                if (Dock.IndexAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth) >= 0) return true;
+                if (modal == null && Tracker.Contains(x * Scale / TrackerScale, y * Scale / TrackerScale, TrackerWidth))
                 {
-                    if (button == 0) Tracker.Down = Tracker.HitAt(x, y, Width);
+                    if (button == 0) Tracker.Down = Tracker.HitAt(x * Scale / TrackerScale, y * Scale / TrackerScale, TrackerWidth);
                     return true;                                                    // 추적창 위의 클릭은 게임으로 새지 않는다
                 }
                 return false;
@@ -203,6 +252,7 @@ namespace Core.Ui
 
         public bool PointerMove(float x, float y)
         {
+            x /= Scale; y /= Scale;
             Ctx.PointerX = x; Ctx.PointerY = y;
             if (_dragWin != null)
             {
@@ -215,15 +265,16 @@ namespace Core.Ui
             UiWindow top = WindowAt(x, y);
             if (modal != null && top != modal) top = null;
             Ctx.Hover = top == null ? null : (top.HitTest(x, y) ?? top);
-            Dock.Hover = top == null && modal == null && _drag == null ? Dock.IndexAt(x, y, Width) : -1;
-            Dock.HandleHover = top == null && modal == null && _drag == null && Dock.HandleAt(x, y, Width);
+            Dock.Hover = top == null && modal == null && _drag == null ? Dock.IndexAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth) : -1;
+            Dock.HandleHover = top == null && modal == null && _drag == null && Dock.HandleAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth);
             Dock.NoteHover(Ctx.NowMs);
-            Tracker.HoverLine = top == null && modal == null && _drag == null && Dock.Hover < 0 ? Tracker.HitAt(x, y, Width) : -2;
+            Tracker.HoverLine = top == null && modal == null && _drag == null && Dock.Hover < 0 ? Tracker.HitAt(x * Scale / TrackerScale, y * Scale / TrackerScale, TrackerWidth) : -2;
             return top != null || _drag != null || _capture != null || Dock.Hover >= 0 || Dock.HandleHover || Dock.HandleDown || Dock.Down >= 0 || Tracker.HoverLine != -2 || Tracker.Down != -2;
         }
 
         public bool PointerUp(float x, float y, int button)
         {
+            x /= Scale; y /= Scale;
             Ctx.PointerX = x; Ctx.PointerY = y;
             if (_dragWin != null)
             {
@@ -234,19 +285,19 @@ namespace Core.Ui
             if (Tracker.Down != -2)
             {
                 int t = Tracker.Down; Tracker.Down = -2;
-                if (Modal() == null && WindowAt(x, y) == null && Tracker.HitAt(x, y, Width) == t) Tracker.Click(t);          // 누른 곳에서 떼야 눌린 것이다
+                if (Modal() == null && WindowAt(x, y) == null && Tracker.HitAt(x * Scale / TrackerScale, y * Scale / TrackerScale, TrackerWidth) == t) Tracker.Click(t);          // 누른 곳에서 떼야 눌린 것이다
                 return true;
             }
             if (Dock.HandleDown)
             {
                 Dock.HandleDown = false;
-                if (Modal() == null && WindowAt(x, y) == null && Dock.HandleAt(x, y, Width)) Dock.Toggle();
+                if (Modal() == null && WindowAt(x, y) == null && Dock.HandleAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth)) Dock.Toggle();
                 return true;
             }
             if (Dock.Down >= 0)
             {
                 int d = Dock.Down; Dock.Down = -1;
-                if (Modal() == null && WindowAt(x, y) == null && Dock.IndexAt(x, y, Width) == d && Dock.Items[d].Click != null) { Dock.NoteClick(d, Ctx.NowMs); Dock.Items[d].Click(); }
+                if (Modal() == null && WindowAt(x, y) == null && Dock.IndexAt(x * Scale / DockScale, y * Scale / DockScale, DockWidth) == d && Dock.Items[d].Click != null) { Dock.NoteClick(d, Ctx.NowMs); Dock.Items[d].Click(); }
                 return true;
             }
             UiWidget cap = _capture;
@@ -279,6 +330,7 @@ namespace Core.Ui
 
         public bool Wheel(float x, float y, int delta)
         {
+            x /= Scale; y /= Scale;
             UiWindow modal = Modal();
             UiWindow top = WindowAt(x, y);
             if (modal != null && top != modal) return true;
@@ -327,6 +379,13 @@ namespace Core.Ui
 
         public void Toast(string text, int argb = UiTheme.Text)
         {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (_toasts.Count > 0)
+            {
+                ToastItem last = _toasts[_toasts.Count - 1];
+                if (last.Text == text && last.Argb == argb && Ctx.NowMs - last.Start < 500)
+                    return;
+            }
             if (_toasts.Count >= MaxToasts) _toasts.RemoveAt(0);
             _toasts.Add(new ToastItem { Text = text, Argb = argb, Start = Ctx.NowMs });
         }
@@ -372,9 +431,20 @@ namespace Core.Ui
 
         public void Draw(IUiCanvas c)
         {
+            if (Scale == 1f) { DrawLogical(c); return; }
+            c.PushScale(Scale, 0, 0);
+            try { DrawLogical(c); }
+            finally { c.PopScale(); }
+        }
+
+        private void DrawLogical(IUiCanvas c)
+        {
             long now = Ctx.NowMs;
-            Dock.Draw(c, Width, now);
-            Tracker.Draw(c, Width);
+            c.PushScale(DockScale / Scale, 0, 0);
+            try { Dock.Draw(c, DockWidth, now); } finally { c.PopScale(); }
+            c.PushScale(TrackerScale / Scale, 0, 0);
+            try { Tracker.Draw(c, TrackerWidth); } finally { c.PopScale(); }
+            Ctx.FrontWindow = _wins.Count == 0 ? null : _wins[_wins.Count - 1];
             for (int i = 0; i < _wins.Count; ++i)
             {
                 UiWindow w = _wins[i];
@@ -387,8 +457,8 @@ namespace Core.Ui
                     UiRect r = w.AbsBounds;
                     c.PushScale(0.94f + 0.06f * e, r.CenterX, r.CenterY);
                 }
-                w.Draw(c, Ctx);
-                if (anim) c.PopScale();
+                try { w.Draw(c, Ctx); }
+                finally { if (anim) c.PopScale(); }
             }
             DrawDragGhost(c);
             DrawTooltip(c);
@@ -408,66 +478,79 @@ namespace Core.Ui
         {
             UiTooltip tip = _tip;
             if (tip == null || tip.Lines.Count == 0) return;
-            const float pad = 9, maxW = 260;
+            const float pad = 12;
+            if (Width <= 2 * pad + 8 || Height <= 2 * pad + 8) return;
+            float maxW = Math.Min(330, Width - 2 * pad - 8);
             float w = 0, h = 0;
             float[] hs = new float[tip.Lines.Count];
             for (int i = 0; i < tip.Lines.Count; ++i)
             {
                 UiTipLine l = tip.Lines[i];
                 float lw, lh;
-                c.Measure(l.Text, new UiTextStyle(l.Size, l.Argb, UiAlign.Left, i == 0, l.Wrap), maxW, out lw, out lh);
+                c.Measure(l.Text, new UiTextStyle(l.Size * 1.15f, l.Argb, UiAlign.Left, i == 0, l.Wrap), maxW, out lw, out lh);
                 if (lw > maxW) lw = maxW;
-                w = Math.Max(w, lw); hs[i] = lh + 2; h += hs[i];
+                w = Math.Max(w, lw); hs[i] = lh + 4; h += hs[i];
             }
-            w += pad * 2; h += pad * 2 - 2;
+            w += pad * 2; h = Math.Min(Height - 8, h + pad * 2 - 2);
             float x = Ctx.PointerX + 18, y = Ctx.PointerY + 20;
             if (x + w > Width - 4) x = Ctx.PointerX - w - 12;
             if (y + h > Height - 4) y = Ctx.PointerY - h - 12;
-            x = Math.Max(4, x); y = Math.Max(4, y);
+            x = Math.Clamp(x, 4, Width - w - 4); y = Math.Clamp(y, 4, Height - h - 4);
             UiRect r = new UiRect(x, y, w, h);
             c.Fill(r.Offset(3, 4), unchecked((int)0x60000000), 8);
-            c.Panel(r, UiTheme.Accent);
+            c.Gradient(r, UiTheme.SurfaceRaised, UiTheme.SurfaceInset, 8);
+            c.Stroke(r, UiTheme.BorderMetal, 1.2f, 8);
+            c.PushClip(r.Inset(pad, pad, pad, pad));
             float cy = y + pad;
             for (int i = 0; i < tip.Lines.Count; ++i)
             {
                 UiTipLine l = tip.Lines[i];
-                c.Text(l.Text, new UiRect(x + pad, cy, w - pad * 2 + 2, hs[i]), new UiTextStyle(l.Size, l.Argb, UiAlign.Left, i == 0, l.Wrap));
+                c.Text(l.Text, new UiRect(x + pad, cy, w - pad * 2 + 2, hs[i]), new UiTextStyle(l.Size * 1.15f, l.Argb, UiAlign.Left, i == 0, l.Wrap));
                 cy += hs[i];
             }
+            c.PopClip();
         }
 
         private void DrawHint(IUiCanvas c)
         {
-            if (_hint.Length == 0) return;
+            if (_hint.Length == 0 || Width < 48 || Height < 80) return;
             long age = Ctx.NowMs - _hintStart;
             float a = age < 200 ? age / 200f : (age > _hintMs - HintFadeMs ? Math.Max(0f, (_hintMs - age) / (float)HintFadeMs) : 1f);
-            float textW = Math.Min(460f, Math.Max(200f, Width - 80f));
+            float textW = Math.Min(460f, Math.Max(1f, Width - 40f));
             System.Collections.Generic.List<string> lines = UiTextMetrics.Wrap(_hint, 13, textW);
-            float lh = UiTextMetrics.LineHeight(13), h = 34 + lines.Count * lh + 12, w = textW + 32;
+            float lh = UiTextMetrics.LineHeight(13), h = Math.Min(Height - 78, 34 + lines.Count * lh + 12), w = textW + 32;
             UiRect r = new UiRect((Width - w) / 2, 74 - (1 - a) * 6, w, h);
             c.Fill(r.Offset(0, 2), UiTheme.WithAlpha(unchecked((int)0x000000), (int)(90 * a)), 10);
-            c.Gradient(r, UiTheme.WithAlpha(unchecked((int)0x2A3040), (int)(235 * a)), UiTheme.WithAlpha(unchecked((int)0x10141C), (int)(235 * a)), 10);
+            c.Gradient(r, UiTheme.WithAlpha(UiTheme.SurfaceRaised, (int)(235 * a)), UiTheme.WithAlpha(UiTheme.SurfaceInset, (int)(235 * a)), 10);
             c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, (int)(200 * a)), 1.2f, 10);
             c.Text("도움말", new UiRect(r.X + 16, r.Y + 8, 120, 20), new UiTextStyle(12, UiTheme.WithAlpha(UiTheme.Gold, (int)(255 * a)), UiAlign.Left, true));
-            for (int i = 0; i < lines.Count; ++i)
+            c.PushClip(r);
+            for (int i = 0; i < lines.Count && 32 + (i + 1) * lh <= h; ++i)
                 c.Text(lines[i], new UiRect(r.X + 16, r.Y + 32 + i * lh, textW, lh), new UiTextStyle(13, UiTheme.WithAlpha(UiTheme.Text, (int)(255 * a))));
+            c.PopClip();
         }
 
         private void DrawToasts(IUiCanvas c)
         {
-            float y = Height - 150;
+            if (Width < 48 || Height < 40) return;
+            float y = Math.Max(8, Height - 150);
             for (int i = _toasts.Count - 1; i >= 0; --i)
             {
                 ToastItem t = _toasts[i];
                 long age = Ctx.NowMs - t.Start;
                 float a = age < 150 ? age / 150f : (age > ToastMs - 400 ? Math.Max(0, (ToastMs - age) / 400f) : 1f);
                 int al = (int)(255 * a);
-                float tw = UiTextMetrics.Width(t.Text, 14) + 40;
+                float tw = Math.Min(Width - 8, UiTextMetrics.Width(t.Text, 14) + 40);
+                if (y < 8) break;
+                int accent = t.Argb == UiTheme.Bad ? UiTheme.Bad :
+                    (t.Argb == UiTheme.Good || t.Argb == UiTheme.SuccessSoft ? UiTheme.SuccessSoft : UiTheme.Gold);
                 UiRect r = new UiRect((Width - tw) / 2, y - (1 - a) * 6, tw, 30);
                 c.Fill(r.Offset(0, 2), UiTheme.WithAlpha(unchecked((int)0x000000), (int)(90 * a)), 15);
-                c.Gradient(r, UiTheme.WithAlpha(unchecked((int)0x2A3040), (int)(235 * a)), UiTheme.WithAlpha(unchecked((int)0x10141C), (int)(235 * a)), 15);
-                c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, (int)(200 * a)), 1.4f, 15);
+                c.Gradient(r, UiTheme.WithAlpha(UiTheme.SurfaceRaised, (int)(235 * a)), UiTheme.WithAlpha(UiTheme.SurfaceInset, (int)(235 * a)), 15);
+                c.Stroke(r, UiTheme.WithAlpha(accent, (int)(200 * a)), 1.4f, 15);
+                c.PushClip(r.Inset(8, 0, 8, 0));
                 c.Text(t.Text, r, new UiTextStyle(14, UiTheme.WithAlpha(t.Argb, al), UiAlign.Center, true));
+                c.PopClip();
                 y -= 36;
             }
         }

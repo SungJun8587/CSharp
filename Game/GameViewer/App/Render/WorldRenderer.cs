@@ -108,6 +108,9 @@ namespace GameViewer.App.Render
         {
             _subT = System.Diagnostics.Stopwatch.GetTimestamp();
             WorldModel w = s.World;
+            _creatures.LocalHeroId = w.SelfId;
+            _creatures.WeaponTier = w.EquipKnown ? w.MyEquip[0] : 0;
+            _creatures.WeaponEnhance = w.EnhanceKnown && w.EquipKnown && w.MyEquip[0] > 0 ? w.EnhanceLevels[0] : 0;
             GameData d = s.Data;
 
             MapKind kind = ZoneTheme.Current;
@@ -166,6 +169,19 @@ namespace GameViewer.App.Render
                 for (int k = 0; k < _mapVisible.Count; ++k)
                 {
                     MapObject mo = Map.ObjectAt(_mapVisible[k]);
+                    // Ground contact must precede all depth-sorted actors and sprites.
+                    if (Map.HasFoundationAt(_mapVisible[k]))
+                    {
+                        bool shadowLocal = v.BeginLocal(mo.X, mo.Y);
+                        try { Map.DrawFoundationShadow(g, v, _mapVisible[k]); }
+                        finally { if (shadowLocal) v.EndLocal(); }
+                    }
+                    else if (Map.HasNaturalContactAt(_mapVisible[k]))
+                    {
+                        bool shadowLocal = v.BeginLocal(mo.X, mo.Y);
+                        try { Map.DrawNaturalContact(g, v, _mapVisible[k]); }
+                        finally { if (shadowLocal) v.EndLocal(); }
+                    }
                     Drawable dr = new Drawable(); dr.X = mo.X; dr.WY = mo.Y; dr.Y = mo.Y; dr.Kind = 4; dr.Index = _mapVisible[k]; _sorted.Add(dr);
                 }
             }
@@ -664,14 +680,31 @@ namespace GameViewer.App.Render
             for (int k = 0; k < _lightIdx.Count; ++k)
             {
                 MapObject o = Map.ObjectAt(_lightIdx[k]);
-                bool fire = o.Template == "campfire";
+                Map.Map.Templates.TryGetValue(o.Template, out var lightTemplate);
+                string sprite = lightTemplate?.Sprite ?? o.Template;
+                bool house = sprite.StartsWith("house_", StringComparison.Ordinal);
+                bool fire = sprite == "campfire" || o.Template == "campfire";
+                if (house && (night < .08f || v.Settings.Quality == GfxQuality.Low)) continue;
                 float flick = fire ? 0.82f + 0.18f * (float)Math.Sin(now / 95.0 + o.X * 1.7f) * (float)Math.Sin(now / 230.0 + o.Y) : 0.96f + 0.04f * (float)Math.Sin(now / 400.0 + o.X);
                 float strength = Math.Min(1f, (fire ? Math.Max(0.28f, night * 0.95f) : night * 0.9f) * flick);
                 if (strength <= 0.03f) continue;
                 bool loc = v.BeginLocal(o.X, o.Y);
                 float sx = v.ToScreenX(o.X), sy = v.ToScreenY(o.Y);
-                if (fire) _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(7.5f), v.Px(5.2f), strength);
-                else _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(5.6f), v.Px(4.4f), strength);
+                if (house && lightTemplate != null)
+                {
+                    float width = v.Px(lightTemplate.Width * o.Scale), height = v.Px(lightTemplate.Height * o.Scale);
+                    _fx.Glow(g, Color.FromArgb(255, 198, 118), sx, sy - height * .25f, width * .30f, height * .18f, strength * .28f);
+                }
+                else if (fire)
+                {
+                    _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(7.5f), v.Px(5.2f), strength);
+                    if (v.Settings.Quality == GfxQuality.High) _fx.Glow(g, Color.FromArgb(255, 211, 120), sx, sy - v.Px(0.9f), v.Px(2.2f), v.Px(1.6f), strength * .38f);
+                }
+                else
+                {
+                    _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(5.6f), v.Px(4.4f), strength);
+                    if (v.Settings.Quality == GfxQuality.High) _fx.Glow(g, Color.FromArgb(255, 198, 120), sx, sy, v.Px(3.6f), v.Px(1.5f), strength * .25f);
+                }
                 if (loc) v.EndLocal();
             }
         }
@@ -693,7 +726,7 @@ namespace GameViewer.App.Render
             }
             g.FillEllipse(_res.Brush((int)(Math.Min(255f, 34f * a)), r, gg, b), x - sw * 1.45f, y - sw * 0.5f, sw * 2.9f, sw * 1.0f);
             g.FillEllipse(_res.Brush((int)(Math.Min(255f, 54f * a)), r, gg, b), x - sw * 1.1f, y - sw * 0.37f, sw * 2.2f, sw * 0.74f);
-            g.FillEllipse(_res.Brush((int)(Math.Min(255f, 92f * a)), 0, 0, 0), x - sw * 0.72f, y - sw * 0.24f, sw * 1.44f, sw * 0.48f);
+            g.FillEllipse(_res.Brush((int)(Math.Min(255f, 112f * a)), 0, 0, 0), x - sw * 0.72f, y - sw * 0.24f, sw * 1.44f, sw * 0.48f);
         }
 
         /// <summary>

@@ -40,6 +40,7 @@ namespace GameViewer.Core.Ui
         /// <summary>그 부위에 갖고 있는 장비가 있는가(장신구 묶음은 어느 종류든).</summary>
         public bool Owns(int slot)
         {
+            if (slot < 0 || slot >= EnhanceNames.Slots) return false;
             if (slot < EquipNames.Slots) return EquipOwned[slot] != 0;
             foreach (byte b in AccOwned) if (b != 0) return true;
             return false;
@@ -96,6 +97,7 @@ namespace GameViewer.Core.Ui
         private readonly UiCheckbox _protect;
         private int _seen = -1, _sel;
         private long _nowMs;
+        private bool _pending;
 
         public EnhanceWindow(UiEnhance model, ItemCatalog catalog, IEnhanceBackend backend) : base(WindowId, "장비 강화", UiWindowSize.WideW, WinH)
         {
@@ -124,7 +126,8 @@ namespace GameViewer.Core.Ui
         {
             _nowMs = ctx.NowMs;
             bool changed = _backend.Pump();
-            if (changed || _seen != _m.Version) Refresh();
+            // 재료 보유량은 골드나 강화 레벨과 독립적으로 바뀔 수 있다.
+            if (changed || _seen != _m.Version || !_pending) Refresh();
         }
 
         // 업그레이드 탭의 줄 번호 -> (분류, 번호)
@@ -148,12 +151,18 @@ namespace GameViewer.Core.Ui
 
         private void Act()
         {
+            Refresh();
+            if (!_act.Enabled || _pending) return;
+            _pending = true;
+            _act.Enabled = false;
+            _act.Text = "처리 중...";
             if (UpgradeTab) { int c, i; Target(_sel, out c, out i); _backend.Upgrade(c, i, Report); }
             else _backend.Enhance(_sel, _protect.Checked && _protect.Visible, Report);
         }
 
         private void Report(UiResult r)
         {
+            _pending = false;
             UiManager mg = Manager;
             if (mg != null && r != null && r.Message.Length > 0) mg.Toast(r.Message, r.Ok ? UiTheme.Text : UiTheme.Bad);
             Refresh();
@@ -183,6 +192,7 @@ namespace GameViewer.Core.Ui
                 else _protect.Checked = false;
                 _act.Enabled = nx != null && _m.Owns(_sel) && _m.Count(nx.StoneItemId) >= nx.Stones && _m.Gold() >= nx.Gold && (!_protect.Checked || _m.Count(nx.ProtectItemId) > 0);
             }
+            if (_pending) { _act.Enabled = false; _act.Text = "처리 중..."; }
         }
 
         private static string Pct(uint permille) { return (permille / 10.0).ToString("0.#", CultureInfo.InvariantCulture) + "%"; }
@@ -214,7 +224,7 @@ namespace GameViewer.Core.Ui
         {
             c.Fill(bar.Offset(0, 1), unchecked((int)0x60000000), 5);
             c.Gradient(bar, unchecked((int)0xFF10141C), unchecked((int)0xFF1C2230), 5);
-            if (f > 0f) c.Gradient(new UiRect(bar.X + 1, bar.Y + 1, Math.Max(6, (bar.W - 2) * Math.Min(1f, f)), bar.H - 2), top, bot, 4);
+            if (f > 0f) c.Gradient(new UiRect(bar.X + 1, bar.Y + 1, (bar.W - 2) * Math.Min(1f, f), bar.H - 2), top, bot, 4);
             c.Stroke(bar, unchecked((int)0xA0C8A45A), 1f, 5);
         }
 
@@ -226,14 +236,14 @@ namespace GameViewer.Core.Ui
             _costDrawn = true;
             bool ok = have >= need;
             UiRect row = new UiRect(p.X + 12, y, p.W - 24, 36);
-            c.Gradient(row, unchecked((int)0x50303A52), unchecked((int)0x50181E2E), 6);
+            c.Gradient(row, unchecked((int)0xD0293542), unchecked((int)0xD017202B), 6);
             c.Stroke(row, ok ? unchecked((int)0x605E8F5E) : unchecked((int)0x80A04848), 1f, 6);
             UiRect ic = new UiRect(row.X + 4, row.Y + 4, 28, 28);
             c.Gradient(ic, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 6);
             c.Icon(kind, id, ic.Inflate(-2), 0);
             c.Stroke(ic, unchecked((int)0x50FFFFFF), 1f, 6);
             c.Text(name + " x" + need.ToString("N0", CultureInfo.InvariantCulture), new UiRect(row.X + 42, row.Y + 4, row.W - 160, 28), St(13, UiTheme.Text));
-            c.Text("보유 " + have.ToString("N0", CultureInfo.InvariantCulture), new UiRect(row.Right - 118, row.Y + 4, 110, 28), St(12, ok ? UiTheme.Good : UiTheme.Bad, UiAlign.Right, true));
+            c.Text((ok ? "보유 " + have.ToString("N0", CultureInfo.InvariantCulture) : "부족 " + (need - have).ToString("N0", CultureInfo.InvariantCulture)), new UiRect(row.Right - 118, row.Y + 4, 110, 28), St(12, ok ? UiTheme.Good : UiTheme.Bad, UiAlign.Right, true));
             y += 40;
         }
 
@@ -242,9 +252,9 @@ namespace GameViewer.Core.Ui
             base.DrawSelf(c, ctx);
             UiRect w = AbsBounds;
             UiRect p = new UiRect(w.X + UiWindowSize.Pad + ListW + 14, w.Y + ListY, PanelW, WinH - ListY - UiWindowSize.Pad);
-            c.Gradient(p, unchecked((int)0x60303A52), unchecked((int)0x60181E2E), 8);
+            c.Gradient(p, unchecked((int)0xE025303D), unchecked((int)0xE0131C26), 8);
             c.Gradient(new UiRect(p.X + 1, p.Y + 1, p.W - 2, 90), unchecked((int)0x22FFFFFF), 0, 7);
-            c.Stroke(p, unchecked((int)0x40FFFFFF), 1f, 8);
+            c.Stroke(p, unchecked((int)0xB8C5A570), 1.4f, 8);
             c.Icon(UiIconKind.Enhance, 0, new UiRect(p.Right - 48, p.Y + 6, 36, 36), 0);                       // 강화 아이콘(독 단추와 같은 그림)
             UiRect foot = new UiRect(p.X + 1, p.Bottom - FootH, p.W - 2, FootH - 1);                                      // 단추 줄: 어두운 바탕 + 금빛 구분선
             c.Gradient(foot, unchecked((int)0x30000000), unchecked((int)0x60000000), 7);
@@ -309,7 +319,7 @@ namespace GameViewer.Core.Ui
             {
                 UiRect chip = new UiRect(p.X + 14 + i * cw, top + 20, cw - 6, 54);
                 uint have = _m.Count(ids[i]);
-                c.Gradient(chip, unchecked((int)0x50303A52), unchecked((int)0x50181E2E), 7);
+                c.Gradient(chip, unchecked((int)0xD0293542), unchecked((int)0xD017202B), 7);
                 c.Stroke(chip, unchecked((int)0x40FFFFFF), 1f, 7);
                 UiRect ic = new UiRect(chip.X + 5, chip.Y + 5, 44, 44);
                 c.Gradient(ic, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 7);
@@ -361,9 +371,9 @@ namespace GameViewer.Core.Ui
             y += 24;
             Bar(c, new UiRect(p.X + 14, y, p.W - 28, 10), rate / 1000f, rate >= 700 ? unchecked((int)0xFF8BEA9A) : rate >= 400 ? unchecked((int)0xFFFFE27A) : unchecked((int)0xFFFF8A78), rate >= 700 ? unchecked((int)0xFF2E9A48) : rate >= 400 ? unchecked((int)0xFFC4811C) : unchecked((int)0xFFB03A2E));
             y += 18;
-            if (nx.PityStep > 0 && streak > 0) { c.Text("연속 실패 " + streak + "회 보정 +" + Pct(Math.Min(1000u, nx.PityStep * streak)), new UiRect(p.X + 14, y, p.W - 28, 16), St(12, UiTheme.Good)); y += 18; }
+            if (nx.PityStep > 0 && streak > 0) { c.Text("연속 실패 " + streak + "회 보정 +" + Pct((uint)Math.Min(1000UL, (ulong)nx.PityStep * streak)), new UiRect(p.X + 14, y, p.W - 28, 16), St(12, UiTheme.Good)); y += 18; }
             if (nx.PityGuarantee > 0) { c.Text("연속 실패 " + Math.Min(streak, nx.PityGuarantee) + " / " + nx.PityGuarantee + "회 에 성공 확정", new UiRect(p.X + 14, y, p.W - 28, 16), St(12, UiTheme.TextDim)); y += 18; }
-            c.Text("능력치 보너스 +" + Pct(_m.BonusOf(lv)) + " → +" + Pct(nx.Bonus), new UiRect(p.X + 14, y, p.W - 28, 16), St(12, UiTheme.Text));
+            c.Text("능력치 보너스 +" + Pct(_m.BonusOf(lv)) + " → +" + Pct(nx.Bonus), new UiRect(p.X + 14, y, p.W - 28, 16), St(12, nx.Bonus > _m.BonusOf(lv) ? UiTheme.Good : UiTheme.Text, UiAlign.Left, true));
             y += 20;
             string fail = nx.FailDown && lv > nx.Floor ? "실패하면 레벨 -1 (최저 +" + nx.Floor + "). 보호권으로 막을 수 있습니다." : nx.FailDown ? "+" + nx.Floor + " 아래로는 떨어지지 않습니다." : "실패해도 레벨이 내려가지 않습니다.";
             c.Text(fail, new UiRect(p.X + 14, y, p.W - 28, 16), St(12, nx.FailDown && lv > nx.Floor ? UiTheme.Bad : UiTheme.TextDim));
@@ -429,8 +439,8 @@ namespace GameViewer.Core.Ui
         {
             UiRect card = new UiRect(r.X + 2, r.Y + 3, r.W - 4, r.H - 6);
             bool picked = row == _sel;
-            c.Gradient(card, picked ? unchecked((int)0x80665220) : unchecked((int)0x60404A62), picked ? unchecked((int)0x70382A12) : unchecked((int)0x60202636), 7);
-            c.Stroke(card, picked ? UiTheme.Gold : unchecked((int)0x40FFFFFF), picked ? 2f : 1f, 7);
+            c.Gradient(card, picked ? unchecked((int)0xE0685337) : unchecked((int)0xD02B3744), picked ? unchecked((int)0xD0382C20) : unchecked((int)0xD017202B), 7);
+            c.Stroke(card, picked ? unchecked((int)0xFFF1D39A) : hover ? unchecked((int)0xB8C5A570) : unchecked((int)0x607C8995), picked ? 2f : 1f, 7);
             UiRect ib = new UiRect(card.X + 6, card.Y + 3, card.H - 6, card.H - 6);
             float tx = ib.Right + 8;
             if (UpgradeTab)

@@ -44,12 +44,12 @@ namespace GameViewer.App.Render
             AutoButtonState st = AutoButton.State(pilot != null ? pilot.Mode : PilotMode.Off, v.Rush);
             if (!_hasLast) { _last = st; _hasLast = true; }
             if (st != _last) { _last = st; _changeMs = now; }
-            bool hover = v.HasMouse && AutoButton.Hit(cx, cy, v.MouseX, v.MouseY);
+            bool hover = v.HasMouse && (HudFrame.Ready ? HudFrame.AutoHit(v, v.MouseX, v.MouseY) : AutoButton.Hit(cx, cy, v.MouseX, v.MouseY));
             long age = now - _changeMs;
             float pop = age >= 0 && age < PopMs ? (float)Math.Sin(Math.PI * age / PopMs) : 0f;
             float baseR = AutoButton.Radius;
             if (HudFrame.Ready) { float fcx, fcy; HudFrame.Auto(v, out fcx, out fcy, out baseR); }          // 틀 그림이 있으면 그 구멍 크기에 맞춘다
-            float k = 1f + 0.12f * pop + (hover ? 0.06f : 0f), R = baseR * k;
+            float k = 1f + 0.12f * pop + (hover ? 0.06f : 0f), R = baseR * (HudFrame.Ready ? 1f : k);
             Color body, rim, glyph; Palette(st, out body, out rim, out glyph);
             bool live = st != AutoButtonState.Off;
             float breath = 0.5f + 0.5f * (float)Math.Sin(now / (st == AutoButtonState.Standby ? 700.0 : 480.0));
@@ -91,6 +91,9 @@ namespace GameViewer.App.Render
             Pen gd = _res.Pen(Color.FromArgb(live ? 230 : 170, glyph), 2f * u);
             g.DrawLine(gd, gx - a - 3f * u, gy + a - 3f * u, gx - a + 3f * u, gy + a + 3f * u);
             g.DrawLine(gd, gx + a - 3f * u, gy + a + 3f * u, gx + a + 3f * u, gy + a - 3f * u);
+            float labelW = Math.Max(24f, g.MeasureString(AutoButton.Label(st), _res.Small).Width + 8f);
+            using (GraphicsPath lp = P.RoundPath(cx - labelW / 2f, cy + 4f * u, labelW, 14f, 4f))
+                g.FillPath(_res.Brush(200, 8, 14, 20), lp);
             _res.OutlinedText(g, AutoButton.Label(st), _res.Small, live ? Color.FromArgb(255, 255, 255) : Color.FromArgb(200, 206, 218), cx, cy + 5f * u, _center);
 
             if (hover)

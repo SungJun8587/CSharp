@@ -101,6 +101,32 @@ public static class Program
                 await Exec(c, "DROP TABLE IF EXISTS `" + t + "`");
         }
 
+        // Explicit retry contract: the injected transient error happens after a read.
+        using (MySqlDb retryDb = new MySqlDb(cs, new Core.Util.RetryPolicy(maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0), new DbMetrics(new Core.Util.MetricRegistry(), 0, null, "t_retry")))
+        {
+            int attempts = 0;
+            long value = await retryDb.QueryWithRetryAsync("test.read.retry", async (conn, ct) =>
+            {
+                long result = await Scalar(conn, "SELECT 1");
+                if (++attempts == 1) throw new IOException("Injected transient read failure");
+                return result;
+            }, CancellationToken.None);
+            Check(value == 1 && attempts == 2, "read retries explicitly");
+            attempts = 0;
+            bool failed = false;
+            try
+            {
+                await retryDb.ExecuteOnceAsync<long>("test.once", async (conn, ct) =>
+                {
+                    ++attempts;
+                    await Scalar(conn, "SELECT 1");
+                    throw new IOException("Injected transient failure");
+                }, CancellationToken.None);
+            }
+            catch (IOException) { failed = true; }
+            Check(failed && attempts == 1, "execute once does not retry");
+        }
+
         // 실제 스키마 스크립트(001~)를 새 데이터베이스에 적용한다. 002 의 조건부 ALTER(사용자 변수)도 여기서 확인된다.
         string schemaDir = FindSchemaDir();
         int files = Directory.GetFiles(schemaDir, "*.sql").Length;

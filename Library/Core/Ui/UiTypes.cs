@@ -25,7 +25,7 @@ namespace Core.Ui
 
     public sealed class UiTextStyle
     {
-        public float Size = 13;
+        public float Size = 15;
         public int Argb = UiTheme.Text;
         public UiAlign Align = UiAlign.Left;
         public bool Bold;
@@ -41,21 +41,35 @@ namespace Core.Ui
     /// <summary>색 테마(ARGB). 등급 색, 창 강조색, 글자 색을 한 곳에 둔다.</summary>
     public static class UiTheme
     {
-        public const int Text = unchecked((int)0xFFE6EBE6);
-        public const int TextDim = unchecked((int)0xFF9AA79F);
-        public const int TextTitle = unchecked((int)0xFFFFE896);
+        public const int Text = unchecked((int)0xFFE6EBF0);
+        public const int TextDim = unchecked((int)0xFFAEBBC8);
+        public const int TextTitle = unchecked((int)0xFFF1D8A8);
         public const int Good = unchecked((int)0xFF96EBA0);
-        public const int Bad = unchecked((int)0xFFFF7E6E);
-        public const int Gold = unchecked((int)0xFFF0C860);
-        public const int Accent = unchecked((int)0xFFC8A55A);
+        public const int Bad = unchecked((int)0xFFFF8C80);
+        public const int Gold = unchecked((int)0xFFE8C88D);
+        public const int Accent = unchecked((int)0xFFC8AA75);
         public const int Backdrop = unchecked((int)0x96000000);
-        public const int SlotBg = unchecked((int)0xFF10141A);
-        public const int SlotBorder = unchecked((int)0xFF3A424C);
+        public const int SlotBg = unchecked((int)0xFF101923);
+        public const int SlotBorder = unchecked((int)0xFF465460);
         public const int Hover = unchecked((int)0x30FFFFFF);
-        public const int Select = unchecked((int)0xFFF0C860);
+        public const int Select = unchecked((int)0xFFE8C88D);
         public const int Row = unchecked((int)0x14FFFFFF);
         public const int RowAlt = unchecked((int)0x08FFFFFF);
         public const int Disabled = unchecked((int)0xFF5A626A);
+
+        // Quality 16A: shared opaque surfaces and borders (ARGB).
+        public const int Surface = unchecked((int)0xFF202C38);
+        public const int SurfaceRaised = unchecked((int)0xFF293744);
+        public const int SurfaceInset = unchecked((int)0xFF101923);
+        public const int SurfaceDeep = unchecked((int)0xFF18242F);
+        public const int SurfaceHover = unchecked((int)0xFF354653);
+        public const int SurfaceSelected = unchecked((int)0xFF514331);
+        public const int BorderMetal = unchecked((int)0xFF927B55);
+        public const int BorderMutedGold = unchecked((int)0xFF78674D);
+        public const int BorderSlate = unchecked((int)0xFF465460);
+        public const int SelectionGold = unchecked((int)0xFFD9BD89);
+        public const int SuccessSoft = unchecked((int)0xFF91D7A7);
+        public const int SurfaceAlternate = unchecked((int)0xFF25323E);
 
         public static int ArgbOf(int a, int r, int g, int b) { return (a << 24) | (r << 16) | (g << 8) | b; }
         public static int WithAlpha(int argb, int a) { return (a << 24) | (argb & 0xFFFFFF); }
@@ -88,6 +102,15 @@ namespace Core.Ui
             float w = 0;
             foreach (char c in s) w += Width(c, size);
             return w;
+        }
+
+        // Keep larger control text inside the existing layout and hit rectangle.
+        public static float Fit(string text, float preferred, float width, float height)
+        {
+            float size = Math.Min(preferred, Math.Max(1f, height / 1.35f));
+            float measured = Width(text, size);
+            if (measured > Math.Max(1f, width)) size *= Math.Max(1f, width) / measured;
+            return Math.Max(1f, size);
         }
 
         public static float Width(char c, float size) { return c >= 0x1100 ? size : (c == ' ' ? size * 0.3f : size * 0.55f); }

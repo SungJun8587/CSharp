@@ -29,7 +29,7 @@
   <ItemGroup>
     <None Include="..\GameViewer.json" Link="GameViewer.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- 이미지 에셋(선택). Assets\sprites.json 에 적은 종류만 이미지로 그린다 -->
-    <None Include="..\Assets\**" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Assets\**" Exclude="..\Assets\props\**;..\Assets\equipicons\equip_*_*_*.png" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

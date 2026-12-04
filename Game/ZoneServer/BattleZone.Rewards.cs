@@ -11,6 +11,12 @@ public sealed partial class BattleZone
     /// <summary>가방이 차서 우편으로 보내는 보상의 보관 일수(MailRecord.AllowedDays 중 하나).</summary>
     private const uint RewardMailDays = 30;
 
+    private void GrantCurrencyRewards(ZonePlayer player, IReadOnlyDictionary<uint, uint> currencies)
+    {
+        foreach (KeyValuePair<uint, uint> kv in currencies)
+            SendCurrency(player, kv.Key, AddCurrency(player, kv.Key, kv.Value));
+    }
+
     private readonly RewardBundle _bundle = new RewardBundle();      // 보상 합산용(이 존의 틱 스레드에서만 쓰고 쓸 때마다 비운다)
 
     /// <summary>

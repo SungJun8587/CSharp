@@ -58,12 +58,12 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
     /// <returns>성공 시 true, 인자가 유효하지 않으면 false</returns>
     public bool Init(float minX, float minY, float maxX, float maxY, float cellSize, int viewCells = 1, float hysteresis = 0.1f)
     {
-        if (!(cellSize > 0.0f) || !(maxX > minX) || !(maxY > minY) || viewCells < 1 || !(hysteresis >= 0.0f) || !(hysteresis < 0.5f))
+        if (_entityCount != 0 || !float.IsFinite(minX) || !float.IsFinite(minY) || !float.IsFinite(maxX) || !float.IsFinite(maxY) || !float.IsFinite(cellSize) || !float.IsFinite(1.0f / cellSize) || !(cellSize > 0.0f) || !(maxX > minX) || !(maxY > minY) || viewCells < 1 || viewCells > MaxCells || !(hysteresis >= 0.0f) || !(hysteresis < 0.5f))
             return false;
 
         double cols = Math.Ceiling((double)(maxX - minX) / cellSize);
         double rows = Math.Ceiling((double)(maxY - minY) / cellSize);
-        if (cols * rows > MaxCells)
+        if (!double.IsFinite(cols) || !double.IsFinite(rows) || cols * rows > MaxCells)
             return false;       // 셀 수가 비정상적으로 많은 설정(셀 크기 오설정)을 거부
 
         _minX = minX;
@@ -307,25 +307,41 @@ public sealed class GridAOI<TEntity> where TEntity : ZoneEntity
         _dispatching = true;
         try
         {
-            for (int y = Math.Max(cy - _view, 0); y <= Math.Min(cy + _view, _rows - 1); ++y)
+            int x0 = Math.Max(cx - _view, 0);
+            int x1 = Math.Min(cx + _view, _cols - 1);
+            int y0 = Math.Max(cy - _view, 0);
+            int y1 = Math.Min(cy + _view, _rows - 1);
+            for (int y = y0; y <= y1; ++y)
             {
-                for (int x = Math.Max(cx - _view, 0); x <= Math.Min(cx + _view, _cols - 1); ++x)
+                if (excludeCell >= 0 && y >= ey - _view && y <= ey + _view)
                 {
-                    if (excludeCell >= 0 && Math.Abs(x - ex) <= _view && Math.Abs(y - ey) <= _view)
-                        continue;
-
-                    AoiCell<TEntity>? cell = _cells[(long)y * _cols + x];
-                    if (cell == null)
-                        continue;
-                    Dispatch(entity, cell.Watchers, enter);
-                    if (scanOthers)
-                        Dispatch(entity, cell.Others, enter);
+                    // 겹치는 셀은 방문하지 않는다. 기존 행/열 통지 순서는 유지한다.
+                    NotifyRow(entity, y, x0, Math.Min(x1, ex - _view - 1), enter, scanOthers);
+                    NotifyRow(entity, y, Math.Max(x0, ex + _view + 1), x1, enter, scanOthers);
+                }
+                else
+                {
+                    NotifyRow(entity, y, x0, x1, enter, scanOthers);
                 }
             }
         }
         finally
         {
             _dispatching = false;
+        }
+    }
+
+    private void NotifyRow(TEntity entity, int y, int x0, int x1, bool enter, bool scanOthers)
+    {
+        int row = y * _cols;
+        for (int x = x0; x <= x1; ++x)
+        {
+            AoiCell<TEntity>? cell = _cells[row + x];
+            if (cell == null)
+                continue;
+            Dispatch(entity, cell.Watchers, enter);
+            if (scanOthers)
+                Dispatch(entity, cell.Others, enter);
         }
     }
 

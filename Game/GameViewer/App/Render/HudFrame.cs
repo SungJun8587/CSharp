@@ -17,7 +17,7 @@ namespace GameViewer.App.Render
         public static string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
 
         /// <summary>틀 묶음(자동 전투 단추 + 틀 + 물약 칸)의 배율 한계(1 = 그림 크기 그대로). 화면 폭에서 400 을 뺀 만큼(오른쪽 아래 미니맵을 비운다)만 쓴다.</summary>
-        public const float MaxScale = 0.5f, MinScale = 0.3f;
+        public const float MaxScale = 1.0f, MinScale = 0.3f;
         private const float BottomMargin = 6f;
         private const int ImgW = 1384, ImgH = 230;
 
@@ -55,7 +55,14 @@ namespace GameViewer.App.Render
 
         private static void Metrics(ViewState v, out float s, out float gx, out float fx, out float fy)
         {
-            s = Math.Max(MinScale, Math.Min(MaxScale, (v.Width - 400f) / GroupW));
+            // Preserve the existing desktop scale at 1080p, grow on larger displays.
+            // Reserve 200 px on each side for the log and 180 px minimap.
+            float target = Math.Max(0.3f, Math.Min(MaxScale, 0.74f * v.Height / 1080f * v.Settings.CombatHudScalePercent / 100f));
+            float side = Math.Min(200f, v.Width * 0.22f);
+            float available = Math.Max(1f, v.Width - 2f * side - 12f);
+            s = Math.Max(1f / ImgH, Math.Min(target, Math.Min(available / GroupW, Math.Max(1f, v.Height - 12f) / ImgH)));
+            // Quantize to artwork height pixels so resizing and bitmap caching agree.
+            s = Math.Max(1f, (float)Math.Floor(s * ImgH)) / ImgH;
             gx = (float)Math.Floor((v.Width - GroupW * s) / 2f);
             fx = (float)Math.Floor(gx + (AutoD + GapA) * s);
             fy = (float)Math.Floor(v.Height - BottomMargin - ImgH * s);
@@ -120,6 +127,15 @@ namespace GameViewer.App.Render
             cx = gx + AutoD * s / 2f; cy = CenterY(v); r = (AutoD / 2f - 7f) * s;
         }
 
+        /// <summary>Hit test uses the same outer ring radius as the rendered frame.</summary>
+        public static bool AutoHit(ViewState v, float x, float y)
+        {
+            float cx, cy, r; Auto(v, out cx, out cy, out r);
+            float s, gx, fx, fy; Metrics(v, out s, out gx, out fx, out fy);
+            float dx = x - cx, dy = y - cy, outer = AutoD * s / 2f;
+            return dx * dx + dy * dy <= outer * outer;
+        }
+
         private static void EnsureScaled(ViewState v)
         {
             float s, gx, fx, fy; Metrics(v, out s, out gx, out fx, out fy);
@@ -146,6 +162,19 @@ namespace GameViewer.App.Render
             float acx, acy, ar; Auto(v, out acx, out acy, out ar);
             DrawAutoRing(g, res, acx, acy, AutoD * s / 2f);
             DrawQuickPlate(g, res, v, s);
+            EnsureDetails();
+            if (_autoRing != null) g.DrawImage(_autoRing, acx - AutoD * s / 2f, acy - AutoD * s / 2f, AutoD * s, AutoD * s);
+            if (_quickPlate != null) g.DrawImage(_quickPlate, QuickRect(v));
+        }
+
+        private static Bitmap _autoRing, _quickPlate;
+        private static bool _detailsTried;
+        private static void EnsureDetails()
+        {
+            if (_detailsTried) return;
+            _detailsTried = true;
+            try { _autoRing = GfxImages.LoadCopy(Path.Combine(Dir, "hud", "hud_auto_ring.png")); } catch (Exception) { }
+            try { _quickPlate = GfxImages.LoadCopy(Path.Combine(Dir, "hud", "hud_quick_plate.png")); } catch (Exception) { }
         }
 
         private static readonly Color GoldHi = Color.FromArgb(255, 246, 214, 130), GoldLo = Color.FromArgb(255, 150, 104, 40);

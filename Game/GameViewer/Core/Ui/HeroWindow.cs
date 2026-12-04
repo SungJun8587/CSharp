@@ -75,7 +75,7 @@ namespace GameViewer.Core.Ui
 
         public HeroWindow(IUiHeroSource source, IUiEquipSource equip = null, IUiPowerSource power = null) : base(WindowId, "영웅 정보", UiWindowSize.TallW, UiWindowSize.HeroH)
         {
-            Accent = unchecked((int)0xFFD2A24A);
+            Accent = unchecked((int)0xFFD8BA82);
             _equip = equip ?? new FixedEquipSource(new UiEquipInfo());
             float w = UiWindowSize.TallW - 2 * UiWindowSize.Pad, y = UiWindowSize.Top + UiWindowSize.TabH, h = UiWindowSize.HeroH - y - UiWindowSize.Pad;
             _tabs = Add(new UiTabBar(TabNames, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, w, 28), delegate (int i) { ShowTab(i); }));
@@ -222,8 +222,8 @@ namespace GameViewer.Core.Ui
         {
             UiRect armor = HeroWindow.SlotRect(1, o);
             UiRect sheet = new UiRect(o.X + 10, o.Y + 6, o.W - 20, 2 * 92 + 80 + 8);
-            c.Gradient(sheet, unchecked((int)0x40303A4C), unchecked((int)0x180E131B), 10);
-            c.Stroke(sheet, unchecked((int)0x24FFFFFF), 1, 10);
+            c.Gradient(sheet, unchecked((int)0xB0303A4C), unchecked((int)0xB0101923), 10);
+            c.Stroke(sheet, unchecked((int)0x60BDA16E), 1, 10);
             for (int k = 0; k <= EquipNames.Slots; ++k)
             {
                 if (k == 1) continue;
@@ -240,8 +240,8 @@ namespace GameViewer.Core.Ui
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect o = AbsBounds;
-            c.Gradient(o, unchecked((int)0x70222A36), unchecked((int)0x70121820), 6);
-            c.Stroke(o, unchecked((int)0x40FFFFFF), 1, 6);
+            c.Gradient(o, unchecked((int)0xE526303D), unchecked((int)0xE5101923), 6);
+            c.Stroke(o, unchecked((int)0x70BDA16E), 1, 6);
             UiEquipInfo i = _src.Get();
             int slot = _selected();
             if (slot < 0 || slot > EquipNames.Slots) slot = 0;
@@ -263,7 +263,7 @@ namespace GameViewer.Core.Ui
                 for (int k = 0; k < 4; ++k)
                 {
                     UiRect chip = new UiRect(o.X + 10 + k * (cw + gap), chipY, cw, chipH);
-                    c.Gradient(chip, unchecked((int)0x90262E3C), unchecked((int)0x90151B26), 6);
+                    c.Gradient(chip, unchecked((int)0xE526303D), unchecked((int)0xE5101923), 6);
                     c.Stroke(chip, vals[k] != 0 ? unchecked((int)0x60D2A24A) : unchecked((int)0x28FFFFFF), 1, 6);
                     c.Text(labels[k], new UiRect(chip.X + 4, chip.Y + 4, chip.W - 8, 14), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Center));
                     c.Text(vals[k] == 0 ? "-" : EquipBonus.Percent(vals[k]), new UiRect(chip.X + 2, chip.Y + 19, chip.W - 4, 20), new UiTextStyle(13, vals[k] == 0 ? UiTheme.Disabled : UiTheme.Gold, UiAlign.Center, vals[k] != 0));
@@ -277,7 +277,7 @@ namespace GameViewer.Core.Ui
         {
             string[] d = DetailLines(i, slot);
             int tc = EquipNames.Color(tier);
-            c.Gradient(card, unchecked((int)0x90222A36), unchecked((int)0x90141A24), 8);
+            c.Gradient(card, unchecked((int)0xE526303D), unchecked((int)0xE5101923), 8);
             c.Stroke(card, tier >= 1 ? UiTheme.WithAlpha(tc, 120) : unchecked((int)0x30FFFFFF), 1.2f, 8);
             if (tier >= 1) c.Fill(new UiRect(card.X + 1, card.Y + 10, 3, card.H - 20), tc, 2);
 
@@ -285,7 +285,7 @@ namespace GameViewer.Core.Ui
             c.Gradient(icon, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 7);
             if (tier >= 1) c.Gradient(icon.Inflate(-2), UiTheme.WithAlpha(tc, 70), UiTheme.WithAlpha(tc, 8), 6);
             if (slot == EquipNames.AccessorySlot ? i.AccKnown : i.Known) c.Icon(UiIconKind.Equip, (uint)(slot == EquipNames.AccessorySlot ? EquipNames.AccessorySlot + (tier >= 1 ? i.AccKind : 0) : slot), icon.Inflate(-4), tier);
-            c.Stroke(icon, tier >= 1 ? tc : unchecked((int)0x40FFFFFF), 1.4f, 7);
+            c.Stroke(icon, tier >= 1 ? tc : unchecked((int)0x70BDA16E), 1.4f, 7);
 
             float tx = card.X + 64, tw = card.W - 64 - 10;
             c.Text(d[0], new UiRect(tx, card.Y + 8, tw - 64, 22), new UiTextStyle(15, tier >= 1 ? tc : UiTheme.TextDim, UiAlign.Left, true));
@@ -319,10 +319,10 @@ namespace GameViewer.Core.Ui
             {
                 c.Text(s.Label, new UiRect(card.X + 14, ry, 48, 20), new UiTextStyle(12, UiTheme.TextDim));
                 UiRect bar = new UiRect(card.X + 64, ry + 7, card.W - 64 - 14 - 54 - 56, 7);
-                c.Fill(bar, unchecked((int)0x40FFFFFF), 3);
+                c.Fill(bar, unchecked((int)0x70BDA16E), 3);
                 float full = s.Max == 0 ? 0 : 1f, nextFrac = s.Max == 0 ? 0 : Math.Min(1f, (float)s.Next / s.Max), curFrac = s.Max == 0 ? 0 : Math.Min(1f, (float)s.Cur / s.Max);
-                if (s.Next > s.Cur) c.Fill(new UiRect(bar.X, bar.Y, Math.Max(3, bar.W * nextFrac * full), bar.H), UiTheme.WithAlpha(tc, 70), 3);       // 다음 단계가 닿을 곳
-                c.Fill(new UiRect(bar.X, bar.Y, Math.Max(3, bar.W * curFrac), bar.H), tc, 3);
+                if (s.Next > s.Cur) c.Fill(new UiRect(bar.X, bar.Y, bar.W * nextFrac * full, bar.H), UiTheme.WithAlpha(tc, 70), 3);       // 다음 단계가 닿을 곳
+                if (curFrac > 0f) c.Fill(new UiRect(bar.X, bar.Y, bar.W * curFrac, bar.H), tc, 3);
                 c.Text(EquipBonus.Percent(s.Cur), new UiRect(bar.Right + 8, ry, 52, 20), new UiTextStyle(13, UiTheme.Text, UiAlign.Left, true));
                 if (s.Next > s.Cur) c.Text(Delta(s.Next - s.Cur), new UiRect(card.Right - 64, ry, 54, 20), new UiTextStyle(11, UiTheme.Good, UiAlign.Right));
                 ry += 22;
@@ -405,8 +405,8 @@ namespace GameViewer.Core.Ui
 
         private static void Box(IUiCanvas c, UiRect r)
         {
-            c.Gradient(r, unchecked((int)0x70222A36), unchecked((int)0x70121820), 6);
-            c.Stroke(r, unchecked((int)0x40FFFFFF), 1, 6);
+            c.Gradient(r, unchecked((int)0xE526303D), unchecked((int)0xE5101923), 6);
+            c.Stroke(r, unchecked((int)0x70BDA16E), 1, 6);
         }
 
         private void DrawHeader(IUiCanvas c, UiRect o, UiHeroInfo h)
@@ -423,14 +423,17 @@ namespace GameViewer.Core.Ui
             if (hasNick) c.Text(h.Name, new UiRect(r.X + 150, r.Y + 38, 84, 18), Dim12);                        // 영웅 종류(전사 ...)
 
             UiRect cp = Z(o, ZCpBox);
-            c.Text("전투력", new UiRect(cp.X, cp.Y, cp.W, 16), CpLabel);
             string cps = CombatPowerText(h.CombatPower);
-            if (UiSkin.GlyphOn)
-            {
-                float tw = UiTextMetrics.Width(cps, 26) + 4;
-                UiSkin.Glyph(c, cp.Right - tw - 32, cp.Y + 16, 28, UiGlyph.CombatPower);
-            }
-            c.Text(cps, new UiRect(cp.X, cp.Y + 14, cp.W, 36), CpValue);
+            c.Gradient(cp, unchecked((int)0xB0202934), unchecked((int)0xE50B131C), 7);
+            c.Stroke(cp, unchecked((int)0x90C9AD78), 1, 7);
+            c.Text("전투력", new UiRect(cp.X + 6, cp.Y, cp.W - 12, 16), CpLabel);
+            // 숫자 폭에 맞춰 축소하고, 아이콘은 남는 공간이 있을 때만 표시한다.
+            int cpSize = 26;
+            while (cpSize > 12 && UiTextMetrics.Width(cps, cpSize) > cp.W - 12) --cpSize;
+            float tw = UiTextMetrics.Width(cps, cpSize);
+            if (UiSkin.GlyphOn && tw + 38 <= cp.W)
+                UiSkin.Glyph(c, cp.Right - 6 - tw - 30, cp.Y + 18, 24, UiGlyph.CombatPower);
+            c.Text(cps, new UiRect(cp.X + 6, cp.Y + 14, cp.W - 12, 36), new UiTextStyle(cpSize, UiTheme.Gold, UiAlign.Right, true));
 
             // 경험치 막대
             UiRect eb = Z(o, ZExpBar);
@@ -451,7 +454,7 @@ namespace GameViewer.Core.Ui
             }
             UiRect ic = new UiRect(r.X + 8, r.Y + 8, 44, 44);
             c.Fill(ic, UiTheme.SlotBg, 8);
-            c.Stroke(ic, unchecked((int)0xFFD2A24A), 1.5f, 8);
+            c.Stroke(ic, unchecked((int)0xFFD8BA82), 1.5f, 8);
             c.Icon(UiIconKind.Rank, (uint)Math.Max(0, h.Rank), ic.Inset(3, 3, 3, 3), 0);
             c.Text("계급", new UiRect(r.X + 62, r.Y + 6, 50, 14), Dim11);
             c.Text(h.RankName, new UiRect(r.X + 62, r.Y + 19, 120, 24), RankName17);
@@ -472,7 +475,6 @@ namespace GameViewer.Core.Ui
         private void DrawVitals(IUiCanvas c, UiRect o, UiHeroInfo h)
         {
             UiRect hb = Z(o, ZHpBar), mb = Z(o, ZMpBar);
-            if (UiSkin.GlyphOn) { UiSkin.Glyph(c, hb.X + 6, hb.Y + (hb.H - 18) / 2f, 18, UiGlyph.Hp); UiSkin.Glyph(c, mb.X + 6, mb.Y + (mb.H - 18) / 2f, 18, UiGlyph.Mp); }
             Bar(c, hb, h.MaxHp > 0 ? Math.Min(1f, Math.Max(0f, h.Hp / (float)h.MaxHp)) : 0f, unchecked((int)0xFFE8645A), unchecked((int)0xFF9E2F2A), "체력  " + Num(h.Hp) + " / " + Num(h.MaxHp));
             if (h.MaxMp > 0)
                 Bar(c, mb, Math.Min(1f, Math.Max(0f, h.Mp / (float)h.MaxMp)), unchecked((int)0xFF5AA0F0), unchecked((int)0xFF2A5AA8), "MP  " + Num(h.Mp) + " / " + Num(h.MaxMp));
@@ -487,11 +489,11 @@ namespace GameViewer.Core.Ui
             c.Fill(r, unchecked((int)0xB0000000), 4);
             if (ratio > 0f)
             {
-                UiRect f = new UiRect(r.X + 1, r.Y + 1, Math.Max(2f, (r.W - 2) * ratio), r.H - 2);
+                UiRect f = new UiRect(r.X + 1, r.Y + 1, (r.W - 2) * Math.Min(1f, ratio), r.H - 2);
                 c.Gradient(f, top, bottom, 3);
-                c.Gradient(new UiRect(f.X, f.Y, f.W, f.H / 2), unchecked((int)0x40FFFFFF), 0, 3);       // 윗면 광택
+                c.Gradient(new UiRect(f.X, f.Y, f.W, f.H / 2), unchecked((int)0x70BDA16E), 0, 3);       // 윗면 광택
             }
-            c.Stroke(r, unchecked((int)0x90000000), 1.2f, 4);
+            c.Stroke(r, unchecked((int)0x90BDA16E), 1.2f, 4);
             c.Text(text, r, style);
         }
 
@@ -535,7 +537,10 @@ namespace GameViewer.Core.Ui
         {
             if (glyph >= 0 && UiSkin.GlyphOn) { UiSkin.Glyph(c, r.X + 1, r.Y + 1, 17, glyph); c.Text(label, new UiRect(r.X + 22, r.Y, r.W - 22, r.H), Dim12); }
             else c.Text(label, r, Dim12);
-            c.Text(value, r, Val13);
+            int size = 13;
+            float available = Math.Max(20f, r.W - (glyph >= 0 && UiSkin.GlyphOn ? 22 : 0) - UiTextMetrics.Width(label, 12) - 8);
+            while (size > 9 && UiTextMetrics.Width(value, size) > available) --size;
+            c.Text(value, r, new UiTextStyle(size, UiTheme.Text, UiAlign.Right, true));
             c.Line(r.X, r.Bottom + 0.5f, r.Right, r.Bottom + 0.5f, unchecked((int)0x14FFFFFF), 1);
         }
 
@@ -560,6 +565,8 @@ namespace GameViewer.Core.Ui
                 c.Fill(cell, (i / 2) % 2 == 0 ? UiTheme.Row : UiTheme.RowAlt, 4);
                 UiRect ic = new UiRect(cell.X + 3, cell.Y + 2, 23, 23);
                 c.Icon(UiIconKind.Skill, s.Id, ic, 0);
+                c.Stroke(ic, unchecked((int)0x90BDA16E), 1, 4);
+                if (s.Slot != 0) c.Fill(new UiRect(cell.Right - 26, cell.Y + 4, 22, cell.H - 8), unchecked((int)0x704F422D), 4);
                 c.Text(s.Name, new UiRect(cell.X + 31, cell.Y, cell.W - 58, cell.H), SkillName);
                 c.Text(s.Slot != 0 ? s.Slot.ToString(CultureInfo.InvariantCulture) : "-", new UiRect(cell.Right - 28, cell.Y, 22, cell.H), s.Slot != 0 ? SlotChip : new UiTextStyle(11, UiTheme.Disabled, UiAlign.Right));
             }

@@ -21,11 +21,8 @@ public sealed partial class BattleZone
     /// <summary>ZcTerrainReq 처리. 존 스레드에서 호출된다. 치트가 꺼져 있거나 값이 이상하면 조용히 무시한다.</summary>
     private void HandleTerrainReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcTerrainReq.TryRead(packet, out ZcTerrainReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcTerrainReq.TryRead(packet, out ZcTerrainReq req)))
             return;
-        }
 
         Func<uint, BlockMap?>? loader = TerrainLoader;
         if (loader == null)

@@ -12,7 +12,7 @@ namespace Core.Ui
         {
             if (UiWindow.Skinned) { UiSkin.Slot(c, r, filled, grade, radius); return; }
             c.Fill(r.Offset(0, 1), unchecked((int)0x50000000), radius);
-            c.Gradient(r, unchecked((int)0xFF0A0D12), unchecked((int)0xFF191F28), radius);                // 파인 바탕(위가 더 어둡다)
+            c.Gradient(r, UiTheme.SurfaceInset, UiTheme.SurfaceDeep, radius);                // 파인 바탕(위가 더 어둡다)
             if (filled)
             {
                 int g = UiTheme.Grade(grade);
@@ -23,7 +23,7 @@ namespace Core.Ui
             }
             else
             {
-                c.Stroke(r, unchecked((int)0xFF3A424C), 1.4f, radius);
+                c.Stroke(r, UiTheme.BorderSlate, 1.4f, radius);
                 c.Line(r.X + 3, r.Y + 1.5f, r.Right - 3, r.Y + 1.5f, unchecked((int)0x60000000), 1.5f);
             }
         }
@@ -33,12 +33,12 @@ namespace Core.Ui
         {
             if (selected)
             {
-                c.Gradient(r, UiTheme.WithAlpha(UiTheme.Accent, 110), UiTheme.WithAlpha(UiTheme.Accent, 30), 4);
+                c.Gradient(r, UiTheme.SurfaceSelected, UiTheme.SurfaceDeep, 4);
                 c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, 230), 1.4f, 4);
                 c.Fill(new UiRect(r.X + 1, r.Y + 3, 3, r.H - 6), UiTheme.Gold, 1.5f);                       // 왼쪽 강조 막대
                 return;
             }
-            c.Fill(r, (index & 1) == 0 ? UiTheme.Row : UiTheme.RowAlt, 4);
+            c.Fill(r, (index & 1) == 0 ? UiTheme.SurfaceRaised : UiTheme.SurfaceAlternate, 4);
             if (hover) { c.Fill(r, UiTheme.Hover, 4); c.Stroke(r, UiTheme.WithAlpha(UiTheme.Gold, 90), 1, 4); }
         }
 

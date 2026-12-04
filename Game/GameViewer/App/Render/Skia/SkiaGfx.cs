@@ -21,7 +21,7 @@ using SkiaSharp;
 
 namespace GameViewer.App.Render
 {
-    public sealed class SkiaGfx : IGfx
+    public sealed class SkiaGfx : IGfx, IMapAtlasGfx
     {
         private SKCanvas _c;
         private readonly SKPaint _paint = new SKPaint();
@@ -446,6 +446,30 @@ namespace GameViewer.App.Render
             if (img == null) return;
             _c.DrawImage(img, new SKRect(src.Left, src.Top, src.Right, src.Bottom), new SKRect(dest.Left, dest.Top, dest.Right, dest.Bottom), ImagePaint(attributes));
             Done();
+        }
+
+        public bool TryDrawAtlas(Bitmap atlas, Rectangle source, PointF[] p, bool flip, ImageAttributes attributes)
+        {
+            if (atlas == null || p == null || p.Length < 3 || source.Width <= 0 || source.Height <= 0 ||
+                source.Left < 0 || source.Top < 0 || source.Right > atlas.Width || source.Bottom > atlas.Height) return false;
+            SKImage img = ImageOf(atlas);
+            if (img == null) return false;
+            PointF origin = flip ? p[1] : p[0];
+            float ax = (p[1].X - p[0].X) / source.Width;
+            float ay = (p[1].Y - p[0].Y) / source.Width;
+            float bx = (p[2].X - p[0].X) / source.Height;
+            float by = (p[2].Y - p[0].Y) / source.Height;
+            if (flip) { ax = -ax; ay = -ay; }
+            SKMatrix m = new SKMatrix(ax, bx, origin.X, ay, by, origin.Y, 0, 0, 1);
+            _c.Save();
+            try
+            {
+                _c.Concat(ref m);
+                _c.DrawImage(img, new SKRect(source.Left, source.Top, source.Right, source.Bottom),
+                    new SKRect(0, 0, source.Width, source.Height), ImagePaint(attributes));
+            }
+            finally { Done(); _c.Restore(); }
+            return true;
         }
 
         public void DrawImage(Image image, PointF[] p)

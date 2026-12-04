@@ -351,7 +351,11 @@ namespace GameViewer.Tests
                 T.Check(SavedLogin.Load(path) == null, "saved login: broken file means none");
                 System.IO.File.WriteAllText(path, "{\"Server\":\"s\",\"Token\":\"\"}");
                 T.Check(SavedLogin.Load(path) == null, "saved login: file without a token means none");
-                a.Save(path); SavedLogin.Delete(path);
+                T.Check(SavedLogin.FromJson("{\"Server\":\"s\",\"Token\":\"t\",\"ExpiresAtUnix\":\"bad\"}") == null, "saved login: malformed expiry rejected");
+                System.IO.File.WriteAllText(path, new string('x', 16385));
+                T.Check(SavedLogin.Load(path) == null, "saved login: oversized file rejected");
+                T.Check(a.Save(path), "saved login: replaces existing file");
+                SavedLogin.Delete(path);
                 T.Check(!System.IO.File.Exists(path), "saved login: delete removes the file");
                 SavedLogin.Delete(path);
             }

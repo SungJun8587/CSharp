@@ -1,4 +1,4 @@
-// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
+﻿// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
 // 커넥션 풀은 MySqlConnector 가 연결 문자열 옵션(MaximumPoolSize, MinimumPoolSize, ConnectionIdleTimeout 등)으로 관리한다.
 // 예) "Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSize=16;Pooling=true"
 using System;
@@ -478,10 +478,12 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
 
         List<KeyValuePair<ulong, ulong[]>> toCommit = new List<KeyValuePair<ulong, ulong[]>>();
         long tablesWritten = 0;
+        bool versionedWritten = false;
         await _db.InTransactionAsync("player.save", async (conn, tx, t) =>
         {
             results.Clear();
             tablesWritten = 0;
+            versionedWritten = false;
             List<object?[]> players = new List<object?[]>();
             List<object?[]> wallet = new List<object?[]>(), skills = new List<object?[]>(), items = new List<object?[]>(), pets = new List<object?[]>(), shopBuys = new List<object?[]>(), packages = new List<object?[]>(), mails = new List<object?[]>(), quests = new List<object?[]>(), attendance = new List<object?[]>(), growth = new List<object?[]>(), equip = new List<object?[]>(), enhance = new List<object?[]>();
             List<object> walletKeys = new List<object>(), skillKeys = new List<object>(), itemKeys = new List<object>(), petKeys = new List<object>(), shopBuyKeys = new List<object>(), packageKeys = new List<object>(), mailKeys = new List<object>(), questKeys = new List<object>(), attendanceKeys = new List<object>(), growthKeys = new List<object>(), equipKeys = new List<object>(), enhanceKeys = new List<object>();
@@ -540,8 +542,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 }
                 if (versioned)
                     await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @OwnershipEpoch, save_revision = @SaveRevision WHERE char_id = @CharId", new { s.CharId, s.OwnershipEpoch, s.SaveRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
-                ulong[] h = PlayerStateFingerprint.Compute(s);
-                uint changed = versioned ? uint.MaxValue : _saved.Changed(s.CharId, h);
+                ulong[]? h = versioned ? null : PlayerStateFingerprint.Compute(s);
+                uint changed = h == null ? uint.MaxValue : _saved.Changed(s.CharId, h);
                 if (changed == 0)
                 {
                     results[s.CharId] = PlayerSaveResult.Unchanged;
@@ -549,7 +551,10 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                     continue;
                 }
                 results[s.CharId] = PlayerSaveResult.Applied;
-                toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
+                if (h != null)
+                    toCommit.Add(new KeyValuePair<ulong, ulong[]>(s.CharId, h));
+                else
+                    versionedWritten = true;
                 if ((changed & PlayerStateFingerprint.PlayerBit) != 0)
                     players.Add(new object?[] { s.CharId, s.HeroId, s.HasVitals, s.Hp, s.Mp, s.ArrivalZone, s.ArrivalX, s.ArrivalY, s.Level, s.Exp, s.Rank, s.Merit, s.BagStep });
                 if ((changed & PlayerStateFingerprint.WalletBit) != 0)
@@ -671,6 +676,8 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             tablesWritten = (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
 
+        if (versionedWritten)
+            _saved.Clear();
         foreach (KeyValuePair<ulong, ulong[]> c in toCommit)
             _saved.Commit(c.Key, c.Value);
         Interlocked.Add(ref _tablesWritten, tablesWritten);

@@ -23,11 +23,12 @@ namespace GameViewer.Core.Logic
 
         public void Add(uint itemId, uint count, long now)
         {
+            if (count == 0) return;
             for (int i = Items.Count - 1; i >= 0; --i)
             {
                 ItemToast t = Items[i];
                 if (t.ItemId != itemId || now - t.LastMs > MergeMs) continue;
-                t.Count += count; t.LastMs = now;
+                t.Count = (uint)System.Math.Min((ulong)uint.MaxValue, (ulong)t.Count + count); t.LastMs = now;
                 return;
             }
             ItemToast n = new ItemToast { ItemId = itemId, Count = count, StartMs = now, LastMs = now };

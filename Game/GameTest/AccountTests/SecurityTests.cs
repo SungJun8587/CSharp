@@ -7,6 +7,13 @@ public static class SecurityTests
 {
     public static void Run()
     {
+        byte[] challenge = Game.ZoneCommon.ZoneAuth.BuildChallenge(new byte[Game.ZoneCommon.ZoneAuth.ChallengeBytes]);
+        Program.Check("challenge accepts valid header", Game.ZoneCommon.ZoneAuth.TryReadChallenge(challenge, out _));
+        challenge[0] = 0;
+        Program.Check("challenge rejects invalid length header", !Game.ZoneCommon.ZoneAuth.TryReadChallenge(challenge, out _));
+        byte[] mac = Game.ZoneCommon.ZoneAuth.BuildAuth(new byte[Game.ZoneCommon.ZoneAuth.MacBytes]);
+        mac[2] ^= 1;
+        Program.Check("auth rejects wrong packet type", !Game.ZoneCommon.ZoneAuth.TryReadAuth(mac, out _));
         var g = new GatewayOptions();
         Program.Check("production rejects defaults", !Game.GatewayServer.ProductionSecurity.ValidateGateway(g, out _));
         g.ClientBindIp = "127.0.0.1";

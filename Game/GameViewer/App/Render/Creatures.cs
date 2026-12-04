@@ -82,6 +82,9 @@ namespace GameViewer.App.Render
         /// <summary>
         /// (sx, sy) 는 발 밑 화면 좌표. 번쩍임(hurt)과 시체(dead)는 파생 그림을 쓴다.
         /// </summary>
+        public ulong LocalHeroId;
+        public int WeaponEnhance, WeaponTier;
+
         public void Draw(IGfx g, Entity e, ViewState v, long now, float sx, float sy, bool hurt)
         {
             bool monster = e.IsMonster;
@@ -201,7 +204,7 @@ namespace GameViewer.App.Render
         /// <summary>실시간 3D 몬스터/영웅을 정사각형 칸 그림으로 받아 발 밑에 맞춰 찍는다. 못 그리면 false.</summary>
         private bool Draw3D(IGfx g, Entity e, ModelSpec spec, Look look, ViewState v, long now, float sx, float sy, bool hurt)
         {
-            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, v.Scale, now, hurt);
+            Bitmap bmp = MonsterGl.Frame(e, spec, look.H, v.Scale, now, hurt, !e.IsMonster && e.Id == LocalHeroId ? WeaponEnhance : 0, !e.IsMonster && e.Id == LocalHeroId ? WeaponTier : 0);
             if (bmp == null) return false;
             float cw = MonsterCamera.CellWorld(look.H) * (float)v.Scale;
             float hop = e.Dead ? 0f : HoverOf(e, now, false, 0f);          // 걷는 동작은 뼈대 애니메이션이 하므로 통통거림은 빼고 날아다니는 부유만

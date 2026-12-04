@@ -143,8 +143,8 @@ namespace GameViewer.App
             UiSkin.GlyphOn = GlyphArt.Available;
             UiSkin.ButtonArtOn = ButtonArt.Available;
             UiWindow.Skinned = WindowFrameArt.Available;                        // 창 틀 그림(Assets/ui/window_frame_*.png)이 있으면 모든 창이 그 틀을 쓴다
-            d.Skinned = DockFrameArt.Available; d.SkinScale = 0.5f;             // 틀 그림(hud_menu.png)이 있으면 그 칸/손잡이에 맞춰 그린다
-            d.Collapsible = true; d.Columns = 5; d.HandleHotkey = "`";          // 5칸 x 3줄 격자. 오른쪽 끝 손잡이나 ` 키로 격자 전체가 오른쪽으로 미끄러져 숨고 나온다
+            d.LabeledCards = true; d.Skinned = false; d.SkinScale = 0.5f;             // 확장형 PC 격자: 고정 3행 그림 대신 동적 금속 판을 사용한다
+            d.Collapsible = true; d.Columns = 5; d.HandleHotkey = "`";          // 5칸 확장형 격자. 오른쪽 끝 손잡이나 ` 키로 격자 전체가 오른쪽으로 미끄러져 숨고 나온다
             Func<string, UiIconKind, int, int, Action, Func<bool>, Func<int>, UiDockItem> add = delegate (string label, UiIconKind icon, int row, int accent, Action click, Func<bool> isOpen, Func<int> badge)
             {
                 UiDockItem it = d.Add(label, icon, click, null, isOpen, badge); it.Row = row; it.Accent = accent; it.IconId = DockArt.Id; return it;
@@ -152,7 +152,7 @@ namespace GameViewer.App
             Func<string, Action> soon = delegate (string what) { return delegate { _session.World.AddLog(Now, 1, what + " 기능은 준비 중입니다"); }; };
             Func<string, Func<bool>> open = delegate (string id) { return delegate { return _ui.IsOpen(id); }; };
             // 1줄: 영웅 가방 강화 스킬 판다
-            add("영웅", UiIconKind.Hero, 0, unchecked((int)0xFFD2A24A), delegate { _ui.Toggle(HeroWindow.WindowId); }, open(HeroWindow.WindowId), null);
+            add("영웅", UiIconKind.Hero, 0, unchecked((int)0xFFD2A24A), delegate { ToggleHeroTab(HeroWindow.TabGeneral); }, delegate { return HeroTabOpen(HeroWindow.TabGeneral); }, null);
             add("가방", UiIconKind.Bag, 0, unchecked((int)0xFFE8A458), delegate { _ui.Toggle(InventoryWindow.WindowId); }, open(InventoryWindow.WindowId), null);
             add("강화", UiIconKind.Enhance, 0, unchecked((int)0xFFB86CFF), delegate { _ui.Toggle(EnhanceWindow.WindowId); }, open(EnhanceWindow.WindowId), null);
             add("스킬", UiIconKind.Book, 0, unchecked((int)0xFFB985FF), delegate { _ui.Toggle(SkillBookWindow.WindowId); }, open(SkillBookWindow.WindowId), null);
@@ -160,14 +160,116 @@ namespace GameViewer.App
             // 2줄: 임무 출석 업적 미션 성장 (업적/미션은 자리만 있다)
             add("임무", UiIconKind.Quest, 1, unchecked((int)0xFFA0E0B0), delegate { _ui.Toggle(QuestWindow.WindowId); }, open(QuestWindow.WindowId), delegate { return _uiData.QuestLog.ReadyCount; });
             add("출석", UiIconKind.Calendar, 1, unchecked((int)0xFF6CC48A), delegate { _ui.Toggle(AttendanceWindow.WindowId); }, open(AttendanceWindow.WindowId), delegate { return _uiData.Attendance.Claimable; });
-            add("업적", UiIconKind.Achieve, 1, unchecked((int)0xFFF2B84A), soon("업적"), null, null);
-            add("미션", UiIconKind.Mission, 1, unchecked((int)0xFF58B8F0), soon("미션"), null, null);
+            add("업적", UiIconKind.Achieve, 1, unchecked((int)0xFFF2B84A), soon("업적"), null, null).Label = "업적 (준비 중)";
+            add("미션", UiIconKind.Mission, 1, unchecked((int)0xFF58B8F0), soon("미션"), null, null).Label = "미션 (준비 중)";
             add("성장", UiIconKind.Growth, 1, unchecked((int)0xFFE8C45A), delegate { _ui.Toggle(GrowthWindow.WindowId); }, open(GrowthWindow.WindowId), delegate { return _uiData.Growth.Claimable; });
             // 3줄: 상점 우편 치트(관리자 도구를 켠 때만) 환경설정
             add("상점", UiIconKind.Shop, 2, unchecked((int)0xFFEE6A5E), delegate { _ui.Toggle(ShopWindow.WindowId); }, open(ShopWindow.WindowId), null);
             add("우편", UiIconKind.Mail, 2, unchecked((int)0xFFF4DC96), delegate { _ui.Toggle(MailWindow.WindowId); }, open(MailWindow.WindowId), delegate { return _uiData.Mailbox.Unread; });
-            if (_cfg.AdminTool) add("치트", UiIconKind.Cheat, 2, unchecked((int)0xFFE06A6A), delegate { _ui.Toggle(AdminWindow.WindowId); }, open(AdminWindow.WindowId), null);
+            add("랭킹 (준비 중)", UiIconKind.Rank, 2, unchecked((int)0xFFE4BD68), soon("랭킹"), null, null);
             add("환경설정", UiIconKind.Gear, 2, unchecked((int)0xFF9DB6D8), delegate { _ui.Toggle(SettingsWindow.WindowId); }, open(SettingsWindow.WindowId), null);
+            if (_cfg.AdminTool) add("치트", UiIconKind.Cheat, 2, unchecked((int)0xFFE06A6A), delegate { _ui.Toggle(AdminWindow.WindowId); }, open(AdminWindow.WindowId), null);
+            add("장비", UiIconKind.Equip, 3, unchecked((int)0xFFD2A24A), delegate { ToggleHeroTab(HeroWindow.TabEquip); }, delegate { return HeroTabOpen(HeroWindow.TabEquip); }, null);
+            add("전투력", UiIconKind.Power, 3, unchecked((int)0xFFE8C45A), delegate { ToggleHeroTab(HeroWindow.TabPower); }, delegate { return HeroTabOpen(HeroWindow.TabPower); }, null);
+            add("월드맵", UiIconKind.Quest, 3, unchecked((int)0xFF86C6C0), delegate { _view.MapOpen = true; _mapDrag = false; if (!d.Collapsed) d.Toggle(); }, delegate { return _view.MapOpen; }, null).IconId = DockArt.WorldMapId;
+            add("길드 (준비 중)", UiIconKind.Hero, 3, unchecked((int)0xFFC8A5E8), soon("길드"), null, null).IconId = DockArt.GuildId;
+            d.QuickMenu = true;
+            _ui.Tracker.HeaderIcon = UiIconKind.Quest;
+            _ui.Tracker.HeaderIconId = DockArt.Id;
+            LoadDockFavorites();
+            d.SetCollapsed(true);
+        }
+
+        private string DockFavoritesPath { get { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_settingsPath), "dock_favorites.txt"); } }
+        private static string DockKey(UiDockItem item) { return item.Label.Replace(" (준비 중)", ""); }
+        private List<int> DefaultDockOrder()
+        {
+            var order = new List<int> { 0, 1, 3, 5 };
+            for (int i = 0; i < _ui.Dock.Items.Count; i++) if (!order.Contains(i)) order.Add(i);
+            return order;
+        }
+        private void ApplyDockOrder(List<int> order)
+        {
+            UiDock d = _ui.Dock;
+            d.MenuOrder.Clear(); d.MenuOrder.AddRange(order);
+            d.QuickIndices.Clear(); d.QuickIndices.AddRange(order.GetRange(0, Math.Min(4, order.Count)));
+        }
+        private void LoadDockFavorites()
+        {
+            UiDock d = _ui.Dock;
+            var order = new List<int>();
+            try {
+                if (System.IO.File.Exists(DockFavoritesPath))
+                    foreach (string key in System.IO.File.ReadAllLines(DockFavoritesPath))
+                        for (int i = 0; i < d.Items.Count; i++)
+                            if (DockKey(d.Items[i]) == key && !order.Contains(i)) order.Add(i);
+            } catch (Exception) { order.Clear(); }
+            foreach (int i in DefaultDockOrder()) if (!order.Contains(i)) order.Add(i);
+            ApplyDockOrder(order);
+        }
+        private void EditDockFavorites()
+        {
+            UiDock d = _ui.Dock;
+            var order = new List<int>(d.MenuOrder);
+            using (var dialog = new Form())
+            using (var list = new ListBox())
+            using (var hint = new Label())
+            using (var up = new Button())
+            using (var down = new Button())
+            using (var pin = new Button())
+            using (var apply = new Button())
+            using (var reset = new Button())
+            using (var cancel = new Button())
+            {
+                dialog.Text = "메뉴 배치 설정";
+                dialog.ClientSize = new Size(420, 520);
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MaximizeBox = false; dialog.MinimizeBox = false;
+                hint.SetBounds(12, 12, 396, 44);
+                hint.Text = "1~4번은 상단 고정 메뉴입니다.\n드래그 또는 이동 버튼으로 순서를 변경하세요.";
+                list.SetBounds(12, 60, 396, 360); list.AllowDrop = true;
+                Action<int> refresh = delegate(int selected) {
+                    list.Items.Clear();
+                    for (int i = 0; i < order.Count; i++) list.Items.Add((i+1) + (i < 4 ? " [상단]  " : " [전체]  ") + d.Items[order[i]].Label);
+                    if (selected >= 0 && selected < order.Count) list.SelectedIndex = selected;
+                };
+                Action<int,int> move = delegate(int from, int to) {
+                    if (from < 0 || from >= order.Count || to < 0 || to >= order.Count || from == to) return;
+                    int item = order[from]; order.RemoveAt(from); order.Insert(to, item); refresh(to);
+                };
+                refresh(0);
+                int dragIndex = -1; Point dragStart = Point.Empty;
+                list.MouseDown += delegate(object sender, MouseEventArgs e) { dragIndex = e.Button == MouseButtons.Left ? list.IndexFromPoint(e.Location) : -1; dragStart = e.Location; };
+                list.MouseMove += delegate(object sender, MouseEventArgs e) {
+                    if (e.Button == MouseButtons.Left && dragIndex >= 0 && (Math.Abs(e.X-dragStart.X)>5 || Math.Abs(e.Y-dragStart.Y)>5)) {
+                        int from = dragIndex; dragIndex = -1; list.DoDragDrop(from, DragDropEffects.Move);
+                    }
+                };
+                list.DragOver += delegate(object sender, DragEventArgs e) { e.Effect = e.Data.GetDataPresent(typeof(int)) ? DragDropEffects.Move : DragDropEffects.None; };
+                list.DragDrop += delegate(object sender, DragEventArgs e) {
+                    if (!e.Data.GetDataPresent(typeof(int))) return;
+                    int to = list.IndexFromPoint(list.PointToClient(new Point(e.X,e.Y)));
+                    if (to < 0) to = order.Count - 1;
+                    move((int)e.Data.GetData(typeof(int)), to);
+                };
+                up.Text = "앞으로"; up.SetBounds(12, 425, 125, 30); up.Click += delegate { move(list.SelectedIndex, list.SelectedIndex-1); };
+                down.Text = "뒤로"; down.SetBounds(147, 425, 125, 30); down.Click += delegate { move(list.SelectedIndex, list.SelectedIndex+1); };
+                pin.Text = "상단으로"; pin.SetBounds(282, 425, 126, 30); pin.Click += delegate { move(list.SelectedIndex, 0); };
+                apply.Text = "저장"; apply.SetBounds(12, 470, 125, 32);
+                reset.Text = "기본값"; reset.SetBounds(147, 470, 125, 32);
+                cancel.Text = "취소"; cancel.SetBounds(282, 470, 126, 32); cancel.DialogResult = DialogResult.Cancel;
+                apply.Click += delegate {
+                    var keys = new List<string>(); foreach (int i in order) keys.Add(DockKey(d.Items[i]));
+                    try { System.IO.File.WriteAllLines(DockFavoritesPath, keys.ToArray(), System.Text.Encoding.UTF8); }
+                    catch (Exception ex) { MessageBox.Show(dialog, "설정을 저장하지 못했습니다: " + ex.Message); return; }
+                    ApplyDockOrder(order); d.SetCollapsed(true); dialog.DialogResult = DialogResult.OK;
+                };
+                reset.Click += delegate { order = DefaultDockOrder(); refresh(0); };
+                dialog.Controls.AddRange(new Control[] { hint, list, up, down, pin, apply, reset, cancel });
+                dialog.AcceptButton = apply; dialog.CancelButton = cancel; dialog.ShowDialog(this);
+            }
+            Focus(); Invalidate();
         }
 
         public long Now { get { return _clock.ElapsedMilliseconds + 1000; } }
@@ -494,6 +596,7 @@ namespace GameViewer.App
         {
             if (_phase != Phase.Playing) { TickStart(); return; }
             long now = Now;
+            _ui.Resize(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), _view.Settings.UiScalePercent, _view.Settings.DockScalePercent, _view.Settings.TrackerScalePercent);
             _ui.Update(now);
             _session.Update(now);
             _equipPrompt.Update();
@@ -580,15 +683,17 @@ namespace GameViewer.App
             UpdateQuestGuide(now);
             float goalTop = Math.Max(HudRenderer.LeftStackBottom, Math.Max(CombatHud.TargetBottom, CombatHud.PartyBottom)) + 10f;          // 왼쪽 위 막대, 정보 카드, 대상 창 바로 아래
             _ui.Tracker.Visible = !_view.MapOpen;          // 월드맵 위로 추적창이 비쳐 보이지 않게 한다
+            goalTop /= _ui.TrackerScale;
             float dTop = goalTop - _ui.Tracker.Top;
             _ui.Tracker.Top = Math.Abs(dTop) < 0.5f ? goalTop : _ui.Tracker.Top + dTop * 0.3f;          // 대상이 생기고 사라질 때 부드럽게 옮긴다
-            _ui.Tracker.MaxBottom = Math.Max(_ui.Tracker.Top + 120f, _view.Height - 210f);          // 아래쪽 자동 전투 단추·채팅 줄은 피한다
+            _ui.Tracker.MaxBottom = Math.Max(0, (_view.Height - 210f) / _ui.TrackerScale);
+            _ui.Tracker.Visible = !_view.MapOpen && _ui.Tracker.Top + UiTracker.HeaderH <= _ui.Tracker.MaxBottom;          // 아래쪽 자동 전투 단추·채팅 줄은 피한다
             if (_view.BagFlashSeq != _bagFlashSeen) { _bagFlashSeen = _view.BagFlashSeq; _ui.Dock.Flash(BagDockIndex, now, _view.BagFlashArgb); }          // 아이템이 가방 단추에 닿았다
             if (_ui.Dock.Items.Count > 0)
             {
-                UiRect r = _ui.Dock.Slide >= 1f ? _ui.Dock.HandleRect(_view.Width) : _ui.Dock.RectOf(Math.Min(BagDockIndex, _ui.Dock.Items.Count - 1), _view.Width);          // 완전히 접히면 가방이 손잡이로 날아든다
-                _view.BagTarget = new PointF(r.CenterX, r.CenterY);
-                _view.DockLeft = _ui.Dock.LeftEdge(_view.Width);          // 접기/펴기와 상관없이 펴진 줄의 왼쪽 끝(재화 줄이 흔들리지 않는다)
+                UiRect r = (_ui.Dock.QuickMenu ? (!_ui.Dock.QuickIndices.Contains(BagDockIndex) && (_ui.Dock.Collapsed || _ui.Dock.Slide > 0f)) : _ui.Dock.Slide >= 1f) ? _ui.Dock.HandleRect(_ui.DockWidth) : _ui.Dock.RectOf(Math.Min(BagDockIndex, _ui.Dock.Items.Count - 1), _ui.DockWidth);          // 완전히 접히면 가방이 손잡이로 날아든다
+                _view.BagTarget = new PointF(r.CenterX * _ui.DockScale, r.CenterY * _ui.DockScale);
+                _view.DockLeft = _ui.Dock.LeftEdge(_ui.DockWidth) * _ui.DockScale;          // 접기/펴기와 상관없이 펴진 줄의 왼쪽 끝(재화 줄이 흔들리지 않는다)
             }
         }
 
@@ -697,7 +802,7 @@ namespace GameViewer.App
         {
             _renderer.Draw(g, _session, _pilot, _view, _session.World.RenderTime(Now));
             if (_session.AccountUi && !_demoMode) _acct.Draw(g, _session, _data, _view.Width, _view.Height, Now);
-            _ui.Resize(_view.Width, _view.Height);
+            _ui.Resize(_view.Width, _view.Height, _view.Settings.UiScalePercent, _view.Settings.DockScalePercent, _view.Settings.TrackerScalePercent);
             if (!UiViaGl)           // GL 로 직접 그리는 중이면 PresentGl 이 UI 를 그린다
             {
                 _uic.Begin(g);
@@ -716,6 +821,12 @@ namespace GameViewer.App
             if (_phase != Phase.Playing) { StartMouseDown(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseDown(e); return; }
             UpdateMouse(e.X, e.Y);
+            if (e.Button == MouseButtons.Right && _ui.Dock.QuickMenu && _ui.Dock.HandleAt(e.X / _ui.DockScale, e.Y / _ui.DockScale, _ui.DockWidth) && !_view.MapOpen && !_view.HeroSelectOpen && !_view.ZoneSelectOpen && !_ui.IsOverWindow(e.X, e.Y))
+            {
+                bool modal = false; foreach (UiWindow w in _ui.Windows) if (w.Modal) modal = true;
+                if (!modal) { EditDockFavorites(); return; }
+            }
+            if (e.Button == MouseButtons.Left && _ui.Dock.QuickMenu && !_ui.Dock.Collapsed && !_ui.Dock.QuickContains(e.X / _ui.DockScale, e.Y / _ui.DockScale, _ui.DockWidth)) _ui.Dock.Toggle();
             long now = Now;
             if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
             if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_view).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 유저가 누를 때만 요청한다(이동을 멈추지 않고, 도착하면 이동이 스스로 끝난다)
@@ -734,6 +845,7 @@ namespace GameViewer.App
             _clickResume = _rush.Active && _rush.ResumeAuto;                           // 이동 단계('대기')에서 땅을 다시 찍으면 새 지점으로 이어 간다
             if (_rush.Active) CancelBossRush(now);                                      // 돌진 중 마우스 클릭은 돌진을 멈춘다
             if (_ui.PointerDown(e.X, e.Y, UiBtn(e.Button))) return;
+            if (e.Button == MouseButtons.Left && _ui.Dock.QuickContains(e.X / _ui.DockScale, e.Y / _ui.DockScale, _ui.DockWidth)) return;
             if (e.Button == MouseButtons.Left && !_view.MapOpen)          // 정보 카드/대상 창의 닫기 단추
             {
                 if (HudRenderer.InfoCloseRect.Contains(e.X, e.Y)) { _view.ShowInfo = false; return; }
@@ -802,8 +914,10 @@ namespace GameViewer.App
         private bool ClickMiniMap(int sx, int sy, long now)
         {
             RectangleF r = HudRenderer.MiniMapRect(_data, _view);
-            if (!r.Contains(sx, sy)) return false;
-            if (MapButton.Hit(r.X, r.Y, sx, sy)) { _view.MapOpen = true; _mapDrag = false; if (!_ui.Dock.Collapsed) _ui.Dock.Toggle(); return true; }          // 미니맵 모서리의 월드맵 단추(열면 창 버튼 줄은 접힌다. 월드맵을 닫아도 접힌 채 두고, 펴는 건 손잡이/` 키)
+            RectangleF panel = HudRenderer.MiniMapPanelRect(r);
+            if (MapButton.Hit(panel.X, panel.Y, sx, sy)) { _view.MapOpen = true; _mapDrag = false; if (!_ui.Dock.Collapsed) _ui.Dock.Toggle(); return true; }          // 미니맵 모서리의 월드맵 단추(열면 창 버튼 줄은 접힌다. 월드맵을 닫아도 접힌 채 두고, 펴는 건 손잡이/` 키)
+            if (!r.Contains(sx, sy)) return panel.Contains(sx, sy);
+            if (r.Width <= 0f || r.Height <= 0f) return true;
             float kx = r.Width / (_data.WorldMaxX - _data.WorldMinX), ky = r.Height / (_data.WorldMaxY - _data.WorldMinY);
             ZoneGate mg = ZoneGates.AtScreen(_data.Gates, _data.WorldMinX, _data.WorldMinY, _data.WorldMaxX, _data.WorldMaxY, delegate (float wx0) { return r.X + (wx0 - _data.WorldMinX) * kx; }, delegate (float wy0) { return r.Y + (wy0 - _data.WorldMinY) * ky; }, sx, sy, 7f, 16f);
             if (mg != null) { GoToGate(mg, now); return true; }          // 미니맵의 차원의 문: 그 문의 문지기에게 간다
@@ -811,6 +925,12 @@ namespace GameViewer.App
             float wy = _data.WorldMinY + (sy - r.Y) / r.Height * (_data.WorldMaxY - _data.WorldMinY);
             GoToMapPoint(wx, wy, "미니맵", now);
             return true;
+        }
+
+        private bool MiniMapButtonHit(int x, int y)
+        {
+            RectangleF panel = HudRenderer.MiniMapPanelRect(HudRenderer.MiniMapRect(_data, _view));
+            return MapButton.Hit(panel.X, panel.Y, x, y);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -824,7 +944,7 @@ namespace GameViewer.App
             _view.HoverId = hover != null ? hover.Id : 0;
             NpcRow hn = hover == null ? PickNpc(e.X, e.Y) : null;
             _view.HoverNpcId = hn != null ? hn.Id : 0;
-            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || (PotionSlotAt(e.X, e.Y) >= 0 && !HudRenderer.PotionAuto(_view, PotionSlotAt(e.X, e.Y))) || HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) || OnTeleportButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
+            Cursor = hover != null || hn != null || SkillSlotAt(e.X, e.Y) > 0 || (PotionSlotAt(e.X, e.Y) >= 0 && !HudRenderer.PotionAuto(_view, PotionSlotAt(e.X, e.Y))) || (HudRenderer.MiniMapRect(_data, _view).Contains(e.X, e.Y) || MiniMapButtonHit(e.X, e.Y)) || HudRenderer.InfoCloseRect.Contains(e.X, e.Y) || CombatHud.TargetCloseRect.Contains(e.X, e.Y) || _view.HelpChip.Contains(e.X, e.Y) || OnAutoButton(e.X, e.Y) || OnTeleportButton(e.X, e.Y) ? Cursors.Hand : Cursors.Default;       // 누를 수 있는 것(몬스터/NPC/드랍, 스킬 칸, 미니맵, 도움말 칩, 자동 전투 단추) 위에서는 손 모양
             // 우클릭을 누르고 있을 때만 커서 쪽으로 이동한다(마우스를 그냥 움직일 때 이동 요청이 나가면 서버가 시전을 취소한다).
             if (_rightDown && _pilot.Mode == PilotMode.Off)
             {
@@ -921,7 +1041,7 @@ namespace GameViewer.App
         {
             if (!HudRenderer.AutoButtonShown(_session, _view)) return false;
             float cx, cy; HudRenderer.AutoButtonCenter(_view, _session.MySkills.Count, out cx, out cy);
-            return AutoButton.Hit(cx, cy, sx, sy);
+            return HudFrame.Ready ? HudFrame.AutoHit(_view, sx, sy) : AutoButton.Hit(cx, cy, sx, sy);
         }
 
         /// <summary>자동 전투 단추를 누르면 켜고 끈다(돌진/추적 중이면 자동 전투로 바꾼다). 단추 위의 클릭은 지면 이동으로 새지 않는다.</summary>
@@ -929,7 +1049,7 @@ namespace GameViewer.App
         {
             if (!HudRenderer.AutoButtonShown(_session, _view)) return false;
             float cx, cy; HudRenderer.AutoButtonCenter(_view, _session.MySkills.Count, out cx, out cy);
-            if (!AutoButton.Hit(cx, cy, sx, sy)) return false;
+            if (!(HudFrame.Ready ? HudFrame.AutoHit(_view, sx, sy) : AutoButton.Hit(cx, cy, sx, sy))) return false;
             AutoButtonState st = AutoButton.State(_pilot.Mode, _rush);
             _picker.Cancel(); _npcWalkId = 0;
             _pilot.SetAuto(AutoButton.PressTurnsOn(st));
@@ -1116,6 +1236,7 @@ namespace GameViewer.App
             KeyBindings kb = _view.Settings.Keys;
             if (_rush.Active && !IsRushKey(k, e, kb)) CancelBossRush(now);              // 돌진 중 다른 키는 돌진을 멈춘다
             if (_ui.KeyDown((int)k)) { e.Handled = true; return; }
+            if (k == Keys.Escape && _ui.Dock.QuickMenu && !_ui.Dock.Collapsed && !_view.MapOpen && !_view.HeroSelectOpen && !_view.ZoneSelectOpen) { _ui.Dock.Toggle(); e.Handled = true; e.SuppressKeyPress = true; return; }
             if (k == Keys.F10) { _ui.Toggle(SettingsWindow.WindowId); e.Handled = true; return; }
             if (_view.MapOpen) { MapKey(k); e.Handled = true; return; }
             if (_view.HeroSelectOpen) { HeroSelectKey(k); e.Handled = true; return; }

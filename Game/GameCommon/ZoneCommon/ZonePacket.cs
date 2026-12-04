@@ -27,16 +27,21 @@ public interface IPacket
 /// </summary>
 public static class PacketIO
 {
-    public const int HeaderSize = 4;
+    public const int HeaderSize = Core.Net.PacketHeader.HeaderSize;
 
-    public static ushort ReadSize(ReadOnlySpan<byte> packet) => BinaryPrimitives.ReadUInt16LittleEndian(packet);
+    public static ushort ReadSize(ReadOnlySpan<byte> packet) => Core.Net.PacketHeader.ReadSize(packet);
 
-    public static ushort ReadType(ReadOnlySpan<byte> packet) => BinaryPrimitives.ReadUInt16LittleEndian(packet.Slice(2));
+    public static ushort ReadType(ReadOnlySpan<byte> packet) => Core.Net.PacketHeader.ReadId(packet);
+
+    /// <summary>완전한 단일 패킷의 헤더 길이를 검사한다. 스트림의 일부에는 사용하지 않는다.</summary>
+    public static bool HasValidHeader(ReadOnlySpan<byte> packet) => packet.Length >= HeaderSize && ReadSize(packet) == packet.Length;
+
+    /// <summary>완전한 단일 패킷의 길이와 종류를 검사한다.</summary>
+    public static bool HasValidHeader(ReadOnlySpan<byte> packet, ushort expectedType) => HasValidHeader(packet) && ReadType(packet) == expectedType;
 
     public static void WriteHeader(Span<byte> packet, int size, ushort type)
     {
-        BinaryPrimitives.WriteUInt16LittleEndian(packet, (ushort)size);
-        BinaryPrimitives.WriteUInt16LittleEndian(packet.Slice(2), type);
+        Core.Net.PacketHeader.Write(packet, checked((ushort)size), type);
     }
 
     /// <summary>고정 길이 UTF-8 문자열 필드를 쓴다. 남는 칸은 0으로 채우고 마지막 바이트는 항상 NUL이다. 넘치면 UTF-8 문자 경계에서 자른다.</summary>

@@ -121,7 +121,7 @@ namespace GameViewer.Core.Ui
             bool hover = IsHover(ctx) && Click != null;
             if (tier >= 5) c.Stroke(r.Inflate(3), UiTheme.WithAlpha(edge, Selected ? 150 : 90), 3, 10);                     // 전설/신화는 바깥에 빛무리
             else if (Selected) c.Stroke(r.Inflate(3), unchecked((int)0x90FFE08A), 3, 10);
-            c.Gradient(r, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 8);
+            c.Gradient(r, unchecked((int)0xFF293644), unchecked((int)0xFF111B25), 8);
             if (tier >= 1) c.Gradient(r.Inflate(-2), UiTheme.WithAlpha(edge, 90), UiTheme.WithAlpha(edge, 10), 7);
             UiRect art = new UiRect(r.X + r.W * 0.12f, r.Y + r.H * 0.12f, r.W * 0.76f, r.H * 0.62f);
             c.Icon(UiIconKind.Equip, IconId, art, tier);
@@ -131,9 +131,10 @@ namespace GameViewer.Core.Ui
                 c.Fill(new UiRect(px, r.Y + 6, 3.4f, 3.4f), edge, 1.7f);
             }
             UiRect band = new UiRect(r.X + 3, r.Bottom - r.H * 0.24f, r.W - 6, r.H * 0.2f);
+            c.Fill(band, unchecked((int)0xD00B131D), 3);
             c.Text(Caption(tier), band, new UiTextStyle(11, tier >= 1 ? edge : UiTheme.TextDim, UiAlign.Center, tier >= 1));
             c.Stroke(r, unchecked((int)0xFF000000), 2.4f, 8);
-            c.Stroke(r.Inflate(-1), Selected ? unchecked((int)0xFFFFE08A) : hover ? unchecked((int)0xFFFFFFFF) : edge, Selected ? 2.2f : 1.4f, 8);
+            c.Stroke(r.Inflate(-1), Selected ? unchecked((int)0xFFF1D39A) : hover ? unchecked((int)0xFFFFFFFF) : edge, Selected ? 2.2f : 1.4f, 8);
         }
     }
 
@@ -183,21 +184,22 @@ namespace GameViewer.Core.Ui
             for (int k = 0; k < EquipNames.Tiers; ++k)
             {
                 UiRect r = Cell(o, k);
-                if (k >= tiers.Count) { c.Fill(r, unchecked((int)0x50141A24), 6); c.Stroke(r, unchecked((int)0x30FFFFFF), 1, 6); continue; }
+                if (k >= tiers.Count) { c.Fill(r, unchecked((int)0xB0111B25), 6); c.Stroke(r, unchecked((int)0x607C8995), 1, 6); continue; }
                 int tier = tiers[k], edge = EquipNames.Color(tier);
                 bool hover = IsHover(ctx);
-                c.Gradient(r, unchecked((int)0xFF2A3140), unchecked((int)0xFF11151D), 6);
+                c.Gradient(r, unchecked((int)0xFF293644), unchecked((int)0xFF111B25), 6);
                 c.Gradient(r.Inflate(-2), UiTheme.WithAlpha(edge, 70), UiTheme.WithAlpha(edge, 8), 5);
                 c.Icon(UiIconKind.Equip, (uint)slot, new UiRect(r.X + r.W * 0.12f, r.Y + 4, r.W * 0.76f, r.H * 0.6f), tier);
+                c.Fill(new UiRect(r.X + 2, r.Bottom - 18, r.W - 4, 16), unchecked((int)0xD00B131D), 3);
                 c.Text(EquipNames.TierName(tier), new UiRect(r.X + 2, r.Bottom - 18, r.W - 4, 16), new UiTextStyle(11, edge, UiAlign.Center, true));
                 if (tier == worn)
                 {
                     UiRect chip = new UiRect(r.X + 3, r.Y + 3, 28, 15);
-                    c.Fill(chip, unchecked((int)0xE0D2A24A), 6);
+                    c.Fill(chip, unchecked((int)0xF0D7B77E), 6);
                     c.Text("착용", chip, new UiTextStyle(10, unchecked((int)0xFF1A1408), UiAlign.Center, true));
                 }
                 c.Stroke(r, unchecked((int)0xFF000000), 2f, 6);
-                c.Stroke(r.Inflate(-1), tier == Selected ? unchecked((int)0xFFFFE08A) : hover && Cell(o, k).Contains(ctx.PointerX, ctx.PointerY) ? unchecked((int)0xFFFFFFFF) : edge, tier == Selected ? 2.2f : 1.2f, 6);
+                c.Stroke(r.Inflate(-1), tier == Selected ? unchecked((int)0xFFF1D39A) : hover && Cell(o, k).Contains(ctx.PointerX, ctx.PointerY) ? unchecked((int)0xFFFFFFFF) : edge, tier == Selected ? 2.2f : 1.2f, 6);
             }
             if (tiers.Count == 0)
             {

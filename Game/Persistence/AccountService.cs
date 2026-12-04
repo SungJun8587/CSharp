@@ -1,4 +1,4 @@
-﻿// AccountService.cs : 계정 가입/로그인/토큰/캐릭터 만들기 규칙. 소켓을 모르고 IAccountStore 만 안다(그래서 DB 없이 시험한다).
+// AccountService.cs : 계정 가입/로그인/토큰/캐릭터 만들기 규칙. 소켓을 모르고 IAccountStore 만 안다(그래서 DB 없이 시험한다).
 // 비밀번호 해시는 일부러 느려서(수십 ms) 호출한 쪽 스레드를 막는다: Gateway 는 패킷 처리 스레드가 아니라 작업 스레드에서 부른다.
 using System;
 using System.Collections.Generic;
@@ -40,6 +40,7 @@ public sealed class AccountService
     private readonly IAccountStore _store;
     private readonly AuthTokenSigner _signer;
     private readonly AccountOptions _o;
+    private readonly long _tokenTtlMs;
     private readonly KeyedRateLimiter<string> _byName, _byRemote;
     private readonly Lazy<string> _dummyHash;                       // 없는 계정에도 같은 시간만큼 해시를 계산해, 응답 시간으로 계정 존재 여부가 새지 않게 한다
     private long _lastSweepMs;
@@ -51,6 +52,9 @@ public sealed class AccountService
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _signer = signer ?? throw new ArgumentNullException(nameof(signer));
         _o = options ?? new AccountOptions();
+        _tokenTtlMs = _o.TokenTtlMs;
+        if (_tokenTtlMs < 1000 || _tokenTtlMs > 30L * 24 * 3600 * 1000)
+            throw new ArgumentOutOfRangeException(nameof(options), "Invalid token lifetime.");
         if (_o.MaxCharactersPerAccount < 1 || _o.MaxCharactersPerAccount > AccountLimits.MaxListed)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxCharactersPerAccount 는 1~" + AccountLimits.MaxListed);
         _byName = new KeyedRateLimiter<string>(Math.Max(1, _o.LoginAttemptsPerMinutePerName), Math.Max(1, _o.LoginAttemptsPerMinutePerName) / 60.0);
@@ -147,9 +151,10 @@ public sealed class AccountService
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { LogManager.Warning("[AccountService] rehash save failed: {0}", e.GetType().Name); }
             }
-            long exp = _o.NowMs() + _o.TokenTtlMs;
+            ct.ThrowIfCancellationRequested();
+            long exp = checked(_o.NowMs() + _tokenTtlMs);
             string token = _signer.Issue(a.AccountId.ToString(System.Globalization.CultureInfo.InvariantCulture), exp);
-            return new AuthOutcome(AccountResult.Ok, a.AccountId, token, (uint)Math.Min(uint.MaxValue, _o.TokenTtlMs / 1000));
+            return new AuthOutcome(AccountResult.Ok, a.AccountId, token, (uint)Math.Min(uint.MaxValue, _tokenTtlMs / 1000));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -162,14 +167,19 @@ public sealed class AccountService
     public async Task<AuthOutcome> TokenLoginAsync(string? token, string remoteKey, CancellationToken ct = default)
     {
         if (!AllowRemote(remoteKey)) return new AuthOutcome(AccountResult.TooManyAttempts);
-        TokenStatus st = _signer.Verify(token ?? "", _o.NowMs(), out string accountIdText);
+        ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrEmpty(token) || token.Length > AccountLimits.TokenBytes) return new AuthOutcome(AccountResult.InvalidToken);
+        TokenStatus st = _signer.Verify(token, _o.NowMs(), out string accountIdText);
         if (st == TokenStatus.Expired) return new AuthOutcome(AccountResult.TokenExpired);
         if (st != TokenStatus.Ok || !ulong.TryParse(accountIdText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong id) || id == 0)
             return new AuthOutcome(AccountResult.InvalidToken);
         try
         {
             AccountInfo? a = await _store.GetAsync(id, ct).ConfigureAwait(false);
-            return a == null ? new AuthOutcome(AccountResult.InvalidToken) : new AuthOutcome(AccountResult.Ok, a.AccountId);
+            ct.ThrowIfCancellationRequested();
+            st = _signer.Verify(token, _o.NowMs(), out _);
+            if (st == TokenStatus.Expired) return new AuthOutcome(AccountResult.TokenExpired);
+            return a == null || a.AccountId != id || st != TokenStatus.Ok ? new AuthOutcome(AccountResult.InvalidToken) : new AuthOutcome(AccountResult.Ok, id);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

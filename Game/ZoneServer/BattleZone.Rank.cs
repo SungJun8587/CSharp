@@ -53,11 +53,8 @@ public sealed partial class BattleZone
 
     private void HandleRankPromote(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcRankPromoteReq.TryRead(packet, out ZcRankPromoteReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcRankPromoteReq.TryRead(packet, out ZcRankPromoteReq req)))
             return;
-        }
 
         RankPromoteResult r = PromoteAtNpc(player, req.NpcId);
         SendPacket(player, new ZcRankPromoteRes { NpcId = req.NpcId, Result = (byte)r, Rank = player.Rank });

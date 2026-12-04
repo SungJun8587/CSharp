@@ -30,6 +30,7 @@ namespace Core.Ui
     {
         public override bool WantsHand { get { return Enabled; } }
         public int Columns = 6;
+        public bool PremiumInventory; // opt-in: only the inventory uses the new skin
         public float Cell = 48, Gap = 4;
         /// <summary>한 번에 보이는 줄 수(0 = 모두). 칸이 더 많으면 휠로 줄 단위로 넘기고 오른쪽에 가는 막대를 그린다.</summary>
         public int ViewRows;
@@ -54,14 +55,14 @@ namespace Core.Ui
             Fit();
         }
 
-        public int Rows { get { return Source == null ? 0 : (Source.SlotCount + Columns - 1) / Columns; } }
+        public int Rows { get { return Source == null || Columns <= 0 ? 0 : (int)((Math.Max(0, Source.SlotCount) + (long)Columns - 1) / Columns); } }
 
         /// <summary>칸 수에 맞춰 크기를 다시 잡는다.</summary>
         public void Fit()
         {
             int rows = VisRows;
             ClampTop();
-            Bounds = new UiRect(Bounds.X, Bounds.Y, Columns * Cell + (Columns - 1) * Gap, Math.Max(0, rows * Cell + (rows - 1) * Gap));
+            Bounds = new UiRect(Bounds.X, Bounds.Y, Math.Max(0, Columns * Cell + (Columns - 1) * Gap), Math.Max(0, rows * Cell + (rows - 1) * Gap));
         }
 
         private int VisRows { get { int r = Rows; return ViewRows > 0 && r > ViewRows ? ViewRows : r; } }
@@ -71,7 +72,7 @@ namespace Core.Ui
         /// <summary>칸 i 가 있는 줄이 보이도록 넘긴다.</summary>
         public void EnsureVisible(int i)
         {
-            if (i < 0 || Columns <= 0) return;
+            if (Source == null || i < 0 || i >= Source.SlotCount || Columns <= 0) return;
             int row = i / Columns, vis = VisRows;
             if (row < _top) _top = row; else if (row >= _top + vis) _top = row - vis + 1;
             ClampTop();
@@ -79,7 +80,7 @@ namespace Core.Ui
 
         public override bool OnWheel(float ax, float ay, int delta)
         {
-            if (MaxTop <= 0) return false;
+            if (!Enabled || delta == 0 || MaxTop <= 0) return false;
             _top += delta > 0 ? -1 : 1; ClampTop();
             return true;
         }
@@ -94,7 +95,8 @@ namespace Core.Ui
 
         public int SlotAt(float ax, float ay)
         {
-            if (Source == null) return -1;
+            if (Source == null || Columns <= 0 || Cell <= 0 || Cell + Gap <= 0) return -1;
+            ClampTop();
             float lx = ax - AbsX, ly = ay - AbsY;
             if (lx < 0 || ly < 0) return -1;
             float step = Cell + Gap;
@@ -108,6 +110,7 @@ namespace Core.Ui
 
         public void SelectSlot(int i)
         {
+            if (i < -1 || (i >= 0 && (Source == null || i >= Source.SlotCount))) return;
             if (i == Selected) return;
             Selected = i; EnsureVisible(i);
             if (SelectChanged != null) SelectChanged(i);
@@ -115,6 +118,7 @@ namespace Core.Ui
 
         public override bool OnPointerDown(float ax, float ay, int button)
         {
+            if (!Enabled) return false;
             int i = SlotAt(ax, ay);
             if (i < 0) return false;
             UiSlotView v = Source.GetSlot(i);
@@ -131,12 +135,12 @@ namespace Core.Ui
 
         public override void OnPointerMove(float ax, float ay)
         {
-            if (_downIdx < 0) return;
+            if (!Enabled || Source == null || _downIdx < 0 || _downIdx >= Source.SlotCount) { _downIdx = -1; return; }
             float dx = ax - _downX, dy = ay - _downY;
             if (dx * dx + dy * dy < DragThreshold * DragThreshold) return;
             UiManager m = Manager;
             UiSlotView v = Source.GetSlot(_downIdx);
-            if (m != null && v.Filled)
+            if (m != null && v.Filled && !v.Locked)
                 m.BeginDrag(this, new UiDragPayload { Source = this, Index = _downIdx, ItemId = v.ItemId, Count = v.Count, Icon = v.Icon == UiIconKind.None ? UiIconKind.Item : v.Icon, Grade = v.Grade });
             _downIdx = -1;
         }
@@ -146,13 +150,13 @@ namespace Core.Ui
         public bool CanDrop(UiDragPayload p, float ax, float ay)
         {
             int i = SlotAt(ax, ay);
-            return i >= 0 && !Source.GetSlot(i).Locked;
+            return Enabled && i >= 0 && !Source.GetSlot(i).Locked;
         }
 
         public void Drop(UiDragPayload p, float ax, float ay)
         {
             int i = SlotAt(ax, ay);
-            if (i >= 0 && Dropped != null) Dropped(p, i);
+            if (Enabled && i >= 0 && !Source.GetSlot(i).Locked && Dropped != null) Dropped(p, i);
         }
 
         public override void OnDragEnd(UiDragPayload p, bool dropped, float ax, float ay)
@@ -166,11 +170,12 @@ namespace Core.Ui
             return i >= 0 && Source.GetSlot(i).Filled ? (object)i : null;
         }
 
-        public override UiTooltip BuildTooltip(object key) { return Source.GetSlotTooltip((int)key); }
+        public override UiTooltip BuildTooltip(object key) { return Source != null && key is int i && i >= 0 && i < Source.SlotCount ? Source.GetSlotTooltip(i) : null; }
 
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
-            if (Source == null) return;
+            if (Source == null || Columns <= 0 || Cell <= 0) return;
+            ClampTop();
             UiManager m = Manager;
             UiDragPayload drag = m != null ? m.Drag : null;
             int hover = IsHover(ctx) ? SlotAt(ctx.PointerX, ctx.PointerY) : -1;
@@ -181,16 +186,24 @@ namespace Core.Ui
                 UiRect r = SlotRect(i);
                 UiSlotView v = Source.GetSlot(i);
                 UiDraw.SlotFrame(c, r, v.Filled, v.Grade);
+                if (PremiumInventory)
+                {
+                    if (!v.Filled) c.Gradient(r.Inset(2, 2, 2, 2), unchecked((int)0xFF202D3A), UiTheme.SurfaceInset, 5);
+                    c.Stroke(r.Inflate(-1), v.Filled ? UiTheme.Grade(v.Grade) : unchecked((int)0xFF77674E), v.Filled ? 1.6f : 1f, 5);
+                }
                 if (v.Filled)
                 {
                     bool beingDragged = drag != null && drag.Source == this && drag.Index == i;
                     c.Icon(v.Icon == UiIconKind.None ? UiIconKind.Item : v.Icon, v.ItemId, r.Inset(5, 5, 5, 5), v.Grade);
                     if (v.Count > 1)
                     {
-                        string s = v.Count.ToString(CultureInfo.InvariantCulture);
-                        UiRect t = new UiRect(r.X, r.Bottom - 17, r.W - 4, 15);
-                        c.Text(s, t.Offset(1, 1), new UiTextStyle(11, unchecked((int)0xFF000000), UiAlign.Right, true));
-                        c.Text(s, t, new UiTextStyle(11, unchecked((int)0xFFFFFFFF), UiAlign.Right, true));
+                        string s = v.Count.ToString(PremiumInventory ? "N0" : "D", CultureInfo.InvariantCulture);
+                        if (PremiumInventory && s.Length > 8) s = v.Count.ToString(CultureInfo.InvariantCulture);
+                        UiRect t = new UiRect(r.X, r.Bottom - 20, r.W - 4, 18);
+                        if (PremiumInventory) c.Fill(new UiRect(r.X + 3, r.Bottom - 20, r.W - 6, 18), unchecked((int)0xE0101720), 3);
+                        float font = UiTextMetrics.Fit(s, 14, t.W - 3, t.H);
+                        c.Text(s, t.Offset(1, 1), new UiTextStyle(font, unchecked((int)0xFF000000), UiAlign.Right, true));
+                        c.Text(s, t, new UiTextStyle(font, unchecked((int)0xFFFFFFFF), UiAlign.Right, true));
                     }
                     if (beingDragged) c.Fill(r, unchecked((int)0xB0000000), 5);
                 }
@@ -202,16 +215,16 @@ namespace Core.Ui
                 }
                 else if (v.Dimmed) c.Fill(r, unchecked((int)0x98000000), 5);
                 if (i == hover && !v.Locked) c.Fill(r, UiTheme.Hover, 5);
-                if (i == Selected) c.Stroke(r.Inflate(0.5f), UiTheme.Select, 2.2f, 5);
+                if (i == Selected) c.Stroke(r.Inflate(0.5f), PremiumInventory ? unchecked((int)0xFFF1D49A) : UiTheme.Select, 2.2f, 5);
                 // 끌어 온 것을 놓을 수 있는 칸 표시
                 if (drag != null && i == hover && !v.Locked) c.Stroke(r.Inflate(0.5f), UiTheme.Good, 2.2f, 5);
             }
             if (MaxTop > 0)                                                  // 넘길 줄이 있으면 오른쪽에 가는 막대로 위치를 보인다
             {
                 UiRect ab = AbsBounds;
-                float x = ab.Right + 5, th = Math.Max(20, ab.H * VisRows / (float)Rows);
-                c.Fill(new UiRect(x, ab.Y, 4, ab.H), unchecked((int)0x30FFFFFF), 2);
-                c.Fill(new UiRect(x, ab.Y + (ab.H - th) * _top / MaxTop, 4, th), unchecked((int)0xA0FFFFFF), 2);
+                float x = ab.Right + 5, th = Math.Min(ab.H, Math.Max(20, ab.H * VisRows / (float)Rows));
+                c.Fill(new UiRect(x, ab.Y, 4, ab.H), UiTheme.SurfaceInset, 2);
+                c.Fill(new UiRect(x, ab.Y + (ab.H - th) * _top / MaxTop, 4, th), UiTheme.SelectionGold, 2);
             }
         }
     }
@@ -245,7 +258,7 @@ namespace Core.Ui
         }
 
         public override bool HitSelf { get { return true; } }
-        private int N { get { return Count != null ? Count() : 0; } }
+        private int N { get { return Count != null ? Math.Max(0, Count()) : 0; } }
         public float MaxScroll { get { return Math.Max(0, N * RowHeight - Bounds.H); } }
         private long Now { get { UiManager m = Manager; return m != null ? m.Ctx.NowMs : 0; } }
 
@@ -257,7 +270,7 @@ namespace Core.Ui
 
         public void EnsureVisible(int row)
         {
-            if (row < 0) return;
+            if (row < 0 || row >= N || RowHeight <= 0) return;
             float top = row * RowHeight, bot = top + RowHeight;
             if (top < _target) ScrollTo(top);
             else if (bot > _target + Bounds.H) ScrollTo(bot - Bounds.H);
@@ -276,6 +289,7 @@ namespace Core.Ui
 
         public int RowAt(float ay)
         {
+            if (RowHeight <= 0 || ay < AbsY || ay >= AbsY + Bounds.H) return -1;
             float ly = ay - AbsY + Scroll;
             if (ly < 0) return -1;
             int i = (int)(ly / RowHeight);
@@ -291,14 +305,14 @@ namespace Core.Ui
             UiRect r = AbsBounds;
             float total = Math.Max(1, n * RowHeight);
             float max = Math.Max(0, total - r.H);
-            float th = Math.Max(24, r.H * r.H / total);
-            float f = max > 0 ? Scroll / max : 0;
+            float th = Math.Min(r.H, Math.Max(24, r.H * r.H / total));
+            float f = max > 0 ? Math.Clamp(Scroll / max, 0f, 1f) : 0;
             return new UiRect(r.Right - BarW, r.Y + (r.H - th) * f, BarW, th);
         }
 
         public override bool OnPointerDown(float ax, float ay, int button)
         {
-            if (button != 0) return false;
+            if (!Enabled || button != 0) return false;
             UiRect r = AbsBounds;
             if (HasBar && ax >= r.Right - BarW - 2)
             {
@@ -319,6 +333,7 @@ namespace Core.Ui
 
         public override void OnPointerMove(float ax, float ay)
         {
+            if (!Enabled) { _thumbDrag = false; return; }
             if (!_thumbDrag) return;
             UiRect r = AbsBounds, t = Thumb();
             float span = r.H - t.H;
@@ -331,7 +346,7 @@ namespace Core.Ui
 
         public override bool OnWheel(float ax, float ay, int delta)
         {
-            if (MaxScroll <= 0) return false;
+            if (!Enabled || delta == 0 || MaxScroll <= 0) return false;
             ScrollTo(_target - delta / 120f * RowHeight * 1.5f);
             return true;
         }
@@ -340,19 +355,21 @@ namespace Core.Ui
         {
             if (RowTooltip == null) return null;
             int row = RowAt(ay);
-            return row >= 0 && ax < AbsX + Bounds.W - BarW - 2 ? (object)row : null;
+            return row >= 0 && (!HasBar || ax < AbsX + Bounds.W - BarW - 2) ? (object)row : null;
         }
-        public override UiTooltip BuildTooltip(object key) { return RowTooltip != null ? RowTooltip((int)key) : null; }
+        public override UiTooltip BuildTooltip(object key) { return RowTooltip != null && key is int i && i >= 0 && i < N ? RowTooltip(i) : null; }
 
         public override void OnUpdate(UiContext ctx)
         {
             long now = ctx.NowMs;
             float max = MaxScroll;
-            if (_target > max) _target = max;
+            _target = Math.Clamp(_target, 0f, max);
+            Scroll = Math.Clamp(Scroll, 0f, max);
+            if (!Enabled || max <= 0) _thumbDrag = false;
             if (_thumbDrag) _target = Scroll;
             else
             {
-                float dt = _lastMs == 0 ? 16 : Math.Min(100, now - _lastMs);
+                float dt = _lastMs == 0 ? 16 : Math.Clamp(now - _lastMs, 0L, 100L);
                 float k = 1 - (float)Math.Pow(0.5, dt / 45.0);                // 반감기 45ms 의 부드러운 따라가기
                 Scroll += (_target - Scroll) * k;
                 if (Math.Abs(_target - Scroll) < 0.3f) Scroll = _target;
@@ -364,6 +381,8 @@ namespace Core.Ui
         {
             UiRect r = AbsBounds;
             int n = N;
+            if (RowHeight <= 0 || r.W <= 0 || r.H <= 0) return;
+            Scroll = Math.Clamp(Scroll, 0f, Math.Max(0, n * RowHeight - r.H));
             bool hasBar = n * RowHeight - Bounds.H > 0;      // N(= Count 델리게이트)을 프레임마다 한 번만 부른다
             c.PushClip(r);
             int hover = IsHover(ctx) ? RowAt(ctx.PointerY) : -1;
@@ -380,9 +399,9 @@ namespace Core.Ui
             c.PopClip();
             if (hasBar)
             {
-                c.Fill(new UiRect(r.Right - BarW, r.Y, BarW, r.H), unchecked((int)0x50000000), 4);
+                c.Fill(new UiRect(r.Right - BarW, r.Y, BarW, r.H), UiTheme.SurfaceInset, 4);
                 UiRect t = Thumb(n);
-                c.Gradient(t, _thumbDrag ? UiTheme.Gold : unchecked((int)0xFFB4BAC4), _thumbDrag ? unchecked((int)0xFFB08A30) : unchecked((int)0xFF6A717C), 4);
+                c.Gradient(t, _thumbDrag ? UiTheme.Gold : UiTheme.SelectionGold, _thumbDrag ? UiTheme.BorderMetal : UiTheme.BorderMutedGold, 4);
                 c.Stroke(t, unchecked((int)0x80000000), 1, 4);
             }
         }

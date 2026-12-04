@@ -39,9 +39,12 @@ public struct ZoneStats
     public ulong OverrunTicks;      // 처리 시간이 틱 간격을 초과한 틱 수
     public ulong ProcessedJobs;     // 처리된 입력 작업 수
     public ulong FailedJobs;        // 예외로 중단된 작업 수
+    public int PendingJobs;         // Approximate queued jobs, excluding the running job.
+    public ulong BudgetLimitedTicks;
     public ulong RejectedJobs;      // 큐 포화/정지로 거부된 Post 수
     public ulong LastTickUs;        // 마지막 틱 처리 시간(us)
     public ulong MaxTickUs;         // 시작 후 최대 틱 처리 시간(us)
+    public ulong TickAllocatedBytes; // Cumulative managed allocations on the zone thread during ticks.
     public ulong TotalTickUs;       // 시작 후 틱 처리 시간 합계(us). 평균 = TotalTickUs / TickCount
     public ulong[]? TickBuckets;    // 틱 처리 시간 분포. Zone.TickBucketEdgesUs 경계로 나눈 TickBucketCount개 구간의 틱 수 (마지막 구간은 마지막 경계 이상)
 }
@@ -68,6 +71,7 @@ public class Zone : IDisposable
     public const int TickBucketCount = 7;
 
     private readonly long[] _tickBuckets = new long[TickBucketCount];   // 구간별 틱 수 (존 스레드만 쓰고 다른 스레드는 Volatile.Read로 읽는다)
+    private long _tickAllocatedBytes;
     private long _totalTickUs;                                          // 틱 처리 시간 합계
     private readonly ZoneConfig _config;                // 생성 설정
 
@@ -90,6 +94,7 @@ public class Zone : IDisposable
 
     private int _pendingJobs;                           // 아직 실행되지 않은 입력 작업 수 (MaxInboxSize 백프레셔용)
     private int _activePosters;                         // Post() 실행 중인 호출 수 (종료 시 큐를 닫기 전 대기용)
+    private long _budgetLimitedTicks;
     private long _rejectedJobs;                         // 통계: 거부 작업 (Post 호출 스레드들이 갱신)
 
     private long _nowMs;                                // 존 논리 시간(ms)
@@ -323,9 +328,12 @@ public class Zone : IDisposable
             OverrunTicks = (ulong)Volatile.Read(ref _overrunTicks),
             ProcessedJobs = (ulong)Volatile.Read(ref _processedJobs),
             FailedJobs = (ulong)Volatile.Read(ref _failedJobs),
+            PendingJobs = Math.Max(0, Volatile.Read(ref _pendingJobs)),
+            BudgetLimitedTicks = (ulong)Volatile.Read(ref _budgetLimitedTicks),
             RejectedJobs = (ulong)Volatile.Read(ref _rejectedJobs),
             LastTickUs = (ulong)Volatile.Read(ref _lastTickUs),
             MaxTickUs = (ulong)Volatile.Read(ref _maxTickUs),
+            TickAllocatedBytes = (ulong)Volatile.Read(ref _tickAllocatedBytes),
             TotalTickUs = (ulong)Volatile.Read(ref _totalTickUs),
             TickBuckets = SnapshotTickBuckets(),
         };
@@ -444,17 +452,21 @@ public class Zone : IDisposable
     private void RunTick()
     {
         long begin = Stopwatch.GetTimestamp();
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
 
         ulong nowMs = NowMs + _config.TickIntervalMs;
         Volatile.Write(ref _nowMs, (long)nowMs);
 
         DrainInbox(_config.MaxJobsPerTick);
+        if (_config.MaxJobsPerTick != 0 && _drainPos < _drainBuf.Count)
+            Interlocked.Increment(ref _budgetLimitedTicks);
 
         _timers.RunDue(nowMs, _runJobFn);
 
         Guarded("OnUpdate", _updateFn);
 
-        Volatile.Write(ref _tickCount, _tickCount + 1);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Volatile.Write(ref _tickAllocatedBytes, _tickAllocatedBytes + allocated);
 
         long elapsedUs = (Stopwatch.GetTimestamp() - begin) * 1_000_000L / Stopwatch.Frequency;
 
@@ -480,6 +492,8 @@ public class Zone : IDisposable
 
         if (elapsedUs > (long)_config.TickIntervalMs * 1000)
             Volatile.Write(ref _overrunTicks, _overrunTicks + 1);
+
+        Volatile.Write(ref _tickCount, _tickCount + 1);
     }
 
     /// <summary>

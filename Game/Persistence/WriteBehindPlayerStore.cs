@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Channels;
@@ -35,10 +36,14 @@ public sealed class WriteBehindPlayerStore : IDisposable
     private readonly SemaphoreSlim _durableGate = new SemaphoreSlim(1, 1);
     private readonly DurableOperationJournal? _journal;
     private int _durableFault;
-    public bool IsFaulted => Volatile.Read(ref _durableFault) != 0 || _worker.HasDataLoss;
+    public bool IsFaulted => Volatile.Read(ref _durableFault) != 0 || (_worker?.HasDataLoss ?? false);
     private long _durableSaved;
     private readonly IPlayerStore _inner;
-    private readonly WriteBehindWorker<ulong, PlayerState> _worker;
+    private readonly WriteBehindWorker<ulong, PlayerState>? _worker;
+    private long _journalFailedRequests;
+    private long _journalLastFlushMs;
+    private long _journalMaxFlushMs;
+    public long JournalFailedRequests => Interlocked.Read(ref _journalFailedRequests);
 
     public WriteBehindPlayerStore(IPlayerStore inner, int flushIntervalMs = 1000, int batchSize = 100, int maxAttempts = 5, int shutdownTimeoutMs = 10000, int retryBackoffMs = 1000, string journalPath = "", int ownedQueueCapacity = 256, int journalOutageRetries = 5, int journalRetryBackoffMs = 1000)
     {
@@ -56,10 +61,13 @@ public sealed class WriteBehindPlayerStore : IDisposable
             try { ReplayJournalAsync().GetAwaiter().GetResult(); }
             catch { _journal.Dispose(); throw; }
         }
-        _worker = new WriteBehindWorker<ulong, PlayerState>("PlayerStore",
-            (items, ct) => SaveBatchCheckedAsync(items.Select(kv => kv.Value).ToList(), ct).GetAwaiter().GetResult(),
-            (key, state, ct) => SaveCheckedAsync(state, ct).GetAwaiter().GetResult(),
-            flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs, isOutage: IsOutage, compareVersion: PlayerState.CompareVersion);
+        if (_journal == null)
+        {
+            _worker = new WriteBehindWorker<ulong, PlayerState>("PlayerStore",
+                (items, ct) => SaveBatchCheckedAsync(items.Select(kv => kv.Value).ToList(), ct).GetAwaiter().GetResult(),
+                (key, state, ct) => SaveCheckedAsync(state, ct).GetAwaiter().GetResult(),
+                flushIntervalMs, batchSize, maxAttempts, shutdownTimeoutMs, retryBackoffMs, isOutage: IsOutage, compareVersion: PlayerState.CompareVersion);
+        }
         if (_journal != null)
         {
             _journalQueue = Channel.CreateBounded<JournalRequest>(new BoundedChannelOptions(ownedQueueCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait, AllowSynchronousContinuations = false });
@@ -147,13 +155,13 @@ public sealed class WriteBehindPlayerStore : IDisposable
     private static bool IsOutage(Exception e) => e is CircuitOpenException;
 
     /// <summary>아직 내려 쓰지 못한 캐릭터 수.</summary>
-    public int Pending => _journal == null ? _worker.Pending : Math.Max(_journal.PendingCount, AsyncOwnedPending);
-    public long Saved => _journal == null ? _worker.Saved : Interlocked.Read(ref _durableSaved);
-    public long FailedBatches => _worker.FailedBatches;
-    public long Dropped => _worker.Dropped;
+    public int Pending => _journal == null ? _worker!.Pending : Math.Max(_journal.PendingCount, AsyncOwnedPending);
+    public long Saved => _journal == null ? _worker!.Saved : Interlocked.Read(ref _durableSaved);
+    public long FailedBatches => _worker?.FailedBatches ?? 0;
+    public long Dropped => _worker?.Dropped ?? 0;
     /// <summary>가장 최근 한 번 내려 쓰는 데 걸린 시간(ms)과 지금까지의 최대.</summary>
-    public long LastFlushMs => _worker.LastFlushMs;
-    public long MaxFlushMs => _worker.MaxFlushMs;
+    public long LastFlushMs => _worker?.LastFlushMs ?? Interlocked.Read(ref _journalLastFlushMs);
+    public long MaxFlushMs => _worker?.MaxFlushMs ?? Interlocked.Read(ref _journalMaxFlushMs);
 
     /// <summary>메모리 모드는 병합 대기열에 등록한다. Journal 모드는 저장 완료까지 기다린다. false는 저장 미확정 또는 등록 거부를 뜻한다.</summary>
     public bool Enqueue(PlayerState state)
@@ -161,7 +169,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
         RejectObserverReentry();
         if (state.CharId == 0) throw new ArgumentException("Invalid character snapshot.");
         if (Volatile.Read(ref _disposed) != 0 || IsFaulted) return false;
-        if (_journal == null) return _worker.Enqueue(state.CharId, PlayerStateCopy.Clone(state));
+        if (_journal == null) return _worker!.Enqueue(state.CharId, PlayerStateCopy.Clone(state));
         return EnqueueJournalAsync(state).GetAwaiter().GetResult();
     }
 
@@ -212,6 +220,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
         await foreach (JournalRequest request in _journalQueue!.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             bool result = false;
+            long started = Stopwatch.GetTimestamp();
             try
             {
                 result = await PersistJournalRequestAsync(request.State, request.TransferId, request.Release).ConfigureAwait(false);
@@ -224,6 +233,12 @@ public sealed class WriteBehindPlayerStore : IDisposable
             }
             finally
             {
+                long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                Interlocked.Exchange(ref _journalLastFlushMs, elapsed);
+                // Single journal consumer owns the maximum update.
+                if (elapsed > Interlocked.Read(ref _journalMaxFlushMs))
+                    Interlocked.Exchange(ref _journalMaxFlushMs, elapsed);
+                if (!result) Interlocked.Increment(ref _journalFailedRequests);
                 lock (_asyncGate)
                 {
                     Interlocked.Decrement(ref _asyncPending);
@@ -334,14 +349,14 @@ public sealed class WriteBehindPlayerStore : IDisposable
         ct.ThrowIfCancellationRequested();
         if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(WriteBehindPlayerStore));
         if (IsFaulted) throw new InvalidOperationException("Player store is faulted.");
-        if (_worker.TryGetPending(charId, out PlayerState? pending))
+        if (_worker != null && _worker.TryGetPending(charId, out PlayerState? pending))
             return PlayerStateCopy.Clone(pending);
         PlayerState? loaded = await _inner.LoadAsync(charId, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(WriteBehindPlayerStore));
         if (IsFaulted) throw new InvalidOperationException("Player store is faulted.");
         // A save may have been queued while the database read was in progress.
-        if (_worker.TryGetPending(charId, out PlayerState? latest))
+        if (_worker != null && _worker.TryGetPending(charId, out PlayerState? latest))
             return PlayerStateCopy.Clone(latest);
         return loaded;
     }
@@ -350,7 +365,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
     public bool Flush(int timeoutMs)
     {
         RejectObserverReentry();
-        return _journal == null ? !IsFaulted && _worker.FlushWithoutLoss(timeoutMs) : FlushCharacter(0, timeoutMs);
+        return _journal == null ? !IsFaulted && _worker!.FlushWithoutLoss(timeoutMs) : FlushCharacter(0, timeoutMs);
     }
 
     /// <summary>Wait for a character to drain; caller must stop producers first. Not a database application acknowledgement.</summary>
@@ -359,7 +374,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
         RejectObserverReentry();
         if (timeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(timeoutMs));
         if (Volatile.Read(ref _disposed) != 0 || IsFaulted) return false;
-        if (_journal == null) return _worker.FlushKeyWithoutLoss(charId, timeoutMs);
+        if (_journal == null) return _worker!.FlushKeyWithoutLoss(charId, timeoutMs);
         long start = Environment.TickCount64;
         if (!DrainJournalQueue(timeoutMs)) return false;
         int remaining = (int)Math.Max(0, timeoutMs - (Environment.TickCount64 - start));
@@ -535,8 +550,8 @@ public sealed class WriteBehindPlayerStore : IDisposable
         _durableGate.Wait();
         try { _journal?.Dispose(); }
         finally { _durableGate.Release(); }
-        _worker.Dispose();
-        if (_worker.IsStopped)
+        _worker?.Dispose();
+        if (_worker == null || _worker.IsStopped)
         {
             (_inner as IDisposable)?.Dispose();
             return;
@@ -544,7 +559,7 @@ public sealed class WriteBehindPlayerStore : IDisposable
         LogManager.Error("[PlayerStore] worker still running; deferring database disposal.");
         new Thread(() =>
         {
-            while (!_worker.IsStopped)
+            while (!_worker!.IsStopped)
                 Thread.Sleep(100);
             try { (_inner as IDisposable)?.Dispose(); }
             catch (Exception e) { LogManager.Error("[PlayerStore] deferred disposal failed: {0}", e); }

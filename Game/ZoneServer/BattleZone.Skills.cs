@@ -117,11 +117,8 @@ public sealed partial class BattleZone
 
     private void HandleSkillBuy(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcSkillBuyReq.TryRead(packet, out ZcSkillBuyReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcSkillBuyReq.TryRead(packet, out ZcSkillBuyReq req)))
             return;
-        }
 
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);
         SkillOpResult r = BuySkill(player, hero, req.SkillId);
@@ -159,11 +156,8 @@ public sealed partial class BattleZone
 
     private void HandleSkillEquip(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcSkillEquipReq.TryRead(packet, out ZcSkillEquipReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcSkillEquipReq.TryRead(packet, out ZcSkillEquipReq req)))
             return;
-        }
 
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);
         SkillOpResult r = EquipSkill(player, hero, req.SkillId, req.Slot);

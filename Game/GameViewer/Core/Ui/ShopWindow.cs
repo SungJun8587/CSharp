@@ -53,7 +53,7 @@ namespace GameViewer.Core.Ui
             _list.Activate = delegate { if (Mode != ModePack && _act.Enabled) DoAction(); };      // 패키지는 더블클릭으로 사지 않는다(한 번만 살 수 있고 값이 크다)
 
             // 구매/판매 상세
-            _det = Add(new UiPanel(new UiRect(424, 76, 280, 378)));
+            _det = Add(new UiPanel(new UiRect(424, 76, 280, 378)) { Fill = UiTheme.Surface, Border = UiTheme.BorderMetal });
             _icon = _det.Add(new UiIconView(new UiRect(14, 14, 60, 60)));
             _name = _det.Add(new UiLabel("", new UiRect(84, 16, 188, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
             _kind = _det.Add(new UiLabel("", new UiRect(84, 40, 188, 16), new UiTextStyle(11, UiTheme.TextDim)));
@@ -67,7 +67,7 @@ namespace GameViewer.Core.Ui
             _hint = _det.Add(new UiLabel("왼쪽 목록에서 물건을 고르세요.", new UiRect(14, 14, 252, 40), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
 
             // 패키지 상세
-            _pdet = Add(new UiPanel(new UiRect(424, 76, 280, 378)));
+            _pdet = Add(new UiPanel(new UiRect(424, 76, 280, 378)) { Fill = UiTheme.Surface, Border = UiTheme.BorderMetal });
             _pIcon = _pdet.Add(new UiIconView(new UiRect(14, 14, 48, 48)) { Kind = UiIconKind.Gift });
             _pName = _pdet.Add(new UiLabel("", new UiRect(72, 16, 196, 22), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
             _pStatus = _pdet.Add(new UiLabel("", new UiRect(72, 40, 196, 16), new UiTextStyle(11, UiTheme.TextDim)));
@@ -188,7 +188,7 @@ namespace GameViewer.Core.Ui
 
         private void DrawRow(IUiCanvas c, int i, UiRect r, bool sel, bool hover)
         {
-            if (Mode == ModePack) { DrawPackRow(c, i, r); return; }
+            if (Mode == ModePack) { DrawPackRow(c, i, r, sel, hover); return; }
             uint have, price, cur, itemId; UiShopEntry e = null;
             if (Buying) { if (i >= _entries.Count) return; e = _entries[i]; itemId = e.ItemId; price = e.Price; cur = e.CurrencyId; have = _bag.CountOf(itemId); }
             else
@@ -199,6 +199,7 @@ namespace GameViewer.Core.Ui
             }
             ItemInfo info = _bag.Catalog.Get(itemId);
             int g = info != null ? info.Grade : 0;
+            DrawCard(c, r, sel, hover, UiTheme.Grade(g));
             UiRect ic = new UiRect(r.X + 6, r.Y + 5, 40, 40);
             UiDraw.SlotFrame(c, ic, true, g);
             c.Icon(UiIconKind.Item, itemId, ic.Inset(4, 4, 4, 4), g);
@@ -209,16 +210,25 @@ namespace GameViewer.Core.Ui
             bool soldOut = false;
             if (Buying)
             {
-                if (have > 0) sub += "  · 보유 " + have;
+                if (have > 0) sub += "  · 보유 " + have.ToString("N0", CultureInfo.InvariantCulture);
                 if (e.Limited && e.DailyLeft != uint.MaxValue) { sub += "  · 오늘 " + e.DailyLeft + "/" + e.DailyLimit; soldOut = e.DailyLeft == 0; }
             }
-            else sub += "  · " + have + "개";
+            else sub += "  · " + have.ToString("N0", CultureInfo.InvariantCulture) + "개";
             c.Text(sub, new UiRect(r.X + 54, r.Y + 25, r.W - 54 - 96, 16), new UiTextStyle(11, soldOut ? UiTheme.Bad : UiTheme.TextDim));
-            bool afford = !Buying || _wallet.Get(cur) >= price;
+            bool afford = !Buying || (!soldOut && _wallet.Get(cur) >= price);
             string ps = price.ToString("N0", CultureInfo.InvariantCulture);
             float w = UiTextMetrics.Width(ps, 13) + 4;
-            c.Text(ps, new UiRect(r.Right - 8 - w, r.Y, w, r.H - 2), new UiTextStyle(13, afford ? UiTheme.Text : UiTheme.Bad, UiAlign.Right, true));
+            c.Text(ps, new UiRect(r.Right - 8 - w, r.Y, w, r.H - 2), new UiTextStyle(13, afford ? UiTheme.Gold : UiTheme.Bad, UiAlign.Right, true));
             c.Icon(UiIconKind.Currency, cur, new UiRect(r.Right - 8 - w - 22, r.Y + (r.H - 2 - 18) / 2, 18, 18), 0);
+        }
+
+        private static void DrawCard(IUiCanvas c, UiRect r, bool sel, bool hover, int accent)
+        {
+            UiRect card = r.Inset(1, 1, 1, 1);
+            c.Gradient(card, sel ? UiTheme.SurfaceSelected : unchecked((int)0xFF293642),
+                sel ? unchecked((int)0xFF342D24) : unchecked((int)0xFF19242F), 5);
+            c.Stroke(card, sel ? UiTheme.Gold : hover ? accent : unchecked((int)0xFF46535F), 1, 5);
+            c.Fill(new UiRect(card.X + 1, card.Y + 5, 2, card.H - 10), accent, 1);
         }
 
         private void Detail()
@@ -254,7 +264,7 @@ namespace GameViewer.Core.Ui
                 ulong lim = limited && left != uint.MaxValue ? left : 99;
                 maxQ = (int)Math.Max(1, Math.Min(Math.Min(Math.Min(afford, 99), stack), lim));
             }
-            else maxQ = (int)Math.Max(1, have);
+            else maxQ = (int)Math.Max(1u, Math.Min(have, (uint)int.MaxValue));
             _qty.SetRange(1, maxQ);
 
             ulong total = (ulong)unit * (ulong)_qty.Value;
@@ -265,7 +275,7 @@ namespace GameViewer.Core.Ui
             {
                 if (limited && left == 0) reason = "오늘은 더 살 수 없습니다";
                 else if (funds < total) reason = UiWallet.Name(cur) + "이(가) 부족합니다";
-                else if (!_bag.CanAdd(itemId, (uint)_qty.Value * per)) reason = "가방에 공간이 부족합니다";
+                else if ((ulong)_qty.Value * per > uint.MaxValue || !_bag.CanAdd(itemId, (uint)_qty.Value * per)) reason = "가방에 공간이 부족합니다";
             }
             _total.Style = _total.Style.With(Buying && funds < total ? UiTheme.Bad : UiTheme.Gold);
             _reason.Text = reason;
@@ -278,7 +288,9 @@ namespace GameViewer.Core.Ui
         {
             uint itemId, have, unit, cur; UiShopEntry e;
             ItemInfo info = SelInfo(out itemId, out have, out unit, out cur, out e);
-            if (info == null || _pending || !_act.Enabled) return;
+            if (info == null || _pending || !_act.Visible || Mode == ModePack) return;
+            Detail();
+            if (!_act.Enabled) return;
             uint count = (uint)_qty.Value;
             _pending = true;
             Detail();
@@ -297,13 +309,14 @@ namespace GameViewer.Core.Ui
 
         // ---------------------------------------------------------------- 패키지
 
-        private void DrawPackRow(IUiCanvas c, int i, UiRect r)
+        private void DrawPackRow(IUiCanvas c, int i, UiRect r, bool sel, bool hover)
         {
             IList<UiPackage> ps = _backend.Packages;
             if (i >= ps.Count) return;
             UiPackage p = ps[i];
             uint lv = _backend.HeroLevel;
             int grade = p.Owned ? 1 : 3;
+            DrawCard(c, r, sel, hover, p.Owned ? UiTheme.Good : UiTheme.Gold);
             UiRect ic = new UiRect(r.X + 6, r.Y + 5, 40, 40);
             UiDraw.SlotFrame(c, ic, true, grade);
             c.Icon(UiIconKind.Gift, p.Id, ic.Inset(4, 4, 4, 4), grade);
@@ -324,7 +337,7 @@ namespace GameViewer.Core.Ui
                 bool afford = _wallet.Get(p.CurrencyId) >= p.Price;
                 string ps2 = p.Price.ToString("N0", CultureInfo.InvariantCulture);
                 float w = UiTextMetrics.Width(ps2, 13) + 4;
-                c.Text(ps2, new UiRect(r.Right - 8 - w, r.Y, w, r.H - 2), new UiTextStyle(13, afford ? UiTheme.Text : UiTheme.Bad, UiAlign.Right, true));
+                c.Text(ps2, new UiRect(r.Right - 8 - w, r.Y, w, r.H - 2), new UiTextStyle(13, afford ? UiTheme.Gold : UiTheme.Bad, UiAlign.Right, true));
                 c.Icon(UiIconKind.Currency, p.CurrencyId, new UiRect(r.Right - 8 - w - 22, r.Y + (r.H - 2 - 18) / 2, 18, 18), 0);
             }
         }
@@ -334,7 +347,7 @@ namespace GameViewer.Core.Ui
         {
             color = UiTheme.TextDim;
             if (!p.Owned) return "";
-            if (p.IsClaimed(rw)) return "받음";
+            if (p.IsClaimed(rw)) { color = UiTheme.Good; return "받음"; }
             if (_backend.HeroLevel >= rw.Level) { color = UiTheme.Gold; return "받기"; }
             return "잠김";
         }
@@ -398,13 +411,23 @@ namespace GameViewer.Core.Ui
         private void DoPackAction()
         {
             UiPackage p = SelPack();
-            if (p == null || _pending || !_pAct.Enabled) return;
+            if (p == null || _pending) return;
+            PackDetail();
+            if (!_pAct.Enabled) return;
             int index = _list.Selected;
             if (p.Owned) { RunPackage(delegate (Action<UiResult> done) { _backend.Claim(index, 0, done); }); return; }
             // 한 번만 살 수 있는 값이 큰 구매라서 한 번 더 확인한다.
             UiManager m = Manager;
             string msg = "「" + p.Name + "」을(를) " + p.Price.ToString("N0", CultureInfo.InvariantCulture) + " " + UiWallet.Name(p.CurrencyId) + "에 구매합니다.\n패키지는 캐릭터마다 한 번만 살 수 있습니다.";
-            Action buy = delegate { if (!_pending && _list.Selected == index) RunPackage(delegate (Action<UiResult> done) { _backend.BuyPackage(index, done); }); };
+            uint confirmedId = p.Id, confirmedPrice = p.Price, confirmedCurrency = p.CurrencyId;
+            Action buy = delegate
+            {
+                UiPackage current = SelPack();
+                if (_pending || _list.Selected != index || current == null || current.Owned ||
+                    current.Id != confirmedId || current.Price != confirmedPrice || current.CurrencyId != confirmedCurrency) return;
+                PackDetail();
+                if (_pAct.Enabled) RunPackage(delegate (Action<UiResult> done) { _backend.BuyPackage(index, done); });
+            };
             if (m != null) UiDialog.Confirm(m, "패키지 구매", msg, "구매", buy);
             else buy();
         }

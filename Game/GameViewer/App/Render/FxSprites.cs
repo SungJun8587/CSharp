@@ -20,7 +20,7 @@ namespace GameViewer.App.Render
             _loaded = true; _fire = new Bitmap[FireFrames];
             try
             {
-                for (int i = 0; i < FireFrames; ++i) { string p = Path.Combine(Dir, "fireball_" + i + ".png"); _fire[i] = GfxImages.LoadCopy(p); }
+                for (int i = 0; i < FireFrames; ++i) { _fire[i] = One("fireball_" + i); }
                 _arrow = One("arrow"); _crescent = One("crescent"); _spear = One("spearhead"); _dagger = One("dagger");
                 _bubble = new Bitmap[3]; for (int i = 0; i < 3; ++i) _bubble[i] = One("bubble_" + i); _orbHeal = One("orb_heal"); _orbNova = One("orb_nova"); _spike = One("spike");
                 _boneSpike = One("bonespike"); _iceSpike = new Bitmap[2]; _crystal = new Bitmap[2]; _rock = new Bitmap[3];
@@ -31,11 +31,15 @@ namespace GameViewer.App.Render
             catch (Exception) { }
         }
 
-        private static Bitmap One(string name) { string p = Path.Combine(Dir, name + ".png"); return GfxImages.LoadCopy(p); }
+        private static Bitmap One(string name)
+        {
+            try { return GfxImages.LoadCopy(Path.Combine(Dir, name + ".png")); }
+            catch (Exception) { return null; } // One corrupt image must not block the other effects.
+        }
         public static Bitmap Crescent() { Load(); return _crescent; }
         public static Bitmap Spear() { Load(); return _spear; }
         public static Bitmap Dagger() { Load(); return _dagger; }
-        public static Bitmap Bubble(int k) { Load(); return _bubble[((k % 3) + 3) % 3]; }
+        public static Bitmap Bubble(int k) { Load(); return _bubble == null ? null : _bubble[((k % 3) + 3) % 3]; }
         public static Bitmap OrbHeal() { Load(); return _orbHeal; }
         public static Bitmap OrbNova() { Load(); return _orbNova; }
         public static Bitmap Spike() { Load(); return _spike; }
@@ -52,7 +56,7 @@ namespace GameViewer.App.Render
             return true;
         }
 
-        public static Bitmap Shard(int k) { Load(); return _shard[((k % 4) + 4) % 4]; }
+        public static Bitmap Shard(int k) { Load(); return _shard == null ? null : _shard[((k % 4) + 4) % 4]; }
 
         /// <summary>투명도(0..1)를 17단계로 나눠 캐시한 ImageAttributes.</summary>
         private static System.Drawing.Imaging.ImageAttributes Alpha(float a)
@@ -106,7 +110,7 @@ namespace GameViewer.App.Render
         public static Bitmap Fire(long now)
         {
             Load();
-            Bitmap b = _fire[(int)((now / 55) % FireFrames)];
+            Bitmap b = _fire[(int)(((now / 55) % FireFrames + FireFrames) % FireFrames)];
             return b;
         }
 

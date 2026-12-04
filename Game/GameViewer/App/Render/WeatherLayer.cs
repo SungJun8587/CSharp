@@ -18,6 +18,8 @@ namespace GameViewer.App.Render
         public WeatherLayer(Resources res) { _res = res; }
 
         public WeatherState Last;
+        private readonly PointF[] _lightningPoints = new PointF[11];
+        private readonly PointF[] _lightningBranch = new PointF[5];
 
         private static float Sin(double x) { return (float)Math.Sin(x); }
         private static int A(float a) { return Resources.Clamp((int)a); }
@@ -95,12 +97,12 @@ namespace GameViewer.App.Render
         {
             if (w.Night > 0.01f)
             {
-                VGrad(g, 0, 0, W, H, Color.FromArgb(A(150 * w.Night), 4, 8, 44), Color.FromArgb(A(96 * w.Night), 14, 26, 72));       // 하늘 쪽이 더 깊은 남색
-                g.FillRectangle(_res.Brush(A(14 * w.Night), 90, 120, 255), 0, 0, W, H);                                              // 달빛 같은 푸른 기운
+                VGrad(g, 0, 0, W, H, Color.FromArgb(A(132 * w.Night), 8, 15, 48), Color.FromArgb(A(82 * w.Night), 18, 32, 68));       // 하늘 쪽이 더 깊은 남색
+                g.FillRectangle(_res.Brush(A(10 * w.Night), 100, 135, 240), 0, 0, W, H);                                              // 달빛 같은 푸른 기운
             }
             if (w.Dusk > 0.01f)
             {
-                VGrad(g, 0, 0, W, H, Color.FromArgb(A(52 * w.Dusk), 110, 60, 130), Color.FromArgb(A(78 * w.Dusk), 255, 140, 60));     // 위는 보랏빛, 아래(지평선 쪽)는 주황
+                VGrad(g, 0, 0, W, H, Color.FromArgb(A(42 * w.Dusk), 125, 82, 135), Color.FromArgb(A(62 * w.Dusk), 255, 165, 90));     // 위는 보랏빛, 아래(지평선 쪽)는 주황
             }
         }
 
@@ -188,8 +190,9 @@ namespace GameViewer.App.Render
                 float y = ph * (H + 60f) - 30f;
                 float x = Hash(i, 12) * (W + 160f) - 80f - slant * y * 0.4f;
                 float hx = x - slant * len, hy = y + len;                                                  // 머리(아래 끝)
+                if (Math.Max(x, hx) < 0 || Math.Min(x, hx) > W || y > H || hy < 0) continue;
                 g.DrawLine(_res.Pen(A(120f * al), 190, 208, 232, wd), x, y, hx, hy);                        // 꼬리는 옅게
-                g.DrawLine(_res.Pen(A(235f * al), 226, 238, 252, wd), x + (hx - x) * 0.55f, y + (hy - y) * 0.55f, hx, hy);   // 머리는 밝게
+                if (q != GfxQuality.Low || layer != 0) g.DrawLine(_res.Pen(A(235f * al), 226, 238, 252, wd), x + (hx - x) * 0.55f, y + (hy - y) * 0.55f, hx, hy);   // 머리는 밝게
             }
             // 바닥에 닿아 퍼지는 물결과 튀어 오르는 물방울
             int sp2 = n / 4;
@@ -223,7 +226,7 @@ namespace GameViewer.App.Render
             int win = (int)(now / 6000);
             float bx = W * (0.15f + 0.7f * Noise.Hash01(win, (int)zone, 21u)), by = 0f, bottom = H * (0.42f + 0.2f * Noise.Hash01(win, (int)zone, 22u));
             int segs = 10; float sy = bottom / segs;
-            PointF[] pts = new PointF[segs + 1]; pts[0] = new PointF(bx, by);
+            PointF[] pts = _lightningPoints; pts[0] = new PointF(bx, by);
             float x = bx;
             for (int i = 1; i <= segs; ++i)
             {
@@ -236,7 +239,7 @@ namespace GameViewer.App.Render
             g.DrawLines(_res.Pen(A(255f * a), 255, 255, 255, 1.8f), pts);
             int bi = 4 + (win % 3);                                                                        // 가지: 줄기 중간에서 비스듬히 갈라진다
             float dir = Noise.Hash01(win, (int)zone, 24u) < 0.5f ? -1f : 1f;
-            PointF[] br = new PointF[5]; br[0] = pts[bi];
+            PointF[] br = _lightningBranch; br[0] = pts[bi];
             for (int i = 1; i < 5; ++i) br[i] = new PointF(br[i - 1].X + dir * (22f + 20f * Noise.Hash01(win + i, bi, 25u)), br[i - 1].Y + sy * 0.8f);
             g.DrawLines(_res.Pen(A(120f * a), 214, 224, 255, 3.5f), br);
             g.DrawLines(_res.Pen(A(240f * a), 255, 255, 255, 1.2f), br);

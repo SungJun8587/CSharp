@@ -23,6 +23,7 @@ namespace GameViewer.Core.Ui
         private List<string> _lines = new List<string>();
         private List<UiMailRow> _rows = new List<UiMailRow>();
         private uint _selId;
+        private bool _pending;
 
         /// <summary>그리기 함수를 받아 그리는 장식용 위젯(클릭은 통과한다).</summary>
         private sealed class DrawBox : UiWidget
@@ -51,7 +52,7 @@ namespace GameViewer.Core.Ui
             _rewards.RowTooltip = RewardTip;
             _claim = det.Add(new UiButton("첨부 받기", new UiRect(UiWindowSize.SideW - 16 - 128, 352, 128, 34), DoClaim) { Style = UiButtonStyle.Primary });
 
-            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 110, 28), delegate { _backend.ClaimAll(Report); }) { Style = UiButtonStyle.Primary });
+            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad, UiWindowSize.RowY, 110, 28), DoClaimAll) { Style = UiButtonStyle.Primary });
             _deleteRead = Add(new UiButton("읽은 우편 삭제", new UiRect(134, UiWindowSize.RowY, 118, 28), delegate { ConfirmDeleteRead(); }));
             Add(new UiLabel("", new UiRect(UiWindowSize.SideX, UiWindowSize.RowY, UiWindowSize.SideW, 28), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Right))
             { TextFn = delegate { return "우편 " + _box.Mails.Count + "통 · 안 읽음 " + _box.Unread + " · 받을 첨부 " + _box.Unclaimed; } });
@@ -144,19 +145,19 @@ namespace GameViewer.Core.Ui
             if (i >= _box.Mails.Count) return;
             UiMail m = _box.Mails[i];
             UiRect card = r.Inset(3, 3, 3, 3);
-            int top = sel ? unchecked((int)0x40F0C860) : m.Claimable ? unchecked((int)0x24F0C860) : unchecked((int)0x14FFFFFF);
-            c.Gradient(card, top, unchecked((int)0x10000000), 7);
-            c.Stroke(card, sel ? UiTheme.WithAlpha(UiTheme.Gold, 0xB0) : hover ? unchecked((int)0x50FFFFFF) : unchecked((int)0x20FFFFFF), sel ? 1.4f : 1f, 7);
-            if (sel) c.Fill(new UiRect(card.X + 1, card.Y + 9, 3.5f, card.H - 18), UiTheme.Gold, 2);
+            int top = sel ? UiTheme.SurfaceSelected : m.Claimable ? unchecked((int)0xFF39382F) : UiTheme.SurfaceRaised;
+            c.Gradient(card, top, UiTheme.SurfaceDeep, 7);
+            c.Stroke(card, sel ? UiTheme.WithAlpha(UiTheme.Gold, 0xB0) : hover ? unchecked((int)0xFFBDA16E) : UiTheme.BorderSlate, sel ? 1.4f : 1f, 7);
+            if (sel || m.Claimable || !m.Read) c.Fill(new UiRect(card.X + 1, card.Y + 9, 3.5f, card.H - 18), sel || m.Claimable ? UiTheme.Gold : unchecked((int)0xFF83B8E8), 2);
             UiIconKind ik = m.Claimable ? UiIconKind.Gift : (m.Read ? UiIconKind.MailOpen : UiIconKind.Mail);
             UiRect ic = new UiRect(r.X + 10, r.Y + 11, 40, 40);
             Medal(c, ic, m.Claimable, m.Claimable && !m.Read);
             c.Icon(ik, 0, ic.Inset(5, 5, 5, 5), 0);
             int col = m.Read ? UiTheme.TextDim : UiTheme.Text;
-            c.Text(m.Title, new UiRect(r.X + 60, r.Y + 9, r.W - 60 - 26, 20), new UiTextStyle(13, col, UiAlign.Left, !m.Read));
+            c.Text(m.Title, new UiRect(r.X + 60, r.Y + 9, r.W - 60 - 26, 20), new UiTextStyle(15, col, UiAlign.Left, !m.Read));
             bool soon = m.DaysLeft >= 0 && m.DaysLeft <= 3;
             string sub = m.DaysLeft < 0 ? "기한 없음" : m.DaysLeft == 0 ? "오늘 만료" : m.DaysLeft + "일 남음";
-            c.Text(m.Sender + "  ·  " + sub, new UiRect(r.X + 60, r.Y + 34, r.W - 60 - 56, 16), new UiTextStyle(11, soon ? UiTheme.Bad : UiTheme.TextDim));
+            c.Text(m.Sender + "  ·  " + sub, new UiRect(r.X + 60, r.Y + 34, r.W - 60 - (m.HasItems ? 56 : 12), 16), new UiTextStyle(12, soon ? UiTheme.Bad : UiTheme.TextDim));
             if (m.Claimable) Chip(c, "첨부", new UiRect(r.Right - 50, r.Y + 34, 40, 18), unchecked((int)0xFF5A4A24), UiTheme.Gold, UiTheme.Gold);
             else if (m.HasItems) Chip(c, "수령", new UiRect(r.Right - 50, r.Y + 34, 40, 18), unchecked((int)0xFF20301F), unchecked((int)0xFF5E8F5E), UiTheme.Good);
             if (!m.Read)
@@ -179,7 +180,7 @@ namespace GameViewer.Core.Ui
                 return;
             }
             // 제목줄 배경 띠 + 왼쪽 메달
-            c.Gradient(new UiRect(r.X + 1, r.Y + 1, r.W - 2, 59), m.HasItems && !m.Claimed ? unchecked((int)0x30F0C860) : unchecked((int)0x18FFFFFF), unchecked((int)0x00000000), 7);
+            c.Gradient(new UiRect(r.X + 1, r.Y + 1, r.W - 2, 59), m.HasItems && !m.Claimed ? UiTheme.SurfaceSelected : UiTheme.SurfaceRaised, UiTheme.SurfaceDeep, 7);
             UiRect hm = new UiRect(r.X + 14, r.Y + 10, 40, 40);
             Medal(c, hm, m.Claimable, m.Claimable);
             c.Icon(m.Claimable ? UiIconKind.Gift : (m.Read ? UiIconKind.MailOpen : UiIconKind.Mail), 0, hm.Inset(5, 5, 5, 5), 0);
@@ -192,7 +193,7 @@ namespace GameViewer.Core.Ui
 
             // 보상 카드
             UiRect card = new UiRect(r.X + 14, r.Y + 140, r.W - 28, 202);
-            c.Gradient(card, unchecked((int)0x501B222B), unchecked((int)0x600A0D12), 7);
+            c.Gradient(card, UiTheme.SurfaceAlternate, unchecked((int)0xFF15202B), 7);
             c.Stroke(card, unchecked((int)0x70C8A55A), 1.2f, 7);
             c.Icon(UiIconKind.Gift, 0, new UiRect(card.X + 10, card.Y + 5, 20, 20), 0);
             c.Text("보상", new UiRect(card.X + 36, card.Y + 6, 60, 20), new UiTextStyle(13, UiTheme.TextTitle, UiAlign.Left, true));
@@ -229,7 +230,7 @@ namespace GameViewer.Core.Ui
                 c.Line(r.X + 12 + tw, r.Y + 17, r.Right - 10, r.Y + 17, unchecked((int)0x40C8A55A), 1f);
                 return;
             }
-            if ((i & 1) == 0) c.Fill(r.Inset(0, 2, 6, 2), unchecked((int)0x10FFFFFF), 4);
+            c.Fill(r.Inset(0, 2, 6, 2), (i & 1) == 0 ? UiTheme.SurfaceRaised : UiTheme.Surface, 4);
             float x = r.X + 6;
             if (w.Level > 0)
             {
@@ -243,10 +244,10 @@ namespace GameViewer.Core.Ui
             string name = w.IsCurrency ? UiWallet.Name(w.Id) : NameOf(w);
             ItemInfo info = w.IsCurrency ? null : _catalog.Get(w.Id);
             int nc = dim ? UiTheme.TextDim : w.IsCurrency ? UiTheme.Gold : UiTheme.Grade(info != null ? info.Grade : 0);
-            c.Text(name, new UiRect(x + 34, r.Y, r.W - (x - r.X) - 34 - 76, r.H), new UiTextStyle(13, nc, UiAlign.Left, false));
+            c.Text(name, new UiRect(x + 34, r.Y, r.W - (x - r.X) - 34 - (dim ? 104 : 84), r.H), new UiTextStyle(13, nc, UiAlign.Left, false));
             string cnt = w.IsCurrency ? w.Count.ToString("N0", CultureInfo.InvariantCulture) : "x" + w.Count.ToString("N0", CultureInfo.InvariantCulture);
             c.Text(cnt, new UiRect(r.Right - 14 - 70, r.Y, 70, r.H), new UiTextStyle(13, dim ? UiTheme.TextDim : UiTheme.Text, UiAlign.Right, true));
-            if (dim) c.Text("✓", new UiRect(r.Right - 14 - 70 - 20, r.Y, 18, r.H), new UiTextStyle(13, UiTheme.Good, UiAlign.Center, true));
+            if (dim && w.Level == 0) c.Text("✓", new UiRect(r.Right - 14 - 70 - 20, r.Y, 18, r.H), new UiTextStyle(13, UiTheme.Good, UiAlign.Center, true));
         }
 
         private string NameOf(UiMailRow w)
@@ -279,8 +280,9 @@ namespace GameViewer.Core.Ui
             _title.Visible = _meta.Visible = _body.Visible = has;
             bool rw = has && m.HasItems;
             _rewards.Visible = _claim.Visible = rw;
-            _claimAll.Enabled = _box.Unclaimed > 0;
-            _deleteRead.Enabled = _box.Mails.Exists(x => x.Read && !x.Claimable);
+            _claimAll.Enabled = !_pending && _box.Unclaimed > 0;
+            _claimAll.Text = _pending ? "처리 중..." : "모두 받기";
+            _deleteRead.Enabled = !_pending && _box.Mails.Exists(x => x.Read && !x.Claimable);
             _emptyList.Visible = _box.Mails.Count == 0;
             if (!has) return;
             _title.Text = m.Title;
@@ -290,23 +292,49 @@ namespace GameViewer.Core.Ui
             _body.Bounds = new UiRect(16, 68, UiWindowSize.SideW - 32, rw ? 66 : 300);
             _body.ScrollTo(_body.Scroll, true);
             _rewards.ScrollTo(_rewards.Scroll, true);
-            _claim.Enabled = m.Claimable;
-            _claim.Text = m.Claimed ? "수령 완료" : "첨부 받기";
+            _claim.Enabled = !_pending && m.Claimable;
+            _claim.Text = m.Claimed ? "수령 완료" : _pending ? "처리 중..." : "첨부 받기";
         }
 
         private void Report(UiResult r)
         {
+            _pending = false;
+            Detail();
             UiManager mg = Manager;
             if (mg != null && r != null && r.Message.Length > 0) mg.Toast(r.Message, r.Ok ? UiTheme.Text : UiTheme.Bad);
         }
 
-        private void DoClaim() { UiMail m = Selected; if (m != null && m.Claimable) _backend.Claim(m.Id, Report); }
+        private void DoClaim()
+        {
+            UiMail m = Selected;
+            if (_pending || m == null || !m.Claimable) return;
+            uint id = m.Id;
+            _pending = true;
+            Detail();
+            _backend.Claim(id, Report);
+        }
+
+        private void DoClaimAll()
+        {
+            if (_pending || _box.Unclaimed <= 0) return;
+            _pending = true;
+            Detail();
+            _backend.ClaimAll(Report);
+        }
+
+        private void DoDeleteRead()
+        {
+            if (_pending || !_box.Mails.Exists(x => x.Read && !x.Claimable)) return;
+            _pending = true;
+            Detail();
+            _backend.DeleteRead(Report);
+        }
 
         private void ConfirmDeleteRead()
         {
             UiManager mg = Manager;
-            if (mg == null) return;
-            UiDialog.Confirm(mg, "읽은 우편 삭제", "읽은 우편을 모두 삭제합니다.\n받지 않은 첨부가 있는 우편은 지워지지 않습니다.", "삭제", delegate { _backend.DeleteRead(Report); }, true);
+            if (mg == null || _pending || !_deleteRead.Enabled) return;
+            UiDialog.Confirm(mg, "읽은 우편 삭제", "읽은 우편을 모두 삭제합니다.\n받지 않은 첨부가 있는 우편은 지워지지 않습니다.", "삭제", DoDeleteRead, true);
         }
 
         public override bool OnKeyDown(int vk)

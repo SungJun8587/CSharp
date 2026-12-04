@@ -62,7 +62,7 @@ namespace GameViewer.Core.Ui
 
         public SkillBookWindow(IUiSkillBookSource source) : base(WindowId, "스킬", UiWindowSize.TallW, UiWindowSize.TallH)
         {
-            Accent = unchecked((int)0xFF9D7CE8);
+            Accent = UiTheme.SelectionGold;
             float w = UiWindowSize.TallW - 2 * UiWindowSize.Pad, h = UiWindowSize.TallH - UiWindowSize.Top - UiWindowSize.Pad;
             Add(new SkillBookView(source, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, w, h)));
         }
@@ -71,9 +71,9 @@ namespace GameViewer.Core.Ui
     public sealed class SkillBookView : UiWidget
     {
         private const float W = UiWindowSize.TallW - 2 * UiWindowSize.Pad, SlotSize = 36, ListY = 80, ListH = 312, RowH = 46, DetailY = 400, DetailH = 86;
-        private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
-        private static readonly UiTextStyle Name12 = new UiTextStyle(12, UiTheme.Text, UiAlign.Left, true);
-        private static readonly UiTextStyle Info10 = new UiTextStyle(10, UiTheme.TextDim);
+        private static readonly UiTextStyle Dim11 = new UiTextStyle(12, UiTheme.TextDim);
+        private static readonly UiTextStyle Name12 = new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true);
+        private static readonly UiTextStyle Info10 = new UiTextStyle(12, UiTheme.TextDim);
         private static readonly UiTextStyle Hint = new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, false, true);
         private readonly IUiSkillBookSource _src;
         private readonly UiScrollList _list;
@@ -109,7 +109,7 @@ namespace GameViewer.Core.Ui
             UiSkillBookInfo b = _src.Get();
             if (!b.Known) return true;
             for (int i = 6; i < 8; ++i)
-                if (SlotRect(o, i).Contains(ax, ay)) { _target = _target == i + 1 ? 0 : i + 1; return true; }
+                if (b.Slots[i].LockLevel == 0 && SlotRect(o, i).Contains(ax, ay)) { _target = _target == i + 1 ? 0 : i + 1; return true; }
             return true;
         }
 
@@ -141,13 +141,19 @@ namespace GameViewer.Core.Ui
             }
             if (_target != 0 && b.Slots[_target - 1].LockLevel != 0) _target = 0;       // 고른 칸이 다시 잠기면 고름을 푼다
 
-            for (int i = 0; i < 8; ++i) DrawSlot(c, o, b, i);
-            c.Text("칸 1~6: 레벨이 되면 스킬을 자동으로 얻습니다(고정).  칸 7~8: 상점에서 산 스킬을 끼우는 칸입니다. 7·8 칸을 눌러 두면 그 칸에 장착합니다.", new UiRect(o.X, o.Y + 44, W, 32), Hint);
+            int equipped = 0;
+            for (int i = 0; i < 8; ++i)
+            {
+                if (b.Slots[i].SkillId != 0) ++equipped;
+                DrawSlot(c, o, b, i);
+            }
+            c.Text("장착 " + equipped + "/8  ·  1~6 고정 / 7~8 상점", new UiRect(o.X, o.Y + 40, W, 16), new UiTextStyle(11, UiTheme.Gold, UiAlign.Left, true));
+            c.Text("7·8 칸을 선택하면 해당 칸에 장착합니다. 고정 칸은 레벨에 따라 개방됩니다.", new UiRect(o.X, o.Y + 56, W, 22), Hint);
 
             // 상세
             UiRect d = new UiRect(o.X, o.Y + DetailY, W, DetailH);
-            c.Gradient(d, unchecked((int)0x70222A36), unchecked((int)0x70121820), 6);
-            c.Stroke(d, unchecked((int)0x40FFFFFF), 1, 6);
+            c.Gradient(d, unchecked((int)0xF52A3744), unchecked((int)0xF5111B26), 6);
+            c.Stroke(d, UiTheme.BorderMetal, 1, 6);
             int sel = _list.Selected;
             UiSkillRow r = sel >= 0 && sel < b.Skills.Count ? b.Skills[sel] : null;
             if (r == null)
@@ -161,8 +167,9 @@ namespace GameViewer.Core.Ui
                 _act.Text = r.ActionLabel;
                 _act.Enabled = r.Action != SkillBookAction.None && (r.Action != SkillBookAction.Buy || r.CanAfford);
                 _act.Style = r.Action == SkillBookAction.Buy ? UiButtonStyle.Primary : UiButtonStyle.Normal;
-                c.Text(r.Name, new UiRect(d.X + 10, d.Y + 8, d.W - 144, 20), new UiTextStyle(14, UiTheme.TextTitle, UiAlign.Left, true));
-                c.Text(r.Status, new UiRect(d.X + 10, d.Y + 30, d.W - 144, 16), new UiTextStyle(11, UiTheme.Gold));
+                c.Text(r.Name, new UiRect(d.X + 10, d.Y + 8, d.W - 144, 20), new UiTextStyle(15, UiTheme.TextTitle, UiAlign.Left, true));
+                c.Text(r.Status, new UiRect(d.X + 10, d.Y + 30, d.W - 144, 16), new UiTextStyle(11, StatusColor(r)));
+                c.Text(r.Info, new UiRect(d.X + 10, d.Y + 46, d.W - 20, 16), Info10);
             }
             c.Text("골드 " + b.Gold.ToString("N0", CultureInfo.InvariantCulture), new UiRect(d.X + 10, d.Bottom - 22, 130, 16), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true));
             if (b.Message.Length > 0) c.Text(b.Message, new UiRect(d.X + 140, d.Bottom - 22, d.W - 150, 16), new UiTextStyle(11, UiTheme.Bad, UiAlign.Right));
@@ -173,7 +180,7 @@ namespace GameViewer.Core.Ui
             UiRect r = SlotRect(o, i);
             UiSkillSlot s = b.Slots[i];
             bool shop = i >= 6, sel = shop && _target == i + 1;
-            c.Fill(r, UiTheme.SlotBg, 5);
+            c.Gradient(r, unchecked((int)0xFF344351), UiTheme.SurfaceInset, 5);
             if (s.SkillId != 0) c.Icon(UiIconKind.Skill, s.SkillId, r.Inset(3, 3, 3, 3), 0);
             if (s.LockLevel > 0)
             {
@@ -182,8 +189,18 @@ namespace GameViewer.Core.Ui
                 c.Text("Lv " + s.LockLevel.ToString(CultureInfo.InvariantCulture), r, new UiTextStyle(10, UiTheme.Gold, UiAlign.Center, true));
             }
             else if (s.SkillId == 0 && shop) c.Text("+", r, new UiTextStyle(18, UiTheme.Gold, UiAlign.Center, true));
-            c.Stroke(r, sel ? unchecked((int)0xFFFFE06E) : s.SkillId != 0 ? UiTheme.Gold : unchecked((int)0xFF464E5A), sel ? 2.2f : 1.2f, 5);
-            c.Text((i + 1).ToString(CultureInfo.InvariantCulture), new UiRect(r.X + 3, r.Y + 1, 12, 12), new UiTextStyle(9, UiTheme.TextDim));
+            c.Stroke(r, sel ? unchecked((int)0xFFFFDFA4) : s.SkillId != 0 ? UiTheme.Gold : unchecked((int)0xFF464E5A), sel ? 2.2f : 1.2f, 5);
+            UiRect key = new UiRect(r.X + 2, r.Y + 2, 12, 12);
+            c.Fill(key, unchecked((int)0xEE101923), 2);
+            c.Text((i + 1).ToString(CultureInfo.InvariantCulture), key, new UiTextStyle(9, UiTheme.Text, UiAlign.Center, true));
+        }
+
+        private static int StatusColor(UiSkillRow s)
+        {
+            if (s.Slot != 0) return UiTheme.Gold;
+            if (s.Action == SkillBookAction.Buy && !s.CanAfford) return UiTheme.Bad;
+            if (s.Owned || s.Action == SkillBookAction.Buy) return UiTheme.SuccessSoft;
+            return UiTheme.TextDim;
         }
 
         private void DrawRow(IUiCanvas c, int i, UiRect r, bool selected, bool hover)
@@ -191,12 +208,18 @@ namespace GameViewer.Core.Ui
             UiSkillBookInfo b = _src.Get();
             if (i < 0 || i >= b.Skills.Count) return;
             UiSkillRow s = b.Skills[i];
+            if (selected) c.Stroke(r.Inset(1, 1, 2, 1), UiTheme.SelectionGold, 1.2f, 4);
+            else if (hover) c.Stroke(r.Inset(1, 1, 2, 1), unchecked((int)0xFF77694F), 1, 4);
             if (s.Slot != 0) c.Fill(new UiRect(r.X, r.Y + 4, 3, r.H - 8), UiTheme.Gold, 1.5f);
-            c.Icon(UiIconKind.Skill, s.Id, new UiRect(r.X + 8, r.Y + (r.H - 30) / 2, 30, 30), 0);
+            UiRect icon = new UiRect(r.X + 7, r.Y + (r.H - 34) / 2, 34, 34);
+            c.Fill(icon, unchecked((int)0xFF111B26), 4);
+            c.Icon(UiIconKind.Skill, s.Id, icon.Inset(2, 2, 2, 2), 0);
+            if (!s.Owned && s.Action != SkillBookAction.Buy) c.Fill(icon, unchecked((int)0x66080C12), 4);
+            c.Stroke(icon, s.Slot != 0 ? UiTheme.Gold : unchecked((int)0xFF74664E), 1, 4);
             int nameColor = s.Owned ? UiTheme.Text : UiTheme.Disabled;
             c.Text(s.Name, new UiRect(r.X + 46, r.Y + 5, r.W - 46 - 96, 18), Name12.With(nameColor));
             c.Text(s.Info, new UiRect(r.X + 46, r.Y + 25, r.W - 46 - 14, 16), Info10);
-            c.Text(s.Status, new UiRect(r.Right - 100, r.Y + 5, 92, 18), new UiTextStyle(11, s.Slot != 0 ? UiTheme.Gold : UiTheme.TextDim, UiAlign.Right, s.Slot != 0));
+            c.Text(s.Status, new UiRect(r.Right - 100, r.Y + 5, 92, 18), new UiTextStyle(11, StatusColor(s), UiAlign.Right, s.Slot != 0));
         }
     }
 }

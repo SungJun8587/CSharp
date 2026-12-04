@@ -16,6 +16,12 @@ namespace GameViewer.Core.Logic
 
     public sealed class ViewSettings
     {
+        public const int DefaultUiScalePercent = 125;
+        public int UiScalePercent = DefaultUiScalePercent;
+        public int TopHudScalePercent = 110;
+        public int CombatHudScalePercent = 110;
+        public int DockScalePercent = 115;
+        public int TrackerScalePercent = 100;
         public GfxQuality Quality = GfxQuality.High;
         public int VolumePercent = 100;         // 효과음 크기 0..100
         public bool SfxOn = true;
@@ -49,6 +55,11 @@ namespace GameViewer.Core.Logic
 
         public void Normalize()
         {
+            UiScalePercent = Math.Clamp(UiScalePercent, 100, 150);
+            TrackerScalePercent = Math.Clamp(TrackerScalePercent, 100, 150);
+            DockScalePercent = Math.Clamp(DockScalePercent, 100, 150);
+            CombatHudScalePercent = Math.Clamp(CombatHudScalePercent, 100, 150);
+            TopHudScalePercent = Math.Clamp(TopHudScalePercent, 100, 150);
             if (VolumePercent < 0) VolumePercent = 0;
             if (VolumePercent > 100) VolumePercent = 100;
             if (BgmVolumePercent < 0) BgmVolumePercent = 0;
@@ -93,6 +104,11 @@ namespace GameViewer.Core.Logic
             StringBuilder sb = new StringBuilder();
             sb.Append("{\r\n");
             sb.Append("  \"Quality\": " + ((int)Quality).ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"UiScalePercent\": " + UiScalePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"TrackerScalePercent\": " + TrackerScalePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"DockScalePercent\": " + DockScalePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"CombatHudScalePercent\": " + CombatHudScalePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
+            sb.Append("  \"TopHudScalePercent\": " + TopHudScalePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"VolumePercent\": " + VolumePercent.ToString(CultureInfo.InvariantCulture) + ",\r\n");
             sb.Append("  \"SfxOn\": " + B(SfxOn) + ",\r\n");
             sb.Append("  \"ShowFps\": " + B(ShowFps) + ",\r\n");
@@ -127,6 +143,11 @@ namespace GameViewer.Core.Logic
                 Dictionary<string, object> o = MiniJson.AsObject(MiniJson.Parse(text));
                 if (o == null) return false;
                 Quality = (GfxQuality)(int)MiniJson.Num(o, "Quality", (int)Quality);
+                UiScalePercent = (int)MiniJson.Num(o, "UiScalePercent", UiScalePercent);
+                TrackerScalePercent = (int)MiniJson.Num(o, "TrackerScalePercent", TrackerScalePercent);
+                DockScalePercent = (int)MiniJson.Num(o, "DockScalePercent", DockScalePercent);
+                CombatHudScalePercent = (int)MiniJson.Num(o, "CombatHudScalePercent", CombatHudScalePercent);
+                TopHudScalePercent = (int)MiniJson.Num(o, "TopHudScalePercent", TopHudScalePercent);
                 VolumePercent = (int)MiniJson.Num(o, "VolumePercent", VolumePercent);
                 SfxOn = MiniJson.Bool(o, "SfxOn", SfxOn);
                 ShowFps = MiniJson.Bool(o, "ShowFps", ShowFps);

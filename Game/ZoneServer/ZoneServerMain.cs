@@ -91,6 +91,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         FieldZoneConfig zoneConfig = new FieldZoneConfig();
         zoneConfig.Zone.ZoneId = options.ZoneId;
         zoneConfig.Zone.TickIntervalMs = options.TickIntervalMs;
+        zoneConfig.Zone.MaxInboxSize = options.MaxInboxSize;
+        zoneConfig.Zone.MaxJobsPerTick = options.MaxJobsPerTick;
         zoneConfig.MinX = options.MinX;
         zoneConfig.MinY = options.MinY;
         zoneConfig.MaxX = options.MaxX;
@@ -481,6 +483,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     /// <summary>Gateway에서 온 패킷 하나를 처리한다. 프로토콜 위반이면 false(연결 종료).</summary>
     internal bool OnGatewayPacket(ZoneLinkSession source, ReadOnlySpan<byte> packet)
     {
+        if (!PacketIO.HasValidHeader(packet)) return false;
         if (!ReferenceEquals(_link, source)) return false;
         ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
         if (!IsRegistered)
@@ -680,7 +683,7 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     {
         if (!ZonePacket.TryParseRelay(packet, out ulong sessionId, out ReadOnlySpan<byte> payload))
             return false;
-        if (payload.Length < PacketIO.HeaderSize)
+        if (sessionId == 0 || payload.Length < PacketIO.HeaderSize || payload.Length > ProtocolConst.MaxClientPacketBytes)
             return false;
         // 원문 헤더의 size가 실제 페이로드 크기와 맞아야 한다.
         if (PacketIO.ReadSize(payload) != payload.Length)
@@ -693,7 +696,10 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         RelayJob job = s_relayJobs.Rent();
         job.Set(sessionId, payload);
         if (!zone.Post(job.RunFn))
-            job.Release();          // 큐가 가득 찼거나 정지 중
+        {
+            job.Release();
+            LogThrottle.Warning("zoneserver.relay-overload", 1000, "[ZoneServerMain] relay rejected. zoneId={0}", zone.ZoneId);
+        }
         return true;
     }
 
@@ -734,6 +740,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(_buf);
             _buf = Array.Empty<byte>();
+            _len = 0;
+            _sessionId = 0;
             s_relayJobs.Return(this);
         }
     }
@@ -805,6 +813,8 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     private MetricsSnapshot? _prevMetrics;      // 직전 메트릭 로그 시점의 값 (링크 스레드 전용)
     private ulong[]? _prevBuckets;
     private ulong _prevTicks;
+    private ulong _prevAllocatedBytes, _prevOverruns, _prevSkipped, _prevLimited, _prevRejected;
+    private int _prevGen0, _prevGen1, _prevGen2;
     private long _prevMetricsAtMs;
 
     /// <summary>
@@ -824,15 +834,28 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
         ulong[] buckets = stats.TickBuckets ?? new ulong[Game.ZoneCore.Zone.TickBucketCount];
         ulong[] delta = new ulong[buckets.Length];
         for (int i = 0; i < delta.Length; ++i)
-            delta[i] = buckets[i] - (_prevBuckets != null ? _prevBuckets[i] : 0);
+            delta[i] = ZoneMetrics.CounterDelta(buckets[i], _prevBuckets != null ? _prevBuckets[i] : 0);
 
-        ulong ticks = stats.TickCount - _prevTicks;
-        ulong avgUs = ticks == 0 ? 0 : (stats.TotalTickUs - _prevTotalTickUs) / ticks;
+        ulong ticks = ZoneMetrics.CounterDelta(stats.TickCount, _prevTicks);
+        ulong avgUs = ticks == 0 ? 0 : ZoneMetrics.CounterDelta(stats.TotalTickUs, _prevTotalTickUs) / ticks;
 
-        LogManager.Info("[Metrics] zoneId={0} users={1} monsters={2} ground={3} | tick avg={4}us maxEver={5}us overrun={6} ({7}) | {8}",
+        LogManager.Info("[Metrics] zoneId={0} users={1} monsters={2} ground={3} | tick avg={4}us maxEver={5}us overrun={6} ({7}) | {8} | pending={9} budgetLimitedTicks={10} rejected={11}",
             _options.ZoneId, zone.PlayerCount, zone.MonsterCount, zone.Drops.GroundCount, avgUs, stats.MaxTickUs, stats.OverrunTicks,
-            ZoneMetrics.FormatTickBuckets(delta), ZoneMetrics.Format(cur, _prevMetrics, seconds));
+            ZoneMetrics.FormatTickBuckets(delta), ZoneMetrics.Format(cur, _prevMetrics, seconds), stats.PendingJobs, stats.BudgetLimitedTicks, stats.RejectedJobs);
 
+        int gen0 = GC.CollectionCount(0), gen1 = GC.CollectionCount(1), gen2 = GC.CollectionCount(2);
+        ulong allocated = ZoneMetrics.CounterDelta(stats.TickAllocatedBytes, _prevAllocatedBytes);
+        LogManager.Info("[RuntimeMetrics] zoneId={0} intervalSec={1:F2} ticks={2} allocatedBytes={3} bytesPerTick={4} gc0={5} gc1={6} gc2={7} managedBytes={8} overrunDelta={9} skippedDelta={10} limitedDelta={11} rejectedDelta={12}",
+            _options.ZoneId, seconds, ticks, allocated, ticks == 0 ? 0 : allocated / ticks, gen0 - _prevGen0, gen1 - _prevGen1, gen2 - _prevGen2, GC.GetTotalMemory(false),
+            ZoneMetrics.CounterDelta(stats.OverrunTicks, _prevOverruns), ZoneMetrics.CounterDelta(stats.SkippedTicks, _prevSkipped), ZoneMetrics.CounterDelta(stats.BudgetLimitedTicks, _prevLimited), ZoneMetrics.CounterDelta(stats.RejectedJobs, _prevRejected));
+        _prevAllocatedBytes = stats.TickAllocatedBytes;
+        _prevOverruns = stats.OverrunTicks;
+        _prevSkipped = stats.SkippedTicks;
+        _prevLimited = stats.BudgetLimitedTicks;
+        _prevRejected = stats.RejectedJobs;
+        _prevGen0 = gen0;
+        _prevGen1 = gen1;
+        _prevGen2 = gen2;
         _prevMetrics = cur;
         _prevBuckets = buckets;
         _prevTicks = stats.TickCount;
@@ -879,7 +902,15 @@ public sealed class ZoneServerMain : IZoneLink, Game.ZoneCommon.IServerHost
     {
         long nextReconnect = TimeUtil.MonotonicNowMillis();
         long nextHeartbeat = TimeUtil.MonotonicNowMillis();
-        long nextMetrics = TimeUtil.MonotonicNowMillis() + _options.MetricsIntervalMs;
+        _prevMetrics = null;
+        _prevBuckets = null;
+        _prevTicks = _prevTotalTickUs = _prevAllocatedBytes = 0;
+        _prevOverruns = _prevSkipped = _prevLimited = _prevRejected = 0;
+        _prevGen0 = GC.CollectionCount(0);
+        _prevGen1 = GC.CollectionCount(1);
+        _prevGen2 = GC.CollectionCount(2);
+        _prevMetricsAtMs = TimeUtil.MonotonicNowMillis();
+        long nextMetrics = _prevMetricsAtMs + _options.MetricsIntervalMs;
 
         while (true)
         {

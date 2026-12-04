@@ -317,6 +317,9 @@ internal static class AttendanceTests
         Program.Check("공용 규칙: 우편 수령 가능 모양 — 같은 아이템 합이 상한을 넘거나 0 이 있으면 불가", Inventory.Claimable(one(1001, GameConsts.MaxItemStack))
             && !Inventory.Claimable(new[] { new KeyValuePair<uint, uint>(1001, 6000), new KeyValuePair<uint, uint>(1001, 6000) })
             && !Inventory.Claimable(one(1001, 0)) && Inventory.Claimable(new[] { new KeyValuePair<uint, uint>(1001, 5000), new KeyValuePair<uint, uint>(1002, 5000) }));
+        Program.Check("Empty reward succeeds", inv.TryAddAll(Array.Empty<KeyValuePair<uint, uint>>()));
+        Program.Check("Duplicate stack overflow is atomic", !inv.TryAddAll(new[] { new KeyValuePair<uint, uint>(1001, 5), new KeyValuePair<uint, uint>(1001, 5) }) && inv.GetCount(1001) == 9990);
+        Program.Check("Mixed invalid reward is atomic", !inv.TryAddAll(new[] { new KeyValuePair<uint, uint>(1002, 2), new KeyValuePair<uint, uint>(0, 1) }) && inv.GetCount(1002) == 1);
         Program.Check("공용 규칙: 한 종류 확인 — 상한/칸 수/0 개 판정", inv.CanAddAll(one(1001, 9)) && !inv.CanAddAll(one(1001, 10)) && !inv.CanAddAll(one(1003, 1)) && !inv.CanAddAll(one(1001, 0)) && inv.CanAddAll(one(1002, 5)));
     }
 }

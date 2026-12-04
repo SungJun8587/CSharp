@@ -31,6 +31,12 @@ namespace GameViewer.Core.Maps
 
         private static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+        private static float Smooth(float t)
+        {
+            t = Math.Max(0f, Math.Min(1f, t));
+            return t * t * (3f - 2f * t);
+        }
+
         /// <summary>타일 종류의 픽셀(tilePx x tilePx, ARGB). 호출한 쪽이 돌려주면 그것을, 아니면 한 가지 색을 쓴다. 결과는 bake 한 번 동안 보관한다.</summary>
         private static int[] PixelsOf(MapFile map, ushort id, int tilePx, Func<ushort, int[]> provider, Dictionary<ushort, int[]> cache)
         {
@@ -64,6 +70,9 @@ namespace GameViewer.Core.Maps
                     if (!map.InBounds(x, y)) continue;
                     int[] basePx = PixelsOf(map, map.Tiles[y * map.Width + x], tilePx, tilePixels, cache);
                     float k = TileLook.Noise(x, y);
+                    TileDef ground = map.FindTileDef(map.Tiles[y * map.Width + x]);
+                    float blendDepth = ground != null && ground.Sprite == "tile_s_dirt"
+                        ? 0.72f : TileLook.BlendDepth;
                     TileBlend.Compute(map, x, y, edges, corners);
 
                     // 이웃 타일의 픽셀(밝기는 이웃 칸의 것: 이웃 칸 안쪽과 색이 이어진다)
@@ -81,6 +90,9 @@ namespace GameViewer.Core.Maps
                         cornerPx[i] = PixelsOf(map, corners[i].Tile, tilePx, tilePixels, cache); cornerK[i] = TileLook.Noise(nx, ny);
                     }
 
+                    // Shared world-grid values: compute once per tile, not per pixel.
+                    float nw = TileLook.Wobble(x, y), ne = TileLook.Wobble(x + 1, y);
+                    float se = TileLook.Wobble(x + 1, y + 1), sw = TileLook.Wobble(x, y + 1);
                     for (int py = 0; py < tilePx; ++py)
                     {
                         float v = (py + 0.5f) * inv;
@@ -95,22 +107,22 @@ namespace GameViewer.Core.Maps
                                 float dist, depth;
                                 switch (edges[i].Side)
                                 {
-                                    case 0: dist = v; depth = Lerp(TileLook.Wobble(x, y), TileLook.Wobble(x + 1, y), u); break;
-                                    case 1: dist = 1f - u; depth = Lerp(TileLook.Wobble(x + 1, y), TileLook.Wobble(x + 1, y + 1), v); break;
-                                    case 2: dist = 1f - v; depth = Lerp(TileLook.Wobble(x, y + 1), TileLook.Wobble(x + 1, y + 1), u); break;
-                                    default: dist = u; depth = Lerp(TileLook.Wobble(x, y), TileLook.Wobble(x, y + 1), v); break;
+                                    case 0: dist = v; depth = Lerp(nw, ne, u); break;
+                                    case 1: dist = 1f - u; depth = Lerp(ne, se, v); break;
+                                    case 2: dist = 1f - v; depth = Lerp(sw, se, u); break;
+                                    default: dist = u; depth = Lerp(nw, sw, v); break;
                                 }
-                                float a = 1f - dist / (TileLook.BlendDepth * depth);
-                                if (a > 0f) col = Mix(col, Shade(edgePx[i][pi], edgeK[i]), a);
+                                float a = 1f - dist / (blendDepth * depth);
+                                if (a > 0f) col = Mix(col, Shade(edgePx[i][pi], edgeK[i]), Smooth(a));
                             }
                             for (int i = 0; i < corners.Count; ++i)
                             {
                                 int c = corners[i].Corner;
                                 bool right = c == 1 || c == 2, down = c >= 2;
                                 float ddx = right ? 1f - u : u, ddy = down ? 1f - v : v;
-                                float dd = TileLook.BlendDepth * TileLook.CornerDepth * TileLook.Wobble(x + (right ? 1 : 0), y + (down ? 1 : 0));
+                                float dd = blendDepth * TileLook.CornerDepth * (down ? (right ? se : sw) : (right ? ne : nw));
                                 if (ddx >= dd || ddy >= dd) continue;
-                                col = Mix(col, Shade(cornerPx[i][pi], cornerK[i]), (1f - ddx / dd) * (1f - ddy / dd));
+                                col = Mix(col, Shade(cornerPx[i][pi], cornerK[i]), Smooth(1f - (float)Math.Sqrt(ddx * ddx + ddy * ddy) / dd));
                             }
                             outPx[row + px] = col;
                         }

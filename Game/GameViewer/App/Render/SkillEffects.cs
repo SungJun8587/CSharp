@@ -9,6 +9,7 @@ using System.Drawing;
 using GameViewer.Core;
 using GameViewer.Core.Data;
 using GameViewer.Core.World;
+using GameViewer.Core.Logic;
 using Core.Gfx;
 
 namespace GameViewer.App.Render
@@ -30,7 +31,15 @@ namespace GameViewer.App.Render
         private static float Rn(ViewEffect fx, int i) { return Noise.Hash01(i * 7 + (int)(fx.StartMs & 0x7FFF), (int)(fx.EntityId & 0xFF) + i * 3, 0x77u); }
         private static float Ease(float p) { return Mx.Ease(p); }
         private static float Clamp01(float v) { return Mx.Clamp01(v); }
-        private void Glow(IGfx g, int rgb, float cx, float cy, float r, float k) { _fx.Glow(g, Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255), cx, cy, r, r, k); }
+        private void Glow(IGfx g, int rgb, float cx, float cy, float r, float k)
+        {
+            if (r < 1f || k <= 0f) return;
+            Color c = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+            // Wide, subdued halo and a compact colored core. Small particles keep one draw.
+            if (r >= 18f && k >= 0.35f)
+                _fx.Glow(g, c, cx, cy, r * 1.25f, r * 1.25f, k * 0.28f);
+            _fx.Glow(g, c, cx, cy, r, r, k * 0.85f);
+        }
 
         /// <summary>네 갈래 반짝이.</summary>
         private void Star(IGfx g, int rgb, int a, float cx, float cy, float r, float rot, float w)
@@ -217,7 +226,7 @@ namespace GameViewer.App.Render
                         float r = R * 0.6f * (0.35f + 0.65f * Ease(q)), h = v.Px(1.2f * Ease(q));
                         Glow(g, c1, sx, sy - h, r * 2.1f, 0.85f * (1f - q * 0.6f));
                         Glow(g, c2, sx, sy - h, r * 1.3f, 1f - q);
-                        g.FillEllipse(Br(0xFFFFFF, (int)(240 * (1f - q))), sx - r * 0.45f, sy - h - r * 0.4f, r * 0.9f, r * 0.8f);
+                        Glow(g, 0xFFF1D0, sx, sy - h, r * 0.72f, 0.95f * (1f - q));
                         for (int k = 0; k < 7; ++k)
                         {
                             float a = (k - 3) * 0.32f + (Rn(fx, k) - 0.5f) * 0.2f;
@@ -722,7 +731,7 @@ namespace GameViewer.App.Render
                     float pulse = 0.5f + 0.5f * (float)Math.Sin(now / 240.0 + idx);
                     float top = sy - v.Px(bodyH * 1.08f), bot = sy + v.Px(0.15f);
                     float w = halfW * 1.35f;
-                    g.FillEllipse(Br(0x78C8FF, (int)(34 + 22 * pulse)), sx - w, top, w * 2, bot - top);
+                    g.FillEllipse(Br(0x78C8FF, (int)(18 + 14 * pulse)), sx - w, top, w * 2, bot - top);
                     g.DrawEllipse(Pn(0xBEE6FF, (int)(120 + 80 * pulse), 2f), sx - w, top, w * 2, bot - top);
                     g.DrawArc(Pn(0xFFFFFF, 190, 2f), sx - w * 0.8f, top + (bot - top) * 0.1f, w * 1.6f, (bot - top) * 0.8f, 200f, 50f);
                     float swirl = now / 700f % 1f;
@@ -731,7 +740,7 @@ namespace GameViewer.App.Render
                 }
                 case "Hot":
                 {
-                    for (int k = 0; k < 5; ++k)
+                    for (int k = 0; k < (v.Settings.Quality == GfxQuality.Low ? 2 : 5); ++k)
                     {
                         float ph = ((now / 650f) + k * 0.2f + idx * 0.07f) % 1f;
                         float px = sx + (Noise.Hash01(k + idx, 11, 4) - 0.5f) * halfW * 1.7f;

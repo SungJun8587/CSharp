@@ -12,6 +12,7 @@ namespace Core.Ui
     {
         public long NowMs;
         public UiWidget Hover;          // 포인터 아래 위젯
+        public UiWindow FrontWindow;   // 현재 맨 앞 창 (그리기 상태)
         public UiWidget Pressed;        // 누르고 있는 위젯(포인터를 붙잡은 위젯)
         public float PointerX, PointerY;
     }
@@ -185,26 +186,58 @@ namespace Core.Ui
         {
             if (_close.FrameBaked != UseSkin) PlaceClose();
             UiRect r = AbsBounds;
+            bool active = ctx.FrontWindow == null || ctx.FrontWindow == this;
             if (UseSkin)
             {
-                c.Fill(new UiRect(r.X + 6, r.Y + 6, r.W - 12, r.H - 12), unchecked((int)0xF2101822), 10);
-                c.Gradient(new UiRect(r.X + 6, r.Y + 6, r.W - 12, 30), unchecked((int)0x40000000), 0, 8);
+                c.Fill(new UiRect(r.X + 6, r.Y + 6, r.W - 12, r.H - 12), UiTheme.WithAlpha(UiTheme.SurfaceInset, 242), 10);
+                c.Gradient(new UiRect(r.X + 6, r.Y + 6, r.W - 12, 30), UiTheme.WithAlpha(UiTheme.SurfaceRaised, 110), 0, 8);
                 c.Icon(UiIconKind.WindowFrame, (uint)Variant, r, 0);
-                c.Text(Title, new UiRect(r.X + 54, r.Y + 6, Math.Max(40, r.W / 2 - 98), 26), new UiTextStyle(17, unchecked((int)0xFFF6E2B0), UiAlign.Left, true));
+                float titleWidth = Math.Max(12, r.W / 2 - 98);
+                DrawTitle(c, new UiRect(r.X + 54, r.Y + 6, titleWidth, 26), 19,
+                    active ? UiTheme.TextTitle : UiTheme.TextDim);
                 return;
             }
             c.Panel(r, Accent);
+            if (r.W > 12 && r.H > 12)
+            {
+                c.Gradient(r.Inflate(-3), UiTheme.Surface, UiTheme.SurfaceInset, 7);
+                c.Stroke(r.Inflate(-3), active ? UiTheme.BorderMetal : UiTheme.BorderSlate, 1, 7);
+            }
             UiRect tb = new UiRect(r.X + 5, r.Y + 5, r.W - 10, TitleH - 6);
-            c.Gradient(tb, UiTheme.WithAlpha(Accent, 150), UiTheme.WithAlpha(Accent, 28), 4);
+            c.Gradient(tb, active ? UiTheme.SurfaceSelected : UiTheme.SurfaceRaised, UiTheme.SurfaceDeep, 4);
             c.Gradient(new UiRect(tb.X, tb.Y, tb.W, tb.H / 2), unchecked((int)0x30FFFFFF), 0, 4);        // 윗면 광택
-            c.Stroke(tb, UiTheme.WithAlpha(Accent, 120), 1, 4);
+            c.Stroke(tb, active ? UiTheme.BorderMetal : UiTheme.BorderSlate, 1, 4);
             // 제목 앞 장식 마름모
             float dx = tb.X + 13, dy = tb.Y + tb.H / 2;
             c.Line(dx - 4, dy, dx, dy - 4, UiTheme.Gold, 2); c.Line(dx, dy - 4, dx + 4, dy, UiTheme.Gold, 2);
             c.Line(dx + 4, dy, dx, dy + 4, UiTheme.Gold, 2); c.Line(dx, dy + 4, dx - 4, dy, UiTheme.Gold, 2);
-            c.Text(Title, new UiRect(r.X + 26, r.Y + 5, r.W - 60, TitleH - 6), new UiTextStyle(14, UiTheme.TextTitle, UiAlign.Left, true));
+            DrawTitle(c, new UiRect(r.X + 26, r.Y + 5, Math.Max(0, r.W - 60), TitleH - 6), 17, active ? UiTheme.TextTitle : UiTheme.TextDim);
             c.Line(r.X + 8, r.Y + TitleH + 1, r.Right - 8, r.Y + TitleH + 1, UiTheme.WithAlpha(Accent, 150), 1);
             c.Line(r.X + 8, r.Y + TitleH + 2, r.Right - 8, r.Y + TitleH + 2, unchecked((int)0x50000000), 1);
+        }
+        private void DrawTitle(IUiCanvas c, UiRect area, int size, int color)
+        {
+            string title = Title ?? "";
+            if (area.W <= 0 || title.Length == 0) return;
+            while (size > 11 && UiTextMetrics.Width(title, size) > area.W) --size;
+            if (UiTextMetrics.Width(title, size) > area.W)
+            {
+                float ellipsis = UiTextMetrics.Width("…", size);
+                if (ellipsis > area.W) return;
+                float width = 0;
+                int length = 0;
+                while (length < title.Length)
+                {
+                    float next = UiTextMetrics.Width(title[length], size);
+                    if (width + next + ellipsis > area.W) break;
+                    width += next;
+                    ++length;
+                }
+                if (length > 0 && char.IsHighSurrogate(title[length - 1])) --length;
+                title = title.Substring(0, length) + "…";
+            }
+            c.Text(title, area.Offset(0, 1), new UiTextStyle(size, unchecked((int)0xB0000000), UiAlign.Left, true));
+            c.Text(title, area, new UiTextStyle(size, color, UiAlign.Left, true));
         }
     }
 }

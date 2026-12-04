@@ -87,12 +87,13 @@ namespace GameViewer.App.Render
             float shk = v.Settings.ShakeScale;
             float landA, flashA; int flashR, flashG, flashB; BossStage(s, now, out landA, out flashA, out flashR, out flashG, out flashB);
             if (landA > 0f) { shx += (float)Math.Sin(now * 0.11) * landA; shy += (float)Math.Cos(now * 0.17) * landA * 0.7f; }
-            g.TranslateTransform(shx * shk, shy * shk);
+            g.TranslateTransform(Math.Max(-12f, Math.Min(12f, shx * shk)), Math.Max(-12f, Math.Min(12f, shy * shk)));
             Res.TextFrame();
             _sw.Restart();
-            ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(_weather.Last) : LightRules.Day;
-            ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, _weather.Last) : 0f;
-            if (_mapScene != null) { _mapScene.DrawGround(g, v, _mapFirstFrame); _mapFirstFrame = false; Lap(0); Lap(1); }
+            WeatherState frameWeather = v.Settings.WeatherOn ? WeatherRules.At(ZoneTheme.Current, s.ZoneId, now) : default;
+            ShadowStyle.Light = v.Settings.WeatherOn ? LightRules.Shadow(frameWeather) : LightRules.Day;
+            ShadowStyle.Dark = v.Settings.WeatherOn ? WeatherRules.LightNeed(ZoneTheme.Current, frameWeather) : 0f;
+            if (_mapScene != null) { _mapScene.DrawGround(g, v, _mapFirstFrame); _mapScene.DrawEnvironmentGround(g, v, now, frameWeather); _mapFirstFrame = false; Lap(0); Lap(1); }
             else
             {
                 if (d3) _groundTex.Update(_ground, v, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY);
@@ -101,6 +102,10 @@ namespace GameViewer.App.Render
                 _ground.DrawBorderTrees(g, v, _world.Props, _world.Biome, s.Data.WorldMinX, s.Data.WorldMinY, s.Data.WorldMaxX, s.Data.WorldMaxY); Lap(1);
             }
             _world.DrawScene(g, s, v, now); Lap(2);
+            v.MapPerfActive = _mapScene != null;
+            v.MapCandidateCount = _mapScene?.LastCandidateCount ?? 0;
+            v.MapVisibleCount = _mapScene?.LastVisibleCount ?? 0;
+            v.MapCollectMs = _mapScene?.LastCollectMs ?? 0;
             g.ResetTransform();
             if (v.Settings.DrawAir) _air.Draw(g, v, now);
             Lap(3);

@@ -90,6 +90,7 @@ namespace GameViewer.Core.Ui
         private readonly UiButton _claimAll;
         private int _seen = -1;
         private long _nowMs;
+        private bool _pending;
 
         public GrowthWindow(UiGrowth model, ItemCatalog catalog, IGrowthBackend backend) : base(WindowId, "성장 이벤트", UiWindowSize.WideW, WinH)
         {
@@ -104,7 +105,7 @@ namespace GameViewer.Core.Ui
             _list.DrawRow = DrawRow;
             _list.SelectChanged = delegate (int row) { ClaimRow(row); _list.Selected = -1; };          // 줄을 누르면 받기(선택 표시는 남기지 않아 같은 줄을 다시 누를 수 있다)
             _status = Add(new UiLabel("", new UiRect(UiWindowSize.Pad + 2, BarY + 8, InnerW - 150, 18), new UiTextStyle(12, UiTheme.Text)));
-            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad + InnerW - 128, BarY + 2, 128, 30), delegate { UiGrowthEvent e = Current; if (e != null) _backend.Claim(e.Id, 0, Report); }) { Style = UiButtonStyle.Primary });
+            _claimAll = Add(new UiButton("모두 받기", new UiRect(UiWindowSize.Pad + InnerW - 128, BarY + 2, 128, 30), delegate { UiGrowthEvent e = Current; if (e != null && e.ClaimableCount(_m.Level, _m.Today) > 0) RequestClaim(e.Id, 0); }) { Style = UiButtonStyle.Primary });
             Refresh();
         }
 
@@ -129,11 +130,20 @@ namespace GameViewer.Core.Ui
             UiGrowthEvent e = Current;
             if (e == null || row < 0 || row >= e.Rewards.Count) return;
             UiGrowthReward r = e.Rewards[row];
-            if (e.CanClaim(r, _m.Level, _m.Today)) _backend.Claim(e.Id, r.No, Report);
+            if (e.CanClaim(r, _m.Level, _m.Today)) RequestClaim(e.Id, r.No);
+        }
+
+        private void RequestClaim(uint eventId, uint no)
+        {
+            if (_pending) return;
+            _pending = true;
+            Refresh();
+            _backend.Claim(eventId, no, Report);
         }
 
         private void Report(UiResult r)
         {
+            _pending = false;
             UiManager mg = Manager;
             if (mg != null && r != null && r.Message.Length > 0) mg.Toast(r.Message, r.Ok ? UiTheme.Text : UiTheme.Bad);
             Refresh();
@@ -148,10 +158,11 @@ namespace GameViewer.Core.Ui
             if (e == null) _status.Text = "";
             else
             {
-                string s = "접속 " + e.DaysDone + "일 · 레벨 " + _m.Level + " · 받은 보상 " + e.ClaimedCount + " / " + e.Rewards.Count;
+                string s = "접속 " + e.DaysDone + "일 · 레벨 " + _m.Level + " · 받은 보상 " + e.ClaimedCount + " / " + e.Rewards.Count + " (" + (e.Rewards.Count == 0 ? 0 : 100 * e.ClaimedCount / e.Rewards.Count) + "%)";
                 _status.Text = s;
             }
-            _claimAll.Enabled = e != null && e.ClaimableCount(_m.Level, _m.Today) > 0;
+            _claimAll.Text = _pending ? "처리 중..." : "모두 받기";
+            _claimAll.Enabled = !_pending && e != null && e.ClaimableCount(_m.Level, _m.Today) > 0;
         }
 
         private string RewardName(UiGrowthReward r)
@@ -179,7 +190,7 @@ namespace GameViewer.Core.Ui
                 return;
             }
             UiRect band = new UiRect(w.X + UiWindowSize.Pad + 66, w.Y + 76, InnerW - 66, 24);
-            c.Gradient(band, unchecked((int)0x70B88A32), unchecked((int)0x10B88A32), 5);
+            c.Gradient(band, unchecked((int)0xFF42392D), UiTheme.Surface, 5);
             c.Gradient(new UiRect(band.X, band.Y, band.W, band.H * 0.5f), unchecked((int)0x28FFFFFF), 0, 5);
             c.Fill(new UiRect(band.X, band.Y + 3, 3, band.H - 6), UiTheme.Gold, 1.5f);
             c.Icon(UiIconKind.Growth, 0, new UiRect(w.X + UiWindowSize.Pad + 2, w.Y + 74, 62, 62), 0);          // 이벤트 머리 아이콘
@@ -199,7 +210,7 @@ namespace GameViewer.Core.Ui
             if (e.Rewards.Count > 0 && done > 0)
             {
                 float f = Math.Min(1f, done / (float)e.Rewards.Count);
-                UiRect fill = new UiRect(bar.X + 1, bar.Y + 1, Math.Max(6, (bar.W - 2) * f), bar.H - 2);
+                UiRect fill = new UiRect(bar.X + 1, bar.Y + 1, (bar.W - 2) * f, bar.H - 2);
                 c.Gradient(fill, unchecked((int)0xFFFFE27A), unchecked((int)0xFFC4811C), 3);
             }
             c.Stroke(bar, unchecked((int)0xA0C8A45A), 1f, 4);
@@ -216,8 +227,8 @@ namespace GameViewer.Core.Ui
             bool missed = !claimed && closed;                                  // 기간이 끝나 받지 못하게 된 보상
             float pulse = 0.5f + 0.5f * (float)Math.Sin(_nowMs / 320.0);
             UiRect card = new UiRect(r.X + 2, r.Y + 3, r.W - 4, r.H - 6);
-            int top = claimed ? unchecked((int)0xA03C8A52) : ready ? unchecked((int)0x80665220) : unchecked((int)0x60404A62);
-            int bot = claimed ? unchecked((int)0xA0184A2C) : ready ? unchecked((int)0x70382A12) : unchecked((int)0x60202636);
+            int top = claimed ? unchecked((int)0xFF29483B) : ready ? unchecked((int)0xFF51432F) : UiTheme.SurfaceRaised;
+            int bot = claimed ? unchecked((int)0xFF192D26) : ready ? unchecked((int)0xFF30291F) : unchecked((int)0xFF17222D);
             c.Fill(card.Offset(0, 2), unchecked((int)0x40000000), 7);
             c.Gradient(card, top, bot, 7);
             c.Gradient(new UiRect(card.X + 1, card.Y + 1, card.W - 2, card.H * 0.35f), unchecked((int)0x2CFFFFFF), 0, 6);
@@ -227,7 +238,7 @@ namespace GameViewer.Core.Ui
                 c.Stroke(card, UiTheme.Gold, 2f, 7);
             }
             else if (claimed) c.Stroke(card, unchecked((int)0xFF7FE090), 1.4f, 7);
-            else c.Stroke(card, unchecked((int)0x40FFFFFF), 1f, 7);
+            else c.Stroke(card, hover ? UiTheme.Gold : unchecked((int)0xFF53616D), 1f, 7);
 
             // 보상 메달
             UiRect med = new UiRect(card.X + 8, card.Y + 6, 38, 38);
@@ -251,7 +262,7 @@ namespace GameViewer.Core.Ui
             UiRect pill = new UiRect(card.Right - 104, card.Y + 12, 94, 28);
             string label; int pt, pb, pbd, pf;
             if (claimed) { label = "받음"; pt = unchecked((int)0xFF47C262); pb = unchecked((int)0xFF1C7A38); pbd = unchecked((int)0xFFD8FFE0); pf = unchecked((int)0xFFFFFFFF); }
-            else if (ready) { label = "받기"; pt = unchecked((int)0xFFFFE27A); pb = unchecked((int)0xFFC4811C); pbd = unchecked((int)0xFFFFF1B0); pf = unchecked((int)0xFF3A2506); }
+            else if (ready) { label = _pending ? "처리 중" : "받기"; pt = unchecked((int)0xFFFFE27A); pb = unchecked((int)0xFFC4811C); pbd = unchecked((int)0xFFFFF1B0); pf = unchecked((int)0xFF3A2506); }
             else if (missed) { label = "기간 종료"; pt = unchecked((int)0xFF50555F); pb = unchecked((int)0xFF30343C); pbd = unchecked((int)0xFF707070); pf = UiTheme.TextDim; }
             else { label = "미달성"; pt = unchecked((int)0xFF3C4458); pb = unchecked((int)0xFF262C3A); pbd = unchecked((int)0x60FFFFFF); pf = UiTheme.TextDim; }
             c.Fill(pill.Offset(0, 1), unchecked((int)0x80000000), 7);

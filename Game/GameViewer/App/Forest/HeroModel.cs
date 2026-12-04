@@ -10,7 +10,8 @@ using Core.Gfx;
 namespace GameViewer.App.Forest
 {
     public enum HeroKind { Warrior, Archer, Mage, Lancer }
-    public enum PrimKind { Ellipsoid = 0, Box = 1, Cone = 2 }
+    public enum PrimKind { Ellipsoid = 0, Box = 1, Cone = 2, Blade = 3 }
+    public enum HeroPart { Body, Chest, Shoulders, Weapon }
 
     /// <summary>3x3 회전 행렬(행 우선). 열 = 그 부분의 로컬 x/y/z 축이 월드에서 향하는 방향.</summary>
     public sealed class Mat3
@@ -41,7 +42,7 @@ namespace GameViewer.App.Forest
     /// <summary>도형 하나. 타원체/상자는 A = 반축(x,y,z), 원뿔은 A = (밑 반지름, 윗 반지름, 높이)이고 K 는 z 방향 납작함.</summary>
     public struct HeroPrim
     {
-        public PrimKind Kind; public V3 C, A, Col, Sh; public Mat3 R; public float K, Spec; public bool Emis;
+        public HeroPart Part; public PrimKind Kind; public V3 C, A, Col, Sh; public Mat3 R; public float K, Spec; public bool Emis;
     }
 
     /// <summary>공격 자세 한 장(값 의미는 render_heroes.py 의 ATK 와 같다). 팔은 (위팔 각, 굽힘, 벌림), pitch 는 무기가 위에서 앞으로 숙은 각도(도).</summary>
@@ -149,6 +150,10 @@ namespace GameViewer.App.Forest
         sealed class B
         {
             public readonly List<HeroPrim> P = new List<HeroPrim>();
+            public void Tag(int start, HeroPart part)
+            { for (int i = start; i < P.Count; ++i) { HeroPrim p = P[i]; p.Part = part; P[i] = p; } }
+            public void Blade(V3 c, V3 a, V3 col, Mat3 r)
+            { P.Add(new HeroPrim { Kind = PrimKind.Blade, C = c, A = a, Col = col, R = r, Sh = ShDef, Spec = 1f, K = 1f }); }
             public void E(V3 c, V3 a, V3 col, Mat3 R = null, V3? sh = null, float spec = 0f, bool emis = false)
             { P.Add(new HeroPrim { Kind = PrimKind.Ellipsoid, C = c, A = a, Col = col, R = R ?? Mat3.Identity, Sh = sh ?? ShDef, Spec = spec, Emis = emis, K = 1f }); }
             public void Box(V3 c, V3 h, V3 col, Mat3 R = null, V3? sh = null, float spec = 0f, bool emis = false)
@@ -246,6 +251,20 @@ namespace GameViewer.App.Forest
             b.E(new V3(0, 1.50f + bob, 0), new V3(0.265f, 0.05f, 0.205f), cloth2 * 0.9f, spec: 0.2f);
             b.E(new V3(0, 1.50f + bob, 0.20f), new V3(0.06f, 0.06f, 0.03f), trim, spec: 0.8f);
 
+            if (kind == HeroKind.Warrior)
+            {
+                int start = b.P.Count;
+                b.E(new V3(0, 1.92f + bob, 0.13f), new V3(0.235f, 0.22f, 0.10f), metal * 0.65f, spec: 0.85f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    b.E(new V3(s * 0.11f, 1.98f + bob, 0.20f), new V3(0.115f, 0.12f, 0.045f), metal, spec: 0.9f);
+                    for (int k = 0; k < 3; ++k)
+                        b.Box(new V3(s * 0.11f, 1.76f + bob - k * 0.055f, 0.15f), new V3(0.10f, 0.025f, 0.035f), metal * (0.78f + k * 0.06f), spec: 0.75f);
+                }
+                b.E(new V3(0, 1.98f + bob, 0.25f), new V3(0.045f, 0.06f, 0.022f), trim, spec: 0.9f);
+                b.Tag(start, HeroPart.Chest);
+            }
+
             // ---- 치마/로브
             if (kind == HeroKind.Mage)
             {
@@ -294,10 +313,14 @@ namespace GameViewer.App.Forest
                 switch (kind)
                 {
                     case HeroKind.Warrior:
+                        int shoulderStart = b.P.Count;
                         b.E(sh_ + new V3(s * 0.04f, 0.03f, 0), new V3(0.15f, 0.10f, 0.15f), cloth2, spec: 0.6f);
                         b.E(sh_ + new V3(s * 0.07f, 0.07f, 0), new V3(0.12f, 0.05f, 0.12f), metal, spec: 0.8f);
                         b.Seg(sh_ + new V3(s * 0.1f, 0.08f, 0), sh_ + new V3(s * 0.2f, 0.28f, 0), 0.035f, 0.005f, metal, spec: 0.9f);
                         b.Seg(sh_ + new V3(s * 0.12f, 0.05f, 0.1f), sh_ + new V3(s * 0.26f, 0.12f, 0.2f), 0.03f, 0.004f, metal, spec: 0.9f);
+                        for (int k = 0; k < 3; ++k)
+                            b.E(sh_ + new V3(s * (0.10f + k * 0.018f), 0.035f - k * 0.04f, 0), new V3(0.10f, 0.045f, 0.13f), metal * (0.85f - k * 0.1f), spec: 0.8f);
+                        b.Tag(shoulderStart, HeroPart.Shoulders);
                         break;
                     case HeroKind.Lancer:
                         b.E(sh_ + new V3(s * 0.04f, 0.03f, 0), new V3(0.15f, 0.10f, 0.15f), cloth, spec: 0.8f);
@@ -314,15 +337,15 @@ namespace GameViewer.App.Forest
 
                 if (kind == HeroKind.Warrior && s == -1)
                 {
+                    int weaponStart = b.P.Count;
                     V3 d = pose.HasValue ? DirPitch(pose.Value.Pitch, -0.30f) : new V3(-0.45f, -0.86f, 0.18f);
                     d = d.Normalized(); Mat3 R = Mat3.FrameY(d);
                     b.E(ha - d * 0.18f, new V3(0.04f, 0.2f, 0.04f), Col(70, 40, 34), R);
                     b.E(ha - d * 0.38f, new V3(0.065f, 0.065f, 0.065f), trim, R, spec: 0.8f);
                     b.Box(ha + d * 0.05f, new V3(0.2f, 0.035f, 0.05f), trim, R, spec: 0.8f);
-                    b.Box(ha + d * 0.12f + d * 0.56f, new V3(0.100f, 0.56f, 0.028f), Col(214, 222, 236), R, spec: 1.0f);
-                    b.Box(ha + d * 0.12f + d * 0.56f, new V3(0.032f, 0.54f, 0.034f), Col(140, 150, 176), R, spec: 1.0f);
-                    b.Box(ha + d * 0.12f + d * 0.56f, new V3(0.104f, 0.52f, 0.008f), Col(255, 205, 130), R, emis: true);   // 검날 가장자리의 열기
-                    b.E(ha + d * 1.24f, new V3(0.095f, 0.1f, 0.028f), Col(214, 222, 236), R, spec: 1.0f);
+                    b.Blade(ha + d * 0.12f, new V3(0.105f, 1.22f, 0.038f), Col(214, 222, 236), R);
+                    b.Box(ha + d * 0.60f, new V3(0.018f, 0.39f, 0.039f), Col(140, 150, 176), R, spec: 0.85f);
+                    b.Tag(weaponStart, HeroPart.Weapon);
                 }
                 if (lancer && s == -1)
                 {

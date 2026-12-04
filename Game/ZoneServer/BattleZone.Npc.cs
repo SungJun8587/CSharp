@@ -10,11 +10,8 @@ public sealed partial class BattleZone
 {
     private void HandleNpcGift(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcNpcGiftReq.TryRead(packet, out ZcNpcGiftReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcNpcGiftReq.TryRead(packet, out ZcNpcGiftReq req)))
             return;
-        }
 
         NpcGiftResult r = GiftFromNpc(player, req.NpcId, out uint tier);
         SendPacket(player, new ZcNpcGiftRes { NpcId = req.NpcId, Result = (byte)r, Tier = (byte)tier });

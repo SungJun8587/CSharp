@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // RenderContext.cs : 한 프레임을 그리는 데 쓰는 공용 상태(카메라/좌표 변환/폰트/브러시 캐시).
 // 렌더러는 System.Drawing 만 쓰고 폼/컨트롤을 모른다 — 그래서 PNG 로 찍는 테스트도 가능하다.
 //***************************************************************************
@@ -41,6 +41,9 @@ namespace GameViewer.App.Render
         public long IntroStartMs = -1;          // 존 입장 연출을 시작한 시각(-1 이면 없음)
         public bool MapOpen;                    // 월드맵 창
         public float MapZoom = 1f, MapCx = float.NaN, MapCy = float.NaN;   // NaN = 월드 가운데
+        public bool MapPerfActive;
+        public int MapCandidateCount, MapVisibleCount;
+        public double MapCollectMs;
         public double FrameMs;                  // 마지막 프레임을 그리는 데 걸린 시간
         public ulong HoverId;                   // 마우스가 올라가 있는 엔티티
         public bool HeroSelectOpen;             // 영웅 선택 창이 열려 있는가 (열려 있으면 게임 입력은 막는다)

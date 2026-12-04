@@ -1,4 +1,4 @@
-﻿// GatewayZoneSession.cs : Gateway가 존 서버로부터 받는 서버 간 연결 세션(서버 측 세션).
+// GatewayZoneSession.cs : Gateway가 존 서버로부터 받는 서버 간 연결 세션(서버 측 세션).
 using System;
 using System.Threading;
 using Core.Net;
@@ -38,7 +38,7 @@ public sealed class GatewayZoneSession : PacketSession
     }
 
     /// <summary>보낸 챌린지. 인증을 쓰지 않으면 null.</summary>
-    internal byte[]? Challenge => Volatile.Read(ref _challenge);
+    internal byte[]? TakeChallenge() => Interlocked.Exchange(ref _challenge, null);
 
     internal void SetChallenge(byte[] challenge) => Volatile.Write(ref _challenge, challenge);
 

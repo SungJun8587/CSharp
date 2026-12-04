@@ -430,12 +430,12 @@ namespace GameViewer.Core.Ui
         {
             UiRect r = AbsBounds;
             bool hover = IsHover(ctx) && Enabled;
-            int top = !Enabled ? unchecked((int)0xFF262B32) : Selected ? unchecked((int)0xFF5A4A24) : hover ? unchecked((int)0xFF454F5C) : unchecked((int)0xFF2E3640);
-            int bot = !Enabled ? unchecked((int)0xFF1A1E23) : Selected ? unchecked((int)0xFF2C2410) : unchecked((int)0xFF1C2128);
+            int top = !Enabled ? unchecked((int)0xFF262B32) : Selected ? UiTheme.SurfaceSelected : hover ? UiTheme.SurfaceHover : UiTheme.SurfaceRaised;
+            int bot = !Enabled ? unchecked((int)0xFF1A1E23) : Selected ? unchecked((int)0xFF302A23) : UiTheme.SurfaceDeep;
             c.Fill(r.Offset(0, 1), unchecked((int)0x60000000), 5);
             c.Gradient(r, top, bot, 5);
             c.Gradient(new UiRect(r.X + 1, r.Y + 1, r.W - 2, r.H * 0.4f), unchecked((int)0x28FFFFFF), unchecked((int)0x04FFFFFF), 4);
-            c.Stroke(r, !Enabled ? unchecked((int)0xFF3A3F46) : Selected ? UiTheme.Gold : unchecked((int)0xFF68727E), Selected ? 2f : 1.2f, 5);
+            c.Stroke(r, !Enabled ? unchecked((int)0xFF3A3F46) : Selected || hover ? UiTheme.Gold : unchecked((int)0xFF68727E), Selected ? 2f : 1.2f, 5);
             UiTextStyle ts = new UiTextStyle(FontSize, !Enabled ? UiTheme.Disabled : Selected ? UiTheme.Gold : UiTheme.Text, UiAlign.Center, Selected);
             if (Icon != UiIconKind.None)
             {
@@ -621,7 +621,7 @@ namespace GameViewer.Core.Ui
             // 기타
             p = _pages[OtherPage];
             p.Add(new UiLabel("오늘 상점 일일 구매 횟수를 모두 되돌립니다.", new UiRect(0, 4, PageW, 22), new UiTextStyle(12, UiTheme.TextDim)));
-            p.Add(new UiButton("상점 구매 초기화", new UiRect(0, 34, 160, 32), delegate { Run(AdminOp.ShopReset, true, 0, 0, "상점 구매 횟수 초기화"); }));
+            p.Add(new UiButton("상점 구매 초기화", new UiRect(0, 34, 160, 32), delegate { Run(AdminOp.ShopReset, true, 0, 0, "상점 구매 횟수 초기화"); }) { Style = UiButtonStyle.Danger });
 
             // 우편(본인에게 보낸다): 단품은 아이템과 수량(값/수량 칸)을, 패키지는 패키지를 [추가]로 담는다. 한 통에는 둘 중 하나만 담을 수 있다
             p = _pages[MailPage];
@@ -1123,6 +1123,7 @@ namespace GameViewer.Core.Ui
 
         private void AddServerRow(UiPanel p, float x, float y, float w, int i, bool left)
         {
+            p.Add(new UiPanel(new UiRect(x, y, w, 24)) { Fill = i % 2 == 0 ? UiTheme.SurfaceAlternate : UiTheme.Surface, Border = UiTheme.BorderSlate, Radius = 3 });
             UiLabel n = new UiLabel("", new UiRect(x, y, 112, 24), new UiTextStyle(12, UiTheme.TextDim));
             n.TextFn = delegate { return ServerRowText(left, i, 0); };
             p.Add(n);
@@ -1771,8 +1772,8 @@ namespace GameViewer.Core.Ui
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect o = AbsBounds;
-            c.Gradient(o, unchecked((int)0xFF2C2512), unchecked((int)0xFF14110A), 10);
-            c.Stroke(o, unchecked((int)0xFFD2A24A), 1.6f, 10);
+            c.Gradient(o, unchecked((int)0xFF34332E), UiTheme.SurfaceDeep, 10);
+            c.Stroke(o, unchecked((int)0xFFC8AA75), 1.6f, 10);
             c.Text("최종 전투력 (시험)", new UiRect(o.X + 18, o.Y + 7, 240, 14), Cap);
             c.Text(_sim(), new UiRect(o.X + 18, o.Y + 22, o.W * 0.5f - 24, 44), Huge);
             float x = o.X + o.W * 0.52f, w = (o.W - (x - o.X) - 16) / 2f;
@@ -1822,7 +1823,7 @@ namespace GameViewer.Core.Ui
             {
                 UiRect r = new UiRect(o.X + i * (cw + 6f), o.Y, cw, o.H);
                 bool on = sel == i + 1 || (sel == 1 && i == 0);
-                c.Fill(r, unchecked((int)0xFF121821), 6);
+                c.Gradient(r, on ? UiTheme.SurfaceSelected : UiTheme.SurfaceRaised, UiTheme.SurfaceDeep, 6);
                 c.Stroke(r, on ? UiTheme.Gold : unchecked((int)0xFF3A4350), on ? 1.5f : 1f, 6);
                 c.Text(cap[i], new UiRect(r.X + 8, r.Y + 5, r.W - 16, 14), Cap);
                 float tx = r.X + 8;

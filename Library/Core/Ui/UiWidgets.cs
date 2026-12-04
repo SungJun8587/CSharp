@@ -74,21 +74,23 @@ namespace Core.Ui
                 UiRect tr = down ? r.Offset(0, 1) : r;
                 if (Glyph >= 0 && UiSkin.GlyphOn)
                 {
-                    float gs = Math.Min(20, r.H - 8), tw = UiTextMetrics.Width(Text, 13), total = gs + (Text.Length > 0 ? 5 + tw : 0), gx = tr.X + (tr.W - total) / 2f;
+                    float gs = Math.Max(1, Math.Min(20, Math.Min(r.H - 8, r.W / 3)));
+                    float font = UiTextMetrics.Fit(Text, 16, tr.W - gs - 13, tr.H - 4);
+                    float tw = UiTextMetrics.Width(Text, font), total = gs + (Text.Length > 0 ? 5 + tw : 0), gx = tr.X + (tr.W - total) / 2f;
                     UiSkin.Glyph(c, gx, tr.Y + (tr.H - gs) / 2f, gs, Glyph);
-                    if (Text.Length > 0) c.Text(Text, new UiRect(gx + gs + 5, tr.Y, tw + 4, tr.H), new UiTextStyle(13, stx, UiAlign.Left, Style != UiButtonStyle.Normal));
+                    if (Text.Length > 0) c.Text(Text, new UiRect(gx + gs + 5, tr.Y, tw + 4, tr.H), new UiTextStyle(font, stx, UiAlign.Left, Style != UiButtonStyle.Normal));
                     return;
                 }
-                c.Text(Text, tr, new UiTextStyle(13, stx, UiAlign.Center, Style != UiButtonStyle.Normal));
+                c.Text(Text, tr, new UiTextStyle(UiTextMetrics.Fit(Text, 16, tr.W - 8, tr.H - 4), stx, UiAlign.Center, Style != UiButtonStyle.Normal));
                 return;
             }
             int top, bot, border, txt = UiTheme.Text;
             switch (Style)
             {
-                case UiButtonStyle.Primary: top = unchecked((int)0xFFC9A04A); bot = unchecked((int)0xFF7A5A20); border = unchecked((int)0xFFF4D98A); txt = unchecked((int)0xFFFFFFFF); break;
+                case UiButtonStyle.Primary: top = unchecked((int)0xFF947344); bot = unchecked((int)0xFF574329); border = UiTheme.SelectionGold; txt = unchecked((int)0xFFFFFFFF); break;
                 case UiButtonStyle.Danger: top = unchecked((int)0xFFB4483C); bot = unchecked((int)0xFF6A201A); border = unchecked((int)0xFFE88A7E); txt = unchecked((int)0xFFFFFFFF); break;
                 case UiButtonStyle.Flat: top = hover ? unchecked((int)0x40FFFFFF) : 0; bot = top; border = 0; break;
-                default: top = unchecked((int)0xFF3C4552); bot = unchecked((int)0xFF222831); border = unchecked((int)0xFF68727E); break;
+                default: top = UiTheme.SurfaceHover; bot = UiTheme.SurfaceDeep; border = UiTheme.BorderSlate; break;
             }
             if (!Enabled) { top = unchecked((int)0xFF2A2F36); bot = unchecked((int)0xFF1C2026); border = unchecked((int)0xFF3A3F46); txt = UiTheme.Disabled; }
             else if (down) { top = Darken(top); bot = Darken(bot); }
@@ -102,7 +104,7 @@ namespace Core.Ui
             if (border != 0) c.Stroke(r, border, 1.2f, 5);
             if (Style != UiButtonStyle.Flat && Enabled) c.Stroke(r.Inflate(-1.5f), unchecked((int)0x22FFFFFF), 1, 4);
             if (hover && !down && Style != UiButtonStyle.Flat) c.Stroke(r.Inflate(-1), unchecked((int)0x60FFFFFF), 1, 4);
-            c.Text(Text, down ? r.Offset(0, 1) : r, new UiTextStyle(Style == UiButtonStyle.Flat ? 14 : 13, txt, UiAlign.Center, Style != UiButtonStyle.Normal && Style != UiButtonStyle.Flat));
+            c.Text(Text, down ? r.Offset(0, 1) : r, new UiTextStyle(UiTextMetrics.Fit(Text, 16, r.W - 8, r.H - 4), txt, UiAlign.Center, Style != UiButtonStyle.Normal && Style != UiButtonStyle.Flat));
         }
 
         /// <summary>창 오른쪽 위 닫기 단추: 둥근 금속판에 또렷한 X. 올리면 붉게 밝아지고 누르면 눌린다.</summary>
@@ -110,9 +112,10 @@ namespace Core.Ui
         {
             float lw = Math.Max(1.7f, r.H * 0.115f), rad = Math.Max(4f, r.H * 0.28f);
             UiRect p = down ? r.Offset(0, 1) : r;
+            if (!hover) { c.Gradient(p, UiTheme.SurfaceRaised, UiTheme.SurfaceInset, rad); c.Stroke(p, UiTheme.BorderMetal, 1f, rad); }
             if (hover) { c.Fill(p, down ? unchecked((int)0xB0A01C18) : unchecked((int)0x90E04A3A), rad); c.Stroke(p, unchecked((int)0x70FFD2B8), 1f, rad); }          // 올렸을 때만 반투명 붉은 판
             float cx = p.X + p.W / 2, cy = p.Y + p.H / 2, a = Math.Max(3f, Math.Min(p.W, p.H) * 0.2f);
-            int xc = hover ? unchecked((int)0xFFFFFFFF) : unchecked((int)0xD8EDE6D2);
+            int xc = hover ? unchecked((int)0xFFFFFFFF) : UiTheme.TextTitle;
             c.Line(cx - a, cy - a + 1, cx + a, cy + a + 1, unchecked((int)0x70000000), lw + 0.8f);          // 얇은 그림자: 어떤 바탕에서도 읽힌다
             c.Line(cx - a, cy + a + 1, cx + a, cy - a + 1, unchecked((int)0x70000000), lw + 0.8f);
             c.Line(cx - a, cy - a, cx + a, cy + a, xc, lw);
@@ -144,7 +147,7 @@ namespace Core.Ui
 
         public int TabAt(float ax)
         {
-            if (Tabs == null || Tabs.Length == 0) return -1;
+            if (Tabs == null || Tabs.Length == 0 || Bounds.W <= 0 || ax < AbsX || ax >= AbsX + Bounds.W) return -1;
             float w = Bounds.W / Tabs.Length;
             int i = (int)((ax - AbsX) / w);
             return i < 0 || i >= Tabs.Length ? -1 : i;
@@ -157,43 +160,44 @@ namespace Core.Ui
             if (Changed != null) Changed(i);
         }
 
-        public override bool OnPointerDown(float ax, float ay, int button) { return button == 0 && TabAt(ax) >= 0; }
-        public override void OnPointerUp(float ax, float ay, int button) { if (button == 0 && AbsBounds.Contains(ax, ay)) { int i = TabAt(ax); if (i >= 0) { if (i == Selected && NotifyOnReselect && Changed != null) Changed(i); else Select(i); } } }
+        public override bool OnPointerDown(float ax, float ay, int button) { return Enabled && button == 0 && TabAt(ax) >= 0; }
+        public override void OnPointerUp(float ax, float ay, int button) { if (Enabled && button == 0 && AbsBounds.Contains(ax, ay)) { int i = TabAt(ax); if (i >= 0) { if (i == Selected && NotifyOnReselect && Changed != null) Changed(i); else Select(i); } } }
         public override bool OnKeyDown(int vk)
         {
-            if (Tabs == null) return false;
+            if (!Enabled || Tabs == null || Tabs.Length == 0) return false;
             if (vk == 9) { Select((Selected + 1) % Tabs.Length); return true; }                       // Tab (방향키는 창 안의 목록/격자가 쓴다)
             return false;
         }
 
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
-            if (Tabs == null) return;
+            if (Tabs == null || Tabs.Length == 0 || AbsBounds.W <= 0) return;
             UiRect r = AbsBounds;
             float w = r.W / Tabs.Length;
-            int hoverTab = IsHover(ctx) ? TabAt(ctx.PointerX) : -1;
+            int hoverTab = Enabled && IsHover(ctx) ? TabAt(ctx.PointerX) : -1;
             for (int i = 0; i < Tabs.Length; ++i)
             {
                 UiRect t = new UiRect(r.X + i * w + 1, r.Y, w - 2, r.H);
                 bool sel = i == Selected;
                 if (UiWindow.Skinned)
                 {
-                    if (sel) UiSkin.Gold(c, t, 6, false, false); else UiSkin.Steel(c, t, 6, hoverTab == i, false);
+                    if (sel) UiSkin.Gold(c, t, 6, false, false, Enabled); else UiSkin.Steel(c, t, 6, hoverTab == i, false, Enabled);
                 }
-                else if (sel)
+                else if (sel && Enabled)
                 {
                     c.Gradient(t, UiTheme.WithAlpha(UiTheme.Accent, 190), UiTheme.WithAlpha(UiTheme.Accent, 50), 5);
                     c.Gradient(new UiRect(t.X + 1, t.Y + 1, t.W - 2, t.H * 0.45f), unchecked((int)0x34FFFFFF), unchecked((int)0x04FFFFFF), 4);
                     c.Stroke(t, UiTheme.WithAlpha(UiTheme.Gold, 190), 1.2f, 5);
-                    c.Line(t.X + 6, t.Bottom - 1.5f, t.Right - 6, t.Bottom - 1.5f, UiTheme.Gold, 2.5f);
+                    c.Line(t.X + 6, t.Bottom - 1.5f, t.Right - 6, t.Bottom - 1.5f, Enabled ? UiTheme.Gold : UiTheme.Disabled, 2.5f);
                 }
                 else
                 {
                     c.Fill(t, hoverTab == i ? unchecked((int)0x30FFFFFF) : unchecked((int)0x16FFFFFF), 5);
                     c.Stroke(t, unchecked((int)0x30FFFFFF), 1, 5);
                 }
-                c.Text(Tabs[i], t, new UiTextStyle(13, sel ? unchecked((int)0xFFFFFFFF) : (UiWindow.Skinned ? unchecked((int)0xFFC9D2E0) : UiTheme.TextDim), UiAlign.Center, sel));
                 int n = Badge != null ? Badge(i) : 0;
+                UiRect label = t.Inset(3, 1, n > 0 ? 21 : 3, 1);
+                c.Text(Tabs[i], label, new UiTextStyle(UiTextMetrics.Fit(Tabs[i], 16, label.W, label.H), !Enabled ? UiTheme.Disabled : sel ? unchecked((int)0xFFFFFFFF) : (UiWindow.Skinned ? unchecked((int)0xFFC9D2E0) : UiTheme.TextDim), UiAlign.Center, sel));
                 if (n > 0)
                 {
                     UiRect b = new UiRect(t.Right - 18, t.Y + 2, 16, 14);
@@ -224,17 +228,17 @@ namespace Core.Ui
         {
             UiRect r = AbsBounds;
             UiRect box = new UiRect(r.X, r.Y + (r.H - 18) / 2, 18, 18);
-            c.Gradient(box, unchecked((int)0xFF0A0D12), unchecked((int)0xFF222A35), 4);
-            c.Stroke(box, IsHover(ctx) ? UiTheme.Gold : unchecked((int)0xFF5A6572), 1.5f, 4);
+            c.Gradient(box, Checked && Enabled ? UiTheme.SurfaceSelected : UiTheme.SurfaceInset, UiTheme.SurfaceDeep, 4);
+            c.Stroke(box, !Enabled ? UiTheme.BorderSlate : Checked || IsHover(ctx) ? UiTheme.SelectionGold : UiTheme.BorderSlate, 1.5f, 4);
             if (Checked)
             {
                 c.Fill(box.Inset(3, 3, 3, 3), UiTheme.WithAlpha(UiTheme.Accent, 90), 2);
                 c.Line(box.X + 4, box.Y + 9.5f, box.X + 8, box.Y + 13, unchecked((int)0xFF000000), 3.5f);
                 c.Line(box.X + 8, box.Y + 13, box.X + 14, box.Y + 5, unchecked((int)0xFF000000), 3.5f);
-                c.Line(box.X + 4, box.Y + 9, box.X + 8, box.Y + 13, UiTheme.Gold, 2.5f);
-                c.Line(box.X + 8, box.Y + 13, box.X + 14, box.Y + 5, UiTheme.Gold, 2.5f);
+                c.Line(box.X + 4, box.Y + 9, box.X + 8, box.Y + 13, Enabled ? UiTheme.Gold : UiTheme.Disabled, 2.5f);
+                c.Line(box.X + 8, box.Y + 13, box.X + 14, box.Y + 5, Enabled ? UiTheme.Gold : UiTheme.Disabled, 2.5f);
             }
-            c.Text(Text, new UiRect(r.X + 26, r.Y, r.W - 26, r.H), new UiTextStyle(13, Enabled ? UiTheme.Text : UiTheme.Disabled));
+            c.Text(Text, new UiRect(r.X + 26, r.Y, r.W - 26, r.H), new UiTextStyle(UiTextMetrics.Fit(Text, 15, r.W - 26, r.H - 2), Enabled ? UiTheme.Text : UiTheme.Disabled));
         }
     }
 
@@ -251,7 +255,7 @@ namespace Core.Ui
         public UiSlider(string text, UiRect bounds, int min, int max, int value, Action<int> changed) { Text = text; Bounds = bounds; Min = min; Max = max; Value = value; Changed = changed; }
         public override bool HitSelf { get { return true; } }
 
-        private UiRect Track { get { UiRect r = AbsBounds; return new UiRect(r.X + LabelW, r.Y, Math.Max(10, r.W - LabelW - ValueW), r.H); } }
+        private UiRect Track { get { UiRect r = AbsBounds; return new UiRect(r.X + LabelW, r.Y, Math.Max(12, r.W - LabelW - ValueW), r.H); } }
 
         public void SetValue(int v, bool notify)
         {
@@ -274,22 +278,22 @@ namespace Core.Ui
             if (button != 0 || !Enabled) return false;
             _drag = true; FromX(ax); return true;
         }
-        public override void OnPointerMove(float ax, float ay) { if (_drag) FromX(ax); }
+        public override void OnPointerMove(float ax, float ay) { if (_drag && Enabled) FromX(ax); }
         public override void OnPointerUp(float ax, float ay, int button) { _drag = false; }
-        public override bool OnWheel(float ax, float ay, int delta) { if (!Enabled) return false; SetValue(Value + (delta > 0 ? Step : -Step), true); return true; }
+        public override bool OnWheel(float ax, float ay, int delta) { if (!Enabled || delta == 0) return false; SetValue((int)Math.Clamp((long)Value + (delta > 0 ? (long)Step : -(long)Step), Min, Math.Max(Min, Max)), true); return true; }
 
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect r = AbsBounds, t = Track;
-            c.Text(Text, new UiRect(r.X, r.Y, LabelW, r.H), new UiTextStyle(13, Enabled ? UiTheme.Text : UiTheme.Disabled));
+            c.Text(Text, new UiRect(r.X, r.Y, LabelW, r.H), new UiTextStyle(UiTextMetrics.Fit(Text, 15, LabelW - 4, r.H - 2), Enabled ? UiTheme.Text : UiTheme.Disabled));
             float cy = r.CenterY;
             UiRect bar = new UiRect(t.X + 6, cy - 3, t.W - 12, 6);
-            float f = Max > Min ? (Value - Min) / (float)(Max - Min) : 0;
-            UiDraw.Groove(c, bar, f, UiTheme.Gold, unchecked((int)0xFFA87A28));
+            float f = Max > Min ? (float)Math.Clamp(((double)Value - Min) / ((double)Max - Min), 0, 1) : 0;
+            UiDraw.Groove(c, bar, f, Enabled ? UiTheme.Gold : UiTheme.Disabled, Enabled ? UiTheme.BorderMetal : UiTheme.BorderSlate);
             float kx = bar.X + bar.W * f;
-            bool hot = _drag || IsHover(ctx);
+            bool hot = Enabled && (_drag || IsHover(ctx));
             c.Fill(new UiRect(kx - 7, cy - 5, 14, 14), unchecked((int)0x50000000), 7);
-            c.Gradient(new UiRect(kx - 7.5f, cy - 7.5f, 15, 15), hot ? unchecked((int)0xFFFFF2C4) : unchecked((int)0xFFF0DCA0), unchecked((int)0xFFA8802E), 7.5f);
+            c.Gradient(new UiRect(kx - 7.5f, cy - 7.5f, 15, 15), !Enabled ? UiTheme.Disabled : hot ? UiTheme.TextTitle : UiTheme.SelectionGold, Enabled ? UiTheme.BorderMetal : UiTheme.SurfaceDeep, 7.5f);
             c.Stroke(new UiRect(kx - 7.5f, cy - 7.5f, 15, 15), unchecked((int)0xFF4A3510), 1.4f, 7.5f);
             c.Fill(new UiRect(kx - 2.5f, cy - 2.5f, 5, 5), unchecked((int)0xFF5A4012), 2.5f);
             c.Text(Format != null ? Format(Value) : Value.ToString(CultureInfo.InvariantCulture), new UiRect(r.Right - ValueW, r.Y, ValueW, r.H), new UiTextStyle(13, UiTheme.TextDim, UiAlign.Right));
@@ -307,10 +311,10 @@ namespace Core.Ui
         {
             Bounds = new UiRect(x, y, 150, 26);
             Changed = changed;
-            Add(new UiButton("−", new UiRect(0, 0, 26, 26), delegate { Set(Value - 1); }));
+            Add(new UiButton("−", new UiRect(0, 0, 26, 26), delegate { if (Enabled && Value > Min) Set(Value - 1); }));
             _label = Add(new UiLabel("1", new UiRect(28, 0, 40, 26), new UiTextStyle(14, UiTheme.Text, UiAlign.Center, true)));
-            Add(new UiButton("+", new UiRect(70, 0, 26, 26), delegate { Set(Value + 1); }));
-            Add(new UiButton("최대", new UiRect(100, 0, 50, 26), delegate { Set(Max); }));
+            Add(new UiButton("+", new UiRect(70, 0, 26, 26), delegate { if (Enabled && Value < Max) Set(Value + 1); }));
+            Add(new UiButton("최대", new UiRect(100, 0, 50, 26), delegate { if (Enabled) Set(Max); }));
         }
 
         public void SetRange(int min, int max) { Min = min; Max = Math.Max(min, max); Set(Value, false); }

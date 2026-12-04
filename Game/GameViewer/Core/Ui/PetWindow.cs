@@ -54,7 +54,7 @@ namespace GameViewer.Core.Ui
 
         public PetWindow(IUiPetSource source) : base(WindowId, "판다", UiWindowSize.TallW, UiWindowSize.TallH)
         {
-            Accent = unchecked((int)0xFF7FC8A0);
+            Accent = unchecked((int)0xFFD8BD89);
             float w = UiWindowSize.TallW - 2 * UiWindowSize.Pad, h = UiWindowSize.TallH - UiWindowSize.Top - UiWindowSize.Pad;
             Add(new PetView2(source, new UiRect(UiWindowSize.Pad, UiWindowSize.Top, w, h)));
         }
@@ -63,7 +63,8 @@ namespace GameViewer.Core.Ui
     public sealed class PetView2 : UiWidget
     {
         public const float W = UiWindowSize.TallW - 2 * UiWindowSize.Pad, CardH = 188, CollY = 198, ThumbY = 222, ThumbH = 100, ThumbGap = 8, ButtonY = 344, HintY = 400;
-        private static readonly UiTextStyle Dim11 = new UiTextStyle(11, UiTheme.TextDim);
+        private const int Champagne = unchecked((int)0xFFD8BD89);
+        private const int Slate = UiTheme.Surface;
         private static readonly UiTextStyle Hint = new UiTextStyle(11, UiTheme.TextDim, UiAlign.Left, false, true);
         private readonly IUiPetSource _src;
         private readonly UiButton _act;
@@ -101,10 +102,10 @@ namespace GameViewer.Core.Ui
         public override bool OnPointerDown(float ax, float ay, int button)
         {
             UiPetInfo b = _src.Get();
-            if (!b.Known) return true;
+            if (!b.Known || button != 0) return true;
             UiRect o = AbsBounds;
             for (int i = 0; i < b.Rows.Count; ++i)
-                if (ThumbRect(o, i, b.Rows.Count).Contains(ax, ay)) { if (_sel == i && button == 0) DoAct(i); _sel = i; return true; }       // 같은 카드를 한 번 더 누르면 실행
+                if (ThumbRect(o, i, b.Rows.Count).Contains(ax, ay)) { _sel = i; return true; }       // 도감은 선택만 한다. 구매/장착/해제는 명시적인 단추로 실행한다.
             return true;
         }
 
@@ -144,13 +145,14 @@ namespace GameViewer.Core.Ui
 
             c.Text(locked ? "영웅이 레벨에 이르면 얻거나, 골드/레드 다이아로 살 수 있어요. 블루 다이아 판다는 결제 서버에서 삽니다." : "장착한 판다가 몬스터가 떨어뜨린 대나무를 먹고 경험치를 얻어요. 레벨이 오를수록 체력과 방어 보너스가 커지고, 몬스터를 함께 공격합니다.", new UiRect(o.X + 2, o.Y + HintY, W - 4, 44), Hint);
             UiRect bar = new UiRect(o.X, o.Bottom - 26, W, 24);
-            c.Fill(bar, unchecked((int)0x40000000), 5);
+            c.Fill(bar, Slate, 5);
+            c.Stroke(bar, Alpha(Champagne, 0x90), 1, 5);
             c.Icon(UiIconKind.Coin, 1, new UiRect(bar.X + 6, bar.Y + 4, 16, 16), 0);
-            c.Text(b.Gold.ToString("N0", CultureInfo.InvariantCulture), new UiRect(bar.X + 28, bar.Y + 4, 90, 16), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true));
+            c.Text(b.Gold.ToString("N0", CultureInfo.InvariantCulture), new UiRect(bar.X + 28, bar.Y + 4, 82, 16), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true));
             c.Icon(UiIconKind.Currency, 3, new UiRect(bar.X + 112, bar.Y + 3, 18, 18), 0);
-            c.Text(b.RedDiamond.ToString("N0", CultureInfo.InvariantCulture), new UiRect(bar.X + 134, bar.Y + 4, 62, 16), new UiTextStyle(12, unchecked((int)0xFFFF9C94), UiAlign.Left, true));
+            c.Text(b.RedDiamond.ToString("N0", CultureInfo.InvariantCulture), new UiRect(bar.X + 134, bar.Y + 4, 82, 16), new UiTextStyle(12, unchecked((int)0xFFFF9C94), UiAlign.Left, true));
             int owned = 0; for (int i = 0; i < b.Rows.Count; ++i) if (b.Rows[i].Owned) ++owned;
-            c.Text(b.Message.Length > 0 ? b.Message : "보유 " + owned + " / " + b.Rows.Count, new UiRect(bar.X + 200, bar.Y + 4, bar.W - 208, 16), new UiTextStyle(11, b.Message.Length > 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right));
+            c.Text(b.Message.Length > 0 ? b.Message : "보유 " + owned + " / " + b.Rows.Count, new UiRect(bar.X + 222, bar.Y + 4, bar.W - 230, 16), new UiTextStyle(11, b.Message.Length > 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right));
         }
 
         /// <summary>전투력 변화 글자: ▲ +320 / ▼ -45 / 변화 없음 이면 "-".</summary>
@@ -159,8 +161,8 @@ namespace GameViewer.Core.Ui
         private void DrawCard(IUiCanvas c, UiContext ctx, UiRect o, UiPetRow r, int accent, bool locked)
         {
             UiRect card = new UiRect(o.X, o.Y, W, CardH);
-            c.Gradient(card, Alpha(accent, locked ? 0x30 : 0x58), unchecked((int)0xB0121820), 8);
-            c.Stroke(card, Alpha(accent, locked ? 0x70 : 0xD0), 1.4f, 8);
+            c.Gradient(card, Slate, unchecked((int)0xFF121B25), 8);
+            c.Stroke(card, Alpha(Champagne, locked ? 0x90 : 0xE0), 1.4f, 8);
             // 초상: 장착 중이면 테두리가 천천히 숨 쉰다
             UiRect pr = new UiRect(card.X + 12, card.Y + 12, 112, 112);
             c.Fill(pr, unchecked((int)0xFF0C1016), 12);
@@ -180,15 +182,16 @@ namespace GameViewer.Core.Ui
             c.Fill(bar, unchecked((int)0xFF080B10), 7);
             if (!locked)
             {
-                float f = PetBookRules.Fill(r.Exp, r.ExpToNext);
-                if (f > 0.02f)
+                float f = r.MaxLevel ? 1f : PetBookRules.Fill(r.Exp, r.ExpToNext);
+                if (f > 0f)
                 {
                     UiRect fill = new UiRect(bar.X, bar.Y, bar.W * f, bar.H);
                     c.Gradient(fill, Alpha(accent, 0xFF), Alpha(accent, 0xA0), 7);
-                    c.Fill(new UiRect(fill.X + 3, fill.Y + 2, Math.Max(0f, fill.W - 6), 3), unchecked((int)0x55FFFFFF), 1.5f);
+                    if (fill.W > 6f)
+                        c.Fill(new UiRect(fill.X + 3, fill.Y + 2, fill.W - 6, 3), unchecked((int)0x55FFFFFF), 1.5f);
                 }
                 c.Stroke(bar, unchecked((int)0x50FFFFFF), 1, 7);
-                c.Text(r.MaxLevel ? "최대 레벨" : r.Exp.ToString("N0", CultureInfo.InvariantCulture) + " / " + r.ExpToNext.ToString("N0", CultureInfo.InvariantCulture), bar, new UiTextStyle(10, UiTheme.Text, UiAlign.Center, true));
+                c.Text(r.MaxLevel ? "최대 레벨" : (f * 100f).ToString("0.0", CultureInfo.InvariantCulture) + "%", bar, new UiTextStyle(10, UiTheme.Text, UiAlign.Center, true));
                 c.Text(r.MaxLevel ? "더 이상 경험치를 먹지 않습니다" : "다음 레벨까지 " + (r.ExpToNext - Math.Min(r.Exp, r.ExpToNext)).ToString("N0", CultureInfo.InvariantCulture), new UiRect(x, bar.Bottom + 3, w, 14), new UiTextStyle(10, UiTheme.TextDim));
             }
             else c.Stroke(bar, unchecked((int)0x30FFFFFF), 1, 7);
@@ -197,6 +200,7 @@ namespace GameViewer.Core.Ui
             {
                 int d = r.Equipped ? r.LevelDelta : r.EquipDelta;
                 UiRect line = new UiRect(x, card.Y + 111, w, 16);
+                c.Fill(line, UiTheme.SurfaceInset, 4);
                 c.Text(r.Equipped ? "다음 레벨 전투력" : "장착 시 전투력", new UiRect(line.X, line.Y, w - 70, 16), new UiTextStyle(10, UiTheme.TextDim));
                 c.Text(DeltaText(d), new UiRect(line.X + w - 70, line.Y, 70, 16), new UiTextStyle(11, d > 0 ? UiTheme.Good : d < 0 ? UiTheme.Bad : UiTheme.TextDim, UiAlign.Right, true));
             }
@@ -207,8 +211,8 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < 4; ++i)
             {
                 UiRect chip = new UiRect(card.X + 12 + i * (cw + 6), card.Y + CardH - 44, cw, 34);
-                c.Fill(chip, unchecked((int)0x66000000), 6);
-                c.Stroke(chip, unchecked((int)0x28FFFFFF), 1, 6);
+                c.Fill(chip, UiTheme.SurfaceInset, 6);
+                c.Stroke(chip, Alpha(Champagne, 0x70), 1, 6);
                 c.Text(label[i], new UiRect(chip.X, chip.Y + 3, chip.W, 12), new UiTextStyle(10, UiTheme.TextDim, UiAlign.Center));
                 c.Text(val[i], new UiRect(chip.X, chip.Y + 15, chip.W, 16), new UiTextStyle(12, locked ? UiTheme.Disabled : Alpha(accent, 0xFF) | unchecked((int)0xFF000000), UiAlign.Center, true));
             }
@@ -223,9 +227,10 @@ namespace GameViewer.Core.Ui
                 UiRect t = ThumbRect(o, i, b.Rows.Count);
                 int ac = PetView.AccentOf(s.Tier);
                 bool isSel = i == sel, hover = t.Contains(ctx.PointerX, ctx.PointerY);
-                c.Fill(t, isSel ? Alpha(ac, 0x40) : hover ? unchecked((int)0x30FFFFFF) : unchecked((int)0x66000000), 8);
-                c.Stroke(t, isSel ? Alpha(ac, 0xFF) : s.Equipped ? UiTheme.Gold : unchecked((int)0xFF3A424C), isSel ? 2f : 1.2f, 8);
-                c.Icon(UiIconKind.Pet, s.Tier, new UiRect(t.X + 4, t.Y + 4, t.W - 8, t.W - 8), s.Owned ? 0 : 1);
+                c.Gradient(t, isSel ? UiTheme.SurfaceSelected : hover ? unchecked((int)0xFF354553) : Slate, UiTheme.SurfaceInset, 8);
+                c.Stroke(t, isSel ? Champagne : s.Equipped ? UiTheme.Gold : Alpha(ac, s.Owned ? 0xB0 : 0x60), isSel ? 2f : 1.2f, 8);
+                float iconSize = Math.Max(0f, Math.Min(t.W - 8, t.H - 26));
+                if (iconSize > 0f) c.Icon(UiIconKind.Pet, s.Tier, new UiRect(t.CenterX - iconSize / 2, t.Y + 4, iconSize, iconSize), s.Owned ? 0 : 1);
                 string line = s.Owned ? "Lv " + s.Level.ToString(CultureInfo.InvariantCulture) : (s.UnlockLevel > 0 ? "Lv " + s.UnlockLevel.ToString(CultureInfo.InvariantCulture) : "-");
                 c.Text(line, new UiRect(t.X, t.Bottom - 20, t.W, 16), new UiTextStyle(11, s.Owned ? UiTheme.Text : UiTheme.TextDim, UiAlign.Center, s.Owned));
                 if (s.Equipped) { c.Fill(new UiRect(t.Right - 14, t.Y + 3, 11, 11), UiTheme.Gold, 5.5f); c.Text("E", new UiRect(t.Right - 14, t.Y + 3, 11, 11), new UiTextStyle(8, unchecked((int)0xFF1A1408), UiAlign.Center, true)); }

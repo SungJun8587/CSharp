@@ -83,6 +83,8 @@ namespace GameViewer.Core.Ui
         private readonly UiLabel _title, _desc, _status;
         private int _seen = -1;
         private long _nowMs;
+        private bool _pending;
+        private readonly List<UiAttendanceReward> _rowRewards = new List<UiAttendanceReward>();
 
         public AttendanceWindow(UiAttendance model, IAttendanceBackend backend) : base(WindowId, "출석 이벤트", UiWindowSize.WideW, WinH)
         {
@@ -136,7 +138,7 @@ namespace GameViewer.Core.Ui
         {
             get
             {
-                if (_tabs == null || _tabs.Selected >= _groups.Count) return null;
+                if (_tabs == null || _tabs.Selected < 0 || _tabs.Selected >= _groups.Count) return null;
                 List<UiAttendanceEvent> g = _groups[_tabs.Selected];
                 int k = _subs[_tabs.Selected].Selected;
                 return g[k >= 0 && k < g.Count ? k : 0];
@@ -146,7 +148,7 @@ namespace GameViewer.Core.Ui
         public override void OnOpen()
         {
             _backend.Refresh();
-            if (_m.Claimable > 0) _backend.CheckIn(0, Report);          // 서버가 자동으로 못 해 준 이벤트(우편함이 가득했던 날 등)가 남았으면 여는 김에 한 번 더 요청한다
+            if (!_pending && _m.Claimable > 0) { _pending = true; _backend.CheckIn(0, Report); }          // 서버가 자동으로 못 해 준 이벤트(우편함이 가득했던 날 등)가 남았으면 여는 김에 한 번 더 요청한다
             Refresh();
         }
 
@@ -163,11 +165,12 @@ namespace GameViewer.Core.Ui
             UiAttendanceEvent e = Current;
             _title.Text = e != null ? (string.IsNullOrEmpty(e.Title) ? e.Name : e.Title) : "";
             _desc.Text = e != null ? e.Desc : "진행 중인 출석 이벤트가 없습니다.";
-            _status.Text = e == null ? "" : e.DaysDone + " / " + e.Days + "일 출석" + (e.Finished ? " · 완료" : e.DoneToday(_m.Today) ? " · 오늘 출석 완료" : "");
+            _status.Text = e == null ? "" : Math.Min(e.DaysDone, e.Days) + " / " + e.Days + "일 출석 · " + (e.Days == 0 ? 0 : Math.Min(100.0, 100.0 * e.DaysDone / e.Days)).ToString("0.#", CultureInfo.InvariantCulture) + "%" + (e.Finished ? " · 완료" : _pending ? " · 처리 중..." : e.DoneToday(_m.Today) ? " · 오늘 출석 완료" : "");
         }
 
         private void Report(UiResult r)
         {
+            _pending = false;
             UiManager mg = Manager;
             if (mg != null && r != null && r.Message.Length > 0) mg.Toast(r.Message, r.Ok ? UiTheme.Text : UiTheme.Bad);
             Refresh();
@@ -185,7 +188,7 @@ namespace GameViewer.Core.Ui
             UiRect w = AbsBounds;
             // 이벤트 머리글 띠(제목 글자 뒤): 금빛이 왼쪽에서 번져 나가는 띠
             UiRect band = new UiRect(w.X + UiWindowSize.Pad, w.Y + _top, InnerW, 24);
-            c.Gradient(band, unchecked((int)0x70B88A32), unchecked((int)0x10B88A32), 5);
+            c.Gradient(band, unchecked((int)0xFF3E392F), UiTheme.Surface, 5);
             c.Gradient(new UiRect(band.X, band.Y, band.W, band.H * 0.5f), unchecked((int)0x28FFFFFF), 0, 5);
             c.Fill(new UiRect(band.X, band.Y + 3, 3, band.H - 6), UiTheme.Gold, 1.5f);
             // 진행 막대(받은 날 / 총 일수)
@@ -196,9 +199,9 @@ namespace GameViewer.Core.Ui
             if (e != null && e.Days > 0 && e.DaysDone > 0)
             {
                 float f = Math.Min(1f, e.DaysDone / (float)e.Days);
-                UiRect fill = new UiRect(bar.X + 1, bar.Y + 1, Math.Max(8, (bar.W - 2) * f), bar.H - 2);
-                c.Gradient(fill, unchecked((int)0xFFFFE27A), unchecked((int)0xFFC4811C), 4);
-                c.Gradient(new UiRect(fill.X, fill.Y, fill.W, fill.H * 0.45f), unchecked((int)0x60FFFFFF), 0, 4);
+                UiRect fill = new UiRect(bar.X + 1, bar.Y + 1, (bar.W - 2) * f, bar.H - 2);
+                c.Gradient(fill, unchecked((int)0xFFFFE27A), unchecked((int)0xFFB08A50), Math.Min(4f, fill.W / 2));
+                c.Gradient(new UiRect(fill.X, fill.Y, fill.W, fill.H * 0.45f), unchecked((int)0x40FFFFFF), 0, Math.Min(4f, fill.W / 2));
             }
             c.Stroke(bar, unchecked((int)0xA0C8A45A), 1f, 5);
         }
@@ -217,12 +220,15 @@ namespace GameViewer.Core.Ui
                 bool done = day <= e.DaysDone;
                 bool ready = day == e.DaysDone + 1 && e.CanCheckIn(_m.Today);
                 bool today = done && day == e.DaysDone && e.DoneToday(_m.Today);
-                List<UiAttendanceReward> rw = e.RewardsOf(day);
+                List<UiAttendanceReward> rw = _rowRewards;
+                rw.Clear();
+                foreach (UiAttendanceReward reward in e.Rewards)
+                    if (reward.Day == day) rw.Add(reward);
                 bool bonus = day == e.Days || rw.Count > 1;
 
                 // 칸 바탕: 위가 밝은 판. 받은 칸은 초록빛, 받을 칸은 금빛, 보너스 칸은 자줏빛 테두리
-                int top = done ? unchecked((int)0xA03C8A52) : ready ? unchecked((int)0x80665220) : unchecked((int)0x60404A62);
-                int bot = done ? unchecked((int)0xA0184A2C) : ready ? unchecked((int)0x70382A12) : unchecked((int)0x60202636);
+                int top = done ? unchecked((int)0xFF304C40) : ready ? unchecked((int)0xFF655236) : unchecked((int)0xFF2D3946);
+                int bot = done ? unchecked((int)0xFF182E29) : ready ? unchecked((int)0xFF332C23) : unchecked((int)0xFF141F2A);
                 c.Fill(cell.Offset(0, 2), unchecked((int)0x40000000), 7);
                 c.Gradient(cell, top, bot, 7);
                 c.Gradient(new UiRect(cell.X + 1, cell.Y + 1, cell.W - 2, cell.H * 0.35f), unchecked((int)0x2CFFFFFF), 0, 6);
@@ -231,9 +237,9 @@ namespace GameViewer.Core.Ui
                     c.Stroke(new UiRect(cell.X - 2, cell.Y - 2, cell.W + 4, cell.H + 4), UiTheme.WithAlpha(UiTheme.Gold, (int)(60 + 110 * pulse)), 2f, 9);
                     c.Stroke(cell, UiTheme.Gold, 2f, 7);
                 }
-                else if (bonus) c.Stroke(cell, unchecked((int)0xC0C89AFF), 1.5f, 7);
                 else if (done) c.Stroke(cell, unchecked((int)0xFF7FE090), 1.6f, 7);
-                else c.Stroke(cell, unchecked((int)0x40FFFFFF), 1f, 7);
+                else if (bonus) c.Stroke(cell, unchecked((int)0xFFD0AD72), 1.5f, 7);
+                else c.Stroke(cell, unchecked((int)0xFF52606C), 1f, 7);
 
                 // 날짜 이름표
                 UiRect chip = new UiRect(cell.X + cell.W / 2 - 17, cell.Y + 5, 34, 15);
@@ -242,8 +248,8 @@ namespace GameViewer.Core.Ui
                 if (bonus)                                                                                          // 보너스 칸: 오른쪽 위 자줏빛 리본
                 {
                     UiRect rb = new UiRect(cell.Right - 24, cell.Y + 6, 22, 12);
-                    c.Gradient(rb, unchecked((int)0xFFB68CFF), unchecked((int)0xFF6A3CC0), 3);
-                    c.Stroke(rb, unchecked((int)0xFF2C1458), 1f, 3);
+                    c.Gradient(rb, unchecked((int)0xFFB99A65), unchecked((int)0xFF6B5232), 3);
+                    c.Stroke(rb, unchecked((int)0xFF493923), 1f, 3);
                     c.Text("보너스", rb, new UiTextStyle(8, unchecked((int)0xFFFFFFFF), UiAlign.Center, true));
                 }
 
@@ -252,7 +258,7 @@ namespace GameViewer.Core.Ui
                     UiAttendanceReward a = rw[0];
                     UiRect med = new UiRect(cell.X + (cell.W - 42) / 2, cell.Y + 23, 42, 42);                       // 보상 메달: 둥근 받침 위에 아이콘
                     c.Gradient(med, unchecked((int)0x50FFFFFF), unchecked((int)0x0CFFFFFF), 21);
-                    c.Stroke(med, bonus ? unchecked((int)0x90C89AFF) : unchecked((int)0x50FFFFFF), 1f, 21);
+                    c.Stroke(med, bonus ? unchecked((int)0xFFD0AD72) : unchecked((int)0x50FFFFFF), 1f, 21);
                     c.Icon(a.IsCurrency ? UiIconKind.Currency : UiIconKind.Item, a.Id, med.Inset(4, 4, 4, 4), 0);
                     if (done) c.Fill(med, unchecked((int)0x70101820), 21);
                     c.Text(RewardText(a, true), new UiRect(cell.X, cell.Y + 67, cell.W, 14), new UiTextStyle(10, done ? UiTheme.TextDim : UiTheme.Text, UiAlign.Center));
@@ -273,6 +279,12 @@ namespace GameViewer.Core.Ui
                     c.Gradient(pill, unchecked((int)0xFF47C262), unchecked((int)0xFF1C7A38), 6.5f);
                     c.Stroke(pill, unchecked((int)0xFFD8FFE0), 1f, 6.5f);
                     c.Text("받음", pill, new UiTextStyle(9, unchecked((int)0xFFFFFFFF), UiAlign.Center, true));
+                }
+                if (ready)
+                {
+                    UiRect tag = new UiRect(cell.X + 5, cell.Y + 52, cell.W - 10, 13);
+                    c.Fill(tag, unchecked((int)0xEE493923), 3);
+                    c.Text(_pending ? "처리 중" : "오늘", tag, new UiTextStyle(9, UiTheme.Gold, UiAlign.Center, true));
                 }
                 if (today)                                                                                          // 오늘 받은 칸 표시
                 {

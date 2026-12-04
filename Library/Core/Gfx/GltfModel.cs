@@ -41,7 +41,19 @@ namespace Core.Gfx
         public byte[] TextureBytes;                 // 첫 이미지 파일 바이트(없으면 null). 호환용: Textures[0]
         public string TextureName;
         public byte[][] Textures = new byte[0][];   // 이미지 파일 바이트(PNG/JPEG)
-        public struct Part { public int IndexStart, IndexCount, Texture; }
+        public sealed class PbrMaterial
+        {
+            public string Name;
+            public float[] BaseColor = { 1f, 1f, 1f, 1f };
+            public float Metallic = 1f, Roughness = 1f, NormalScale = 1f, OcclusionStrength = 1f;
+            public float[] Emissive = { 0f, 0f, 0f };
+            public int BaseTexture = -1, NormalTexture = -1, MetallicRoughnessTexture = -1, OcclusionTexture = -1, EmissiveTexture = -1;
+            public string AlphaMode = "OPAQUE";
+            public float AlphaCutoff = 0.5f;
+            public bool DoubleSided;
+        }
+        public PbrMaterial[] Materials = new PbrMaterial[0];
+        public struct Part { public int IndexStart, IndexCount, Texture, Material; }
         public Part[] Parts;                        // 그리는 단위: 인덱스 범위와 Textures 번호
         public int[] RigidNodes = new int[0];       // 가상 관절이 가리키는 노드(팔레트 번호 = JointCount + 순번)
 
@@ -66,38 +78,24 @@ namespace Core.Gfx
         public const int VertexStride = 16;
         public float[] BuildVertexBuffer()
         {
-            float[] vb = new float[checked(VertexCount * VertexStride)];
-            WriteVertexBuffer(vb);
-            return vb;
-        }
-
-        /// <summary>호출자가 제공한 버퍼에 정점을 기록한다.</summary>
-        public void WriteVertexBuffer(Span<float> vb)
-        {
-            if (vb.Length < checked(VertexCount * VertexStride)) throw new ArgumentException("Vertex buffer too small.", nameof(vb));
+            float[] vb = new float[VertexCount * VertexStride];
             for (int v = 0; v < VertexCount; ++v)
             {
                 int o = v * VertexStride;
-                Positions.AsSpan(v * 3, 3).CopyTo(vb.Slice(o, 3));
-                Normals.AsSpan(v * 3, 3).CopyTo(vb.Slice(o + 3, 3));
-                Uvs.AsSpan(v * 2, 2).CopyTo(vb.Slice(o + 6, 2));
-                JointIds.AsSpan(v * 4, 4).CopyTo(vb.Slice(o + 8, 4));
-                Weights.AsSpan(v * 4, 4).CopyTo(vb.Slice(o + 12, 4));
+                Array.Copy(Positions, v * 3, vb, o, 3); Array.Copy(Normals, v * 3, vb, o + 3, 3); Array.Copy(Uvs, v * 2, vb, o + 6, 2);
+                Array.Copy(JointIds, v * 4, vb, o + 8, 4); Array.Copy(Weights, v * 4, vb, o + 12, 4);
             }
+            return vb;
         }
 
         public AnimClip Clip(string name) { AnimClip c; return name != null && Clips.TryGetValue(name, out c) ? c : null; }
 
         // ------------------------------------------------------------------ 읽기
 
-        public const int MaxJsonBytes = 16 * 1024 * 1024;
-        public const int MaxAssetBytes = 128 * 1024 * 1024;
-        public const int MaxTotalAssetBytes = 256 * 1024 * 1024;
-
         public static GltfModel Load(string path)
         {
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            GltfModel m = Parse(System.Text.Encoding.UTF8.GetString(ReadBounded(path, MaxJsonBytes)).TrimStart('\uFEFF'), delegate (string uri) { return ReadExternal(dir, uri); });
+            GltfModel m = Parse(File.ReadAllText(path), delegate (string uri) { return File.ReadAllBytes(Path.Combine(dir, uri)); });
             m.Name = Path.GetFileNameWithoutExtension(path);
             return m;
         }
@@ -105,20 +103,11 @@ namespace Core.Gfx
         /// <summary>glTF JSON 을 읽는다. external 은 data: 가 아닌 uri(.bin, 이미지)를 바이트로 돌려주는 함수.</summary>
         public static GltfModel Parse(string json, Func<string, byte[]> external)
         {
-            if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxJsonBytes) throw new InvalidDataException("Model JSON exceeds limit.");
-            long remaining = MaxTotalAssetBytes;
-            byte[] Resolve(string uri)
-            {
-                byte[] data = Uri(uri, external);
-                if (data.Length > remaining) throw new InvalidDataException("Model asset budget exceeded.");
-                remaining -= data.Length;
-                return data;
-            }
             using (JsonDocument doc = JsonDocument.Parse(json))
             {
                 JsonElement g = doc.RootElement;
                 List<byte[]> bins = new List<byte[]>();
-                foreach (JsonElement b in g.GetProperty("buffers").EnumerateArray()) bins.Add(Resolve(b.GetProperty("uri").GetString()));
+                foreach (JsonElement b in g.GetProperty("buffers").EnumerateArray()) bins.Add(Uri(b.GetProperty("uri").GetString(), external));
                 Reader r = new Reader { G = g, Bins = bins };
 
                 GltfModel m = new GltfModel();
@@ -136,18 +125,11 @@ namespace Core.Gfx
                     if (n.TryGetProperty("translation", out p)) Copy(p, m.RestT, idx * 3, 3);
                     if (n.TryGetProperty("rotation", out p)) Copy(p, m.RestR, idx * 4, 4);
                     if (n.TryGetProperty("scale", out p)) Copy(p, m.RestS, idx * 3, 3);
-                    if (n.TryGetProperty("children", out p)) foreach (JsonElement c in p.EnumerateArray())
-                    {
-                        int child = c.GetInt32();
-                        if ((uint)child >= (uint)nn || m.Parent[child] != -1)
-                            throw new InvalidDataException("Invalid or repeated child node.");
-                        m.Parent[child] = idx;
-                    }
+                    if (n.TryGetProperty("children", out p)) foreach (JsonElement c in p.EnumerateArray()) m.Parent[c.GetInt32()] = idx;
                     ++idx;
                 }
-                List<int> order = new List<int>(); byte[] seen = new byte[nn];
-                var chain = new Stack<int>();
-                for (int i = 0; i < nn; ++i) Visit(i, m.Parent, seen, order, chain);
+                List<int> order = new List<int>(); bool[] seen = new bool[nn];
+                for (int i = 0; i < nn; ++i) Visit(i, m.Parent, seen, order);
                 m.Order = order.ToArray();
 
                 // ---- 이미지 / 재질 -> 이미지 번호
@@ -157,10 +139,11 @@ namespace Core.Gfx
                     {
                         JsonElement bv, u; byte[] bytes = null;
                         if (im.TryGetProperty("bufferView", out bv)) bytes = r.ViewBytes(bv.GetInt32());
-                        else if (im.TryGetProperty("uri", out u)) bytes = Resolve(u.GetString());
+                        else if (im.TryGetProperty("uri", out u)) bytes = Uri(u.GetString(), external);
                         images.Add(bytes);
                     }
                 m.Textures = images.ToArray();
+                m.Materials = ReadMaterials(g, images.Count);
                 m.TextureBytes = images.Count > 0 ? images[0] : null;
                 if (imgs.ValueKind == JsonValueKind.Array && imgs.GetArrayLength() > 0) { JsonElement nm0; m.TextureName = imgs[0].TryGetProperty("name", out nm0) ? nm0.GetString() : null; }
 
@@ -206,7 +189,7 @@ namespace Core.Gfx
                         else
                             for (int v = 0; v < vc; ++v) { J.Add(vjoint); J.Add(0); J.Add(0); J.Add(0); W.Add(1f); W.Add(0f); W.Add(0f); W.Add(0f); }
                         uint[] ind = r.Uints(prim.GetProperty("indices").GetInt32());
-                        Part part; part.IndexStart = I.Count; part.IndexCount = ind.Length; part.Texture = TextureOf(g, prim, m.Textures.Length);
+                        Part part; part.IndexStart = I.Count; part.IndexCount = ind.Length; part.Material = Index(prim, "material", m.Materials.Length); part.Texture = part.Material >= 0 ? Math.Max(0, m.Materials[part.Material].BaseTexture) : 0;
                         for (int k = 0; k < ind.Length; ++k) I.Add(ind[k] + (uint)baseV);
                         parts.Add(part);
                     }
@@ -278,83 +261,62 @@ namespace Core.Gfx
 
         // ------------------------------------------------------------------ 내부
 
-        /// <summary>프리미티브의 재질 -> baseColorTexture -> 텍스처 -> 이미지 번호. 못 찾으면 0.</summary>
-        private static int TextureOf(JsonElement g, JsonElement prim, int imageCount)
+        private static JsonElement Prop(JsonElement e, string name)
+        { return e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v : default; }
+        private static int Index(JsonElement e, string name, int count)
+        { var v = Prop(e, name); return v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int i) && i >= 0 && i < count ? i : -1; }
+        private static float Number(JsonElement e, string name, float fallback)
+        { var v = Prop(e, name); return v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out float f) && float.IsFinite(f) ? f : fallback; }
+        private static string Str(JsonElement e, string name, string fallback)
+        { var v = Prop(e, name); return v.ValueKind == JsonValueKind.String ? v.GetString() : fallback; }
+        private static void Factor(JsonElement e, string name, float[] dst)
         {
-            JsonElement mi, mats, tx;
-            if (!prim.TryGetProperty("material", out mi) || !g.TryGetProperty("materials", out mats)) return 0;
-            JsonElement mat = mats[mi.GetInt32()], pbr, bc, ti;
-            if (!mat.TryGetProperty("pbrMetallicRoughness", out pbr) || !pbr.TryGetProperty("baseColorTexture", out bc) || !bc.TryGetProperty("index", out ti)) return 0;
-            if (!g.TryGetProperty("textures", out tx)) return 0;
-            JsonElement src; int img = tx[ti.GetInt32()].TryGetProperty("source", out src) ? src.GetInt32() : 0;
-            return img >= 0 && img < imageCount ? img : 0;
+            var v = Prop(e, name);
+            if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() != dst.Length) return;
+            for (int i = 0; i < dst.Length; i++)
+                if (v[i].ValueKind == JsonValueKind.Number && v[i].TryGetSingle(out float f) && float.IsFinite(f)) dst[i] = Math.Clamp(f, 0f, 1f);
+        }
+        private static int ImageOf(JsonElement g, JsonElement info, int count)
+        {
+            var tx = Prop(g, "textures");
+            int i = Index(info, "index", tx.ValueKind == JsonValueKind.Array ? tx.GetArrayLength() : 0);
+            return i < 0 ? -1 : Index(tx[i], "source", count);
+        }
+        private static PbrMaterial[] ReadMaterials(JsonElement g, int count)
+        {
+            var mats = Prop(g, "materials");
+            if (mats.ValueKind != JsonValueKind.Array) return new PbrMaterial[0];
+            var result = new PbrMaterial[mats.GetArrayLength()];
+            for (int i = 0; i < result.Length; i++)
+            {
+                var e = mats[i]; var p = Prop(e, "pbrMetallicRoughness");
+                var n = Prop(e, "normalTexture"); var o = Prop(e, "occlusionTexture");
+                var m = new PbrMaterial { Name = Str(e, "name", ""),
+                    Metallic = Math.Clamp(Number(p, "metallicFactor", 1f), 0f, 1f),
+                    Roughness = Math.Clamp(Number(p, "roughnessFactor", 1f), 0f, 1f),
+                    NormalScale = Number(n, "scale", 1f), OcclusionStrength = Math.Clamp(Number(o, "strength", 1f), 0f, 1f),
+                    BaseTexture = ImageOf(g, Prop(p, "baseColorTexture"), count),
+                    MetallicRoughnessTexture = ImageOf(g, Prop(p, "metallicRoughnessTexture"), count),
+                    NormalTexture = ImageOf(g, n, count), OcclusionTexture = ImageOf(g, o, count),
+                    EmissiveTexture = ImageOf(g, Prop(e, "emissiveTexture"), count),
+                    AlphaMode = Str(e, "alphaMode", "OPAQUE"), AlphaCutoff = Number(e, "alphaCutoff", .5f),
+                    DoubleSided = Prop(e, "doubleSided").ValueKind == JsonValueKind.True };
+                Factor(p, "baseColorFactor", m.BaseColor); Factor(e, "emissiveFactor", m.Emissive); result[i] = m;
+            }
+            return result;
         }
 
-        private static void Visit(int i, int[] parent, byte[] seen, List<int> order, Stack<int> chain)
+        private static void Visit(int i, int[] parent, bool[] seen, List<int> order)
         {
-            while (i >= 0)
-            {
-                if ((uint)i >= (uint)parent.Length || seen[i] == 1)
-                    throw new InvalidDataException("Invalid or circular node hierarchy.");
-                if (seen[i] == 2) break;
-                seen[i] = 1;
-                chain.Push(i);
-                i = parent[i];
-            }
-            while (chain.Count != 0)
-            {
-                int node = chain.Pop();
-                seen[node] = 2;
-                order.Add(node);
-            }
-        }
-
-        // File-based loading is confined to the model directory; reject link traversal.
-        private static byte[] ReadExternal(string root, string uri)
-        {
-            if (Path.IsPathRooted(uri) || uri.Contains(':') || uri.Contains('\\'))
-                throw new InvalidDataException("Invalid external asset path.");
-            string full = Path.GetFullPath(Path.Combine(root, uri));
-            string relative = Path.GetRelativePath(root, full);
-            if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
-                throw new InvalidDataException("External asset escapes model directory.");
-            string current = root;
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("Linked model directories are not supported.");
-            foreach (string part in relative.Split(Path.DirectorySeparatorChar))
-            {
-                current = Path.Combine(current, part);
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("Linked external assets are not supported.");
-            }
-            return ReadBounded(full, MaxAssetBytes);
-        }
-
-        private static byte[] ReadBounded(string path, int limit)
-        {
-            using var stream = File.OpenRead(path);
-            if (stream.Length > limit) throw new InvalidDataException("Asset exceeds size limit.");
-            byte[] data = new byte[(int)stream.Length];
-            stream.ReadExactly(data);
-            if (stream.ReadByte() != -1) throw new InvalidDataException("Asset changed while reading.");
-            return data;
+            if (seen[i]) return;
+            if (parent[i] >= 0) Visit(parent[i], parent, seen, order);
+            seen[i] = true; order.Add(i);
         }
 
         private static byte[] Uri(string uri, Func<string, byte[]> external)
         {
-            byte[] data;
-            if (uri.StartsWith("data:", StringComparison.Ordinal))
-            {
-                int comma = uri.IndexOf(',');
-                if (comma < 0 || uri.Length - comma - 1 > ((long)MaxAssetBytes + 2) / 3 * 4) throw new InvalidDataException("Invalid or oversized data URI.");
-                if (!uri.Substring(0, comma).EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Unsupported data URI encoding.");
-                try { data = Convert.FromBase64String(uri.Substring(comma + 1)); }
-                catch (FormatException ex) { throw new InvalidDataException("Invalid base64 asset.", ex); }
-            }
-            else data = external(Uri_Unescape(uri));
-            if (data == null || data.Length > MaxAssetBytes) throw new InvalidDataException("Invalid or oversized asset.");
-            return data;
+            if (uri.StartsWith("data:", StringComparison.Ordinal)) return Convert.FromBase64String(uri.Substring(uri.IndexOf(',') + 1));
+            return external(Uri_Unescape(uri));
         }
         private static string Uri_Unescape(string s) { return System.Uri.UnescapeDataString(s); }
 
@@ -364,16 +326,8 @@ namespace Core.Gfx
         /// <summary>node.matrix(열 우선)를 이동/회전/확대로 푼다(전단 없는 행렬만).</summary>
         private static void Decompose(float[] mt, GltfModel m, int i)
         {
-            if (mt.Length != 16 || Array.Exists(mt, x => !float.IsFinite(x)))
-                throw new InvalidDataException("Invalid node matrix.");
             m.RestT[i * 3] = mt[12]; m.RestT[i * 3 + 1] = mt[13]; m.RestT[i * 3 + 2] = mt[14];
             float sx = (float)Math.Sqrt(mt[0] * mt[0] + mt[1] * mt[1] + mt[2] * mt[2]), sy = (float)Math.Sqrt(mt[4] * mt[4] + mt[5] * mt[5] + mt[6] * mt[6]), sz = (float)Math.Sqrt(mt[8] * mt[8] + mt[9] * mt[9] + mt[10] * mt[10]);
-            if (!float.IsFinite(sx) || !float.IsFinite(sy) || !float.IsFinite(sz) || sx <= 1e-8f || sy <= 1e-8f || sz <= 1e-8f)
-                throw new InvalidDataException("Degenerate node matrix.");
-            double det = (double)mt[0] * ((double)mt[5] * mt[10] - (double)mt[6] * mt[9])
-                       - (double)mt[4] * ((double)mt[1] * mt[10] - (double)mt[2] * mt[9])
-                       + (double)mt[8] * ((double)mt[1] * mt[6] - (double)mt[2] * mt[5]);
-            if (det < 0) sx = -sx;
             m.RestS[i * 3] = sx; m.RestS[i * 3 + 1] = sy; m.RestS[i * 3 + 2] = sz;
             float m00 = mt[0] / sx, m10 = mt[1] / sx, m20 = mt[2] / sx, m01 = mt[4] / sy, m11 = mt[5] / sy, m21 = mt[6] / sy, m02 = mt[8] / sz, m12 = mt[9] / sz, m22 = mt[10] / sz;
             float tr = m00 + m11 + m22, qx, qy, qz, qw;
@@ -381,9 +335,6 @@ namespace Core.Gfx
             else if (m00 > m11 && m00 > m22) { float s = (float)Math.Sqrt(1f + m00 - m11 - m22) * 2f; qw = (m21 - m12) / s; qx = 0.25f * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s; }
             else if (m11 > m22) { float s = (float)Math.Sqrt(1f + m11 - m00 - m22) * 2f; qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25f * s; qz = (m12 + m21) / s; }
             else { float s = (float)Math.Sqrt(1f + m22 - m00 - m11) * 2f; qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25f * s; }
-            float qlen = MathF.Sqrt(qx*qx + qy*qy + qz*qz + qw*qw);
-            if (!float.IsFinite(qlen) || qlen <= 1e-8f) throw new InvalidDataException("Invalid node rotation.");
-            qx /= qlen; qy /= qlen; qz /= qlen; qw /= qlen;
             m.RestR[i * 4] = qx; m.RestR[i * 4 + 1] = qy; m.RestR[i * 4 + 2] = qz; m.RestR[i * 4 + 3] = qw;
         }
 
@@ -395,11 +346,7 @@ namespace Core.Gfx
             {
                 JsonElement bv = G.GetProperty("bufferViews")[view]; JsonElement o;
                 int off = bv.TryGetProperty("byteOffset", out o) ? o.GetInt32() : 0, len = bv.GetProperty("byteLength").GetInt32();
-                byte[] source = Bins[bv.GetProperty("buffer").GetInt32()];
-                if (off < 0 || len < 0 || (long)off + len > source.Length) throw new InvalidDataException("Invalid buffer view.");
-                byte[] b = new byte[len];
-                Buffer.BlockCopy(source, off, b, 0, len);
-                return b;
+                byte[] b = new byte[len]; Buffer.BlockCopy(Bins[bv.GetProperty("buffer").GetInt32()], off, b, 0, len); return b;
             }
 
             /// <summary>접근자를 float 로 읽는다(정규화된 정수는 0..1 / -1..1 로). comps 는 기대하는 성분 수.</summary>
@@ -409,11 +356,10 @@ namespace Core.Gfx
                 int n = a.GetProperty("count").GetInt32(), ct = a.GetProperty("componentType").GetInt32(), nc = Comps(a.GetProperty("type").GetString());
                 if (nc != comps) throw new InvalidDataException("접근자 성분 수가 다릅니다.");
                 bool norm = a.TryGetProperty("normalized", out JsonElement nz) && nz.GetBoolean();
-                if (n < 0 || (long)n * nc * sizeof(float) > MaxAssetBytes) throw new InvalidDataException("Accessor exceeds limit.");
+                float[] f = new float[n * nc];
                 int csz = Size(ct);
                 byte[] buf; int start, stride;
                 Locate(a, nc * csz, out buf, out start, out stride);
-                float[] f = new float[n * nc];
                 for (int i = 0; i < n; ++i)
                     for (int k = 0; k < nc; ++k)
                     {
@@ -438,10 +384,9 @@ namespace Core.Gfx
             {
                 JsonElement a = G.GetProperty("accessors")[acc];
                 int n = a.GetProperty("count").GetInt32(), ct = a.GetProperty("componentType").GetInt32(), csz = Size(ct);
-                if (n < 0 || (long)n * sizeof(uint) > MaxAssetBytes || (ct != 5121 && ct != 5123 && ct != 5125)) throw new InvalidDataException("Invalid unsigned accessor.");
+                uint[] u = new uint[n];
                 byte[] buf; int start, stride;
                 Locate(a, csz, out buf, out start, out stride);
-                uint[] u = new uint[n];
                 for (int i = 0; i < n; ++i)
                 {
                     int o = start + i * stride;
@@ -456,14 +401,8 @@ namespace Core.Gfx
                 if (!a.TryGetProperty("bufferView", out bvi)) throw new InvalidDataException("bufferView 없는 접근자(sparse)는 지원하지 않습니다.");
                 JsonElement bv = G.GetProperty("bufferViews")[bvi.GetInt32()], o, s;
                 buf = Bins[bv.GetProperty("buffer").GetInt32()];
-                int viewOffset = bv.TryGetProperty("byteOffset", out o) ? o.GetInt32() : 0;
-                int offset = a.TryGetProperty("byteOffset", out o) ? o.GetInt32() : 0;
-                int length = bv.GetProperty("byteLength").GetInt32(), count = a.GetProperty("count").GetInt32();
-                stride = bv.TryGetProperty("byteStride", out s) ? s.GetInt32() : elemSize;
-                long end = (long)offset + (count > 0 ? (long)(count - 1) * stride + elemSize : 0);
-                if (viewOffset < 0 || offset < 0 || length < 0 || count < 0 || stride < elemSize || end > length || (long)viewOffset + length > buf.Length)
-                    throw new InvalidDataException("Accessor outside buffer view.");
-                start = viewOffset + offset;
+                start = (bv.TryGetProperty("byteOffset", out o) ? o.GetInt32() : 0) + (a.TryGetProperty("byteOffset", out o) ? o.GetInt32() : 0);
+                stride = bv.TryGetProperty("byteStride", out s) && s.GetInt32() > 0 ? s.GetInt32() : elemSize;
             }
 
             private static int Comps(string t) { switch (t) { case "SCALAR": return 1; case "VEC2": return 2; case "VEC3": return 3; case "VEC4": return 4; case "MAT4": return 16; } throw new InvalidDataException("지원하지 않는 접근자 형식 " + t); }

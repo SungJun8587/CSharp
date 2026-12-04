@@ -223,7 +223,7 @@ public struct ZoneStateSave : IPacket
 
     public static bool TryRead(ReadOnlySpan<byte> packet, out ZoneStateSave v)
     {
-        bool ok = PlayerStateWire.TryRead(packet, out PlayerState? s);
+        bool ok = PlayerStateWire.TryRead(packet, PlayerStatePacketType.Save, out PlayerState? s);
         v = new ZoneStateSave { State = s! };
         return ok;
     }
@@ -240,7 +240,7 @@ public struct ZoneStateRestore : IPacket
 
     public static bool TryRead(ReadOnlySpan<byte> packet, out ZoneStateRestore v)
     {
-        bool ok = PlayerStateWire.TryRead(packet, out PlayerState? s);
+        bool ok = PlayerStateWire.TryRead(packet, PlayerStatePacketType.Restore, out PlayerState? s);
         v = new ZoneStateRestore { State = s! };
         return ok;
     }
@@ -430,10 +430,19 @@ internal static class PlayerStateWire
         return Size;
     }
 
-    public static bool TryRead(ReadOnlySpan<byte> p, out PlayerState? s)
+    public static bool TryRead(ReadOnlySpan<byte> p, ushort expectedType, out PlayerState? s)
     {
         s = null;
-        if ((p.Length != Size && p.Length != LegacySize) || BinaryPrimitives.ReadUInt16LittleEndian(p) != p.Length)
+        if ((p.Length != Size && p.Length != LegacySize) || !PacketIO.HasValidHeader(p, expectedType))
+            return false;
+        return TryReadBody(p, out s);
+    }
+
+    // Only call after validating the enclosing packet header and exact length.
+    internal static bool TryReadBody(ReadOnlySpan<byte> p, out PlayerState? s)
+    {
+        s = null;
+        if (p.Length != Size && p.Length != LegacySize)
             return false;
         int n = p[25];
         if (n > PlayerState.MaxItems || p[WalletOffset] > PlayerState.MaxCurrencies || p[SkillOffset] > PlayerState.MaxSkills
@@ -481,6 +490,17 @@ internal static class PlayerStateWire
             BagStep = (byte)BagRules.Clamp(p[RankOffset + 1]),
             Merit = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(RankOffset + 4)),
         };
+        v.Items.EnsureCapacity(n);
+        v.Wallet.EnsureCapacity(p[WalletOffset]);
+        v.Skills.EnsureCapacity(p[SkillOffset]);
+        v.Pets.EnsureCapacity(p[PetOffset + 1]);
+        v.ShopBuys.EnsureCapacity(p[ShopOffset]);
+        v.Packages.EnsureCapacity(p[PackageOffset]);
+        v.Mails.EnsureCapacity(p[MailOffset]);
+        v.Quests.EnsureCapacity(p[QuestOffset]);
+        v.QuestsDone.EnsureCapacity(p[QuestOffset + 1]);
+        v.Attendance.EnsureCapacity(p[AttendanceOffset]);
+        v.Growth.EnsureCapacity(p[GrowthOffset]);
         for (int i = 0; i < PlayerState.EquipSlots; ++i)
         {
             v.Equip[i] = p[EquipOffset + i];
@@ -566,7 +586,7 @@ public struct ZoneStateSaveAck : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneStateSaveAck ack)
     {
         ack = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.SaveAck) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.SaveAck)) return false;
         ZoneStateSaveAck value = new ZoneStateSaveAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), SaveRevision = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(20)) };
         if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.SaveRevision == 0) return false;
         ack = value;
@@ -599,7 +619,7 @@ public struct ZoneOwnedSaveAck : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedSaveAck ack)
     {
         ack = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedSaveAck || p[44] > 1) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedSaveAck) || p[44] > 1) return false;
         ZoneOwnedSaveAck value = new ZoneOwnedSaveAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), SaveRevision = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(20)), TransferId = new Guid(p.Slice(28, 16)), Release = p[44] == 1 };
         if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.SaveRevision == 0 || value.TransferId == Guid.Empty) return false;
         ack = value;
@@ -630,15 +650,11 @@ public struct ZoneOwnedSave : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedSave value)
     {
         value = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedSave || p[PlayerStateWire.Size + 16] > 1) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedSave) || p[PlayerStateWire.Size + 16] > 1) return false;
         Guid transferId = new Guid(p.Slice(PlayerStateWire.Size, 16));
         bool release = p[PlayerStateWire.Size + 16] == 1;
         if (transferId == Guid.Empty || (p[24] & 0xfc) != 0) return false;
-        // Reuse the existing snapshot decoder without changing the caller's packet.
-        Span<byte> snapshot = stackalloc byte[PlayerStateWire.Size];
-        p.Slice(0, PlayerStateWire.Size).CopyTo(snapshot);
-        PacketIO.WriteHeader(snapshot, PlayerStateWire.Size, PlayerStatePacketType.Save);
-        if (!PlayerStateWire.TryRead(snapshot, out PlayerState? state) || state == null || state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || state.Interim == release) return false;
+        if (!PlayerStateWire.TryReadBody(p.Slice(0, PlayerStateWire.Size), out PlayerState? state) || state == null || state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || state.Interim == release) return false;
         value = new ZoneOwnedSave { State = state, TransferId = transferId, Release = release };
         return true;
     }
@@ -671,13 +687,10 @@ public struct ZoneOwnedRestore : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedRestore value)
     {
         value = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedRestore || (p[24] & 0xfe) != 0) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedRestore) || (p[24] & 0xfe) != 0) return false;
         Guid transferId = new Guid(p.Slice(PlayerStateWire.Size, 16));
         if (transferId == Guid.Empty) return false;
-        Span<byte> snapshot = stackalloc byte[PlayerStateWire.Size];
-        p.Slice(0, PlayerStateWire.Size).CopyTo(snapshot);
-        PacketIO.WriteHeader(snapshot, PlayerStateWire.Size, PlayerStatePacketType.Restore);
-        if (!PlayerStateWire.TryRead(snapshot, out PlayerState? state) || state == null) return false;
+        if (!PlayerStateWire.TryReadBody(p.Slice(0, PlayerStateWire.Size), out PlayerState? state) || state == null) return false;
         ZoneOwnedRestore decoded = new ZoneOwnedRestore { State = state, TransferId = transferId };
         if (!decoded.IsValid) return false;
         value = decoded;
@@ -712,7 +725,7 @@ public struct ZoneOwnedRestoreAck : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedRestoreAck ack)
     {
         ack = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedRestoreAck) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedRestoreAck)) return false;
         ZoneOwnedRestoreAck value = new ZoneOwnedRestoreAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)) };
         if (value.CharId == 0 || value.OwnershipEpoch == 0 || value.TransferId == Guid.Empty) return false;
         ack = value;
@@ -744,7 +757,7 @@ public struct ZoneOwnedActivate : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedActivate value)
     {
         value = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedActivate) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedActivate)) return false;
         var decoded = new ZoneOwnedActivate { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
         if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
         value = decoded;
@@ -781,7 +794,7 @@ public struct ZoneOwnedActivateAck : IPacket
     public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedActivateAck value)
     {
         value = default;
-        if (p.Length != PacketSize || BinaryPrimitives.ReadUInt16LittleEndian(p) != PacketSize || PacketIO.ReadType(p) != PlayerStatePacketType.OwnedActivateAck) return false;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedActivateAck)) return false;
         var decoded = new ZoneOwnedActivateAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
         if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
         value = decoded;

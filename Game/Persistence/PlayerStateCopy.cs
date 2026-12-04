@@ -16,15 +16,13 @@ public static class PlayerStateCopy
             Interim = s.Interim, CharId = s.CharId, HeroId = s.HeroId, HasVitals = s.HasVitals, Hp = s.Hp, Mp = s.Mp,
             ArrivalZone = s.ArrivalZone, ArrivalX = s.ArrivalX, ArrivalY = s.ArrivalY, Level = s.Level, Exp = s.Exp, Rank = s.Rank, Merit = s.Merit, BagStep = s.BagStep,
         };
-        foreach (KeyValuePair<uint, uint> kv in s.Wallet)
-            c.Wallet.Add(kv);
-        foreach (KeyValuePair<uint, uint> kv in s.Items)
-            c.Items.Add(kv);
-        foreach (KeyValuePair<uint, byte> kv in s.Skills)
-            c.Skills.Add(kv);
+        c.Wallet.AddRange(s.Wallet);
+        c.Items.AddRange(s.Items);
+        c.Skills.AddRange(s.Skills);
         c.Pets.AddRange(s.Pets);
         c.ShopBuys.AddRange(s.ShopBuys);
         c.Packages.AddRange(s.Packages);
+        c.Mails.EnsureCapacity(s.Mails.Count);
         foreach (MailRecord m in s.Mails)
             c.Mails.Add(m.Clone());
         s.Equip.CopyTo(c.Equip, 0);
@@ -33,6 +31,7 @@ public static class PlayerStateCopy
         c.AccTier = s.AccTier;
         s.AccOwned.CopyTo(c.AccOwned, 0);
         c.EquippedPet = s.EquippedPet;
+        c.Quests.EnsureCapacity(s.Quests.Count);
         foreach (QuestRecord q in s.Quests)
             c.Quests.Add(q.Clone());
         c.QuestsDone.AddRange(s.QuestsDone);

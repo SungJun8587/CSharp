@@ -84,6 +84,11 @@ namespace GameViewer.Core.Data
             }
         }
 
+        private static readonly SkillFxInfo FallbackArrow = new SkillFxInfo(SkillFxStyle.Arrow, 0x6FE0FF, 0xFFFFFF, 0, 0f);
+        private static readonly SkillFxInfo FallbackFire = new SkillFxInfo(SkillFxStyle.Fireball, 0xFF6A1E, 0xFFF0A0, 0, 0f);
+        private static readonly SkillFxInfo FallbackBlast = new SkillFxInfo(SkillFxStyle.Blast, 0xFF5A14, 0xFFE08A, 1100, 4f);
+        private static readonly SkillFxInfo FallbackWhirl = new SkillFxInfo(SkillFxStyle.Whirl, 0x5CC8FF, 0xE6F8FF, 800, 0f);
+        private static readonly SkillFxInfo FallbackBlade = new SkillFxInfo(SkillFxStyle.Blade, 0xFFB050, 0xFFEEC0, 0, 0f);
         private static readonly SkillFxInfo Plain = new SkillFxInfo(SkillFxStyle.Default, 0xFFE282, 0xFFFFFF, 0, 0f);
 
         /// <summary>스킬의 연출 양식. 표에 없으면 데이터로 고른다(투사체 -> 화살/불덩이, 범위 -> 회전/폭발, 그 외 -> 베기).</summary>
@@ -94,9 +99,9 @@ namespace GameViewer.Core.Data
             // 이름/모양이 표와 같은 종류일 때만 쓴다: 서버가 번호를 다르게 매긴 데이터에서 엉뚱한 연출이 나오지 않게 한다.
             if (ById.TryGetValue(skillId, out info) && (sk == null || Compatible(info.Style, sk))) return info;
             if (sk == null) return Plain;
-            if (sk.ProjectileSpeed > 0) return sk.ProjectileSpeed >= 50 ? new SkillFxInfo(SkillFxStyle.Arrow, 0x6FE0FF, 0xFFFFFF, 0, 0f) : new SkillFxInfo(SkillFxStyle.Fireball, 0xFF6A1E, 0xFFF0A0, 0, 0f);
-            if (sk.IsBurst) return sk.Radius >= 5 ? new SkillFxInfo(SkillFxStyle.Blast, 0xFF5A14, 0xFFE08A, 1100, 4f) : new SkillFxInfo(SkillFxStyle.Whirl, 0x5CC8FF, 0xE6F8FF, 800, 0f);
-            return new SkillFxInfo(SkillFxStyle.Blade, 0xFFB050, 0xFFEEC0, 0, 0f);
+            if (sk.ProjectileSpeed > 0) return sk.ProjectileSpeed >= 50 ? FallbackArrow : FallbackFire;
+            if (sk.IsBurst) return sk.Radius >= 5 ? FallbackBlast : FallbackWhirl;
+            return FallbackBlade;
         }
 
         private static bool Compatible(SkillFxStyle style, SkillRow sk)

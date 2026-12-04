@@ -72,11 +72,8 @@ public sealed partial class BattleZone
 
     private void HandleItemUse(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcItemUseReq.TryRead(packet, out ZcItemUseReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcItemUseReq.TryRead(packet, out ZcItemUseReq req)))
             return;
-        }
 
         uint itemId = req.ItemId;
         ConsumableGate gate = CheckConsumable(player, itemId, teleport: false, out ConsumableTemplate? found, out ulong now, out uint cooldownLeft);

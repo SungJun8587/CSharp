@@ -66,6 +66,8 @@ public sealed class Inventory
     /// </summary>
     public bool CanAddAll(IReadOnlyList<KeyValuePair<uint, uint>> items)
     {
+        if (items.Count == 0)
+            return true;
         if (items.Count == 1)           // 가장 흔한 경우(아이템 한 종류)는 합치는 표를 만들지 않는다
         {
             KeyValuePair<uint, uint> one = items[0];
@@ -74,14 +76,8 @@ public sealed class Inventory
             _items.TryGetValue(one.Key, out uint have);
             return (ulong)have + one.Value <= GameConsts.MaxItemStack && (have != 0 || !Takes(one.Key) || SlotCount < Capacity);
         }
-        Dictionary<uint, ulong> add = new Dictionary<uint, ulong>();
-        foreach (KeyValuePair<uint, uint> it in items)
-        {
-            if (it.Key == 0 || it.Value == 0)
-                return false;
-            add.TryGetValue(it.Key, out ulong have);
-            add[it.Key] = have + it.Value;
-        }
+        if (!TrySumItems(items, out Dictionary<uint, ulong> add))
+            return false;
         int slots = SlotCount;
         foreach (KeyValuePair<uint, ulong> a in add)
         {
@@ -102,7 +98,12 @@ public sealed class Inventory
     {
         if (items.Count == 1)
             return items[0].Key != 0 && items[0].Value != 0 && items[0].Value <= GameConsts.MaxItemStack;
-        Dictionary<uint, ulong> sums = new Dictionary<uint, ulong>();
+        return TrySumItems(items, out _);
+    }
+
+    private static bool TrySumItems(IReadOnlyList<KeyValuePair<uint, uint>> items, out Dictionary<uint, ulong> sums)
+    {
+        sums = new Dictionary<uint, ulong>();
         foreach (KeyValuePair<uint, uint> it in items)
         {
             if (it.Key == 0 || it.Value == 0)
@@ -153,6 +154,9 @@ public sealed class Inventory
     /// <summary>보유 중인 (아이템 ID, 수량)을 최대 max개까지 dest 뒤에 덧붙인다(중간 목록을 만들지 않는다). 저장용 상태 스냅샷에 쓴다.</summary>
     public void CopyTo(List<KeyValuePair<uint, uint>> dest, int max)
     {
+        if (dest.Count >= max)
+            return;
+        dest.EnsureCapacity(dest.Count + Math.Min(_items.Count, max - dest.Count));
         foreach (KeyValuePair<uint, uint> it in _items)
         {
             if (dest.Count >= max)

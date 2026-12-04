@@ -16,7 +16,7 @@ namespace GameViewer.App.Render
         public static string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
 
         /// <summary>틀을 놓는 배율의 위/아래 한계(1 = 그림 크기 그대로). 화면 폭이 모자라면 오른쪽 창 단추 줄 앞까지만 쓰도록 줄인다.</summary>
-        public const float MaxScale = 0.42f, MinScale = 0.26f;
+        public const float MaxScale = 0.84f, MinScale = 0.26f;
         private const float Margin = 2f;
         private const int ImgW = 2186, ImgH = 199;          // 알약 사이마다 16px 빈 바탕을 끼운 그림(Tools/widen_hud_top.py)
 
@@ -81,7 +81,9 @@ namespace GameViewer.App.Render
         private static void Metrics(ViewState v, out float s, out float ox, out float oy)
         {
             float avail = (v.DockLeft > 0f ? v.DockLeft : v.Width - 280f) - 12f - Margin;
-            s = Math.Max(MinScale, Math.Min(MaxScale, avail / ImgW));
+            float target = Math.Clamp(0.48f * v.Height / 1080f * v.Settings.TopHudScalePercent / 100f, MinScale, MaxScale);
+            float raw = PcHudLayout.TopScale(avail, v.Height, ImgW, ImgH, target);
+            s = Math.Max(1f, (float)Math.Floor(raw * ImgH)) / ImgH;
             ox = Margin; oy = Margin;
             LastBottom = oy + ImgH * s;
         }
@@ -106,7 +108,7 @@ namespace GameViewer.App.Render
         {
             float s, ox, oy; Metrics(v, out s, out ox, out oy);
             float[] c = Circles[(level ? 2 : 0) + (pet ? 1 : 0)];
-            cx = ox + c[0] * s; cy = oy + c[1] * s; r = c[2] * s - 1f;
+            cx = ox + c[0] * s; cy = oy + c[1] * s; r = Math.Max(0.5f, c[2] * s - 1f);
         }
 
         /// <summary>알약 i 의 홈 전체.</summary>

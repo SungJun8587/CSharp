@@ -27,7 +27,8 @@ namespace GameViewer.App.Render
         /// <summary>그림이 있는 지역만 목록을 만든다(바뀌었을 때만 다시 계산).</summary>
         public void Prepare(GameData d, uint zone, MapKind kind, GfxQuality q)
         {
-            float density = q == GfxQuality.High ? 0.30f : (q == GfxQuality.Medium ? 0.16f : 0f);
+            // PC: authored map atlas only; disable procedural props even if old assets remain.
+            float density = 0f;
             if (zone == _zone && d.Terrain == _terrain && density == _density) return;
             _zone = zone; _terrain = d.Terrain; _density = density;
             _items = density > 0f && Directory.Exists(Dir) ? DecorRules.Generate(kind, zone, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY, d.Blocks, density) : new List<DecorItem>();

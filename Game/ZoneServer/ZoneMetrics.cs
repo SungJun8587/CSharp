@@ -104,14 +104,16 @@ public sealed class ZoneMetrics
     /// 두 스냅샷 사이의 구간 요약 한 줄. prev가 null이면 시작 후 누적이다.
     /// 틱 분포는 존의 ZoneStats(TickBuckets)에서 따로 만든다(FormatTickBuckets).
     /// </summary>
+    public static ulong CounterDelta(ulong current, ulong previous) => current >= previous ? current - previous : 0;
+
     public static string Format(in MetricsSnapshot cur, in MetricsSnapshot? prev, double seconds)
     {
-        double sec = seconds > 0.0 ? seconds : 1.0;
+        double sec = seconds > 0.0 ? seconds : double.PositiveInfinity;
         MetricsSnapshot p = prev ?? default;
-        double inPps = (cur.InPackets - p.InPackets) / sec;
-        double outPps = (cur.OutPackets - p.OutPackets) / sec;
-        double outKbps = (cur.OutBytes - p.OutBytes) / sec / 1024.0;
-        double relayPps = (cur.OutRelays - p.OutRelays) / sec;
+        double inPps = CounterDelta(cur.InPackets, p.InPackets) / sec;
+        double outPps = CounterDelta(cur.OutPackets, p.OutPackets) / sec;
+        double outKbps = CounterDelta(cur.OutBytes, p.OutBytes) / sec / 1024.0;
+        double relayPps = CounterDelta(cur.OutRelays, p.OutRelays) / sec;
 
         StringBuilder sb = new StringBuilder(160);
         sb.Append("in=").Append(inPps.ToString("F0")).Append("/s out=").Append(outPps.ToString("F0")).Append("/s (")

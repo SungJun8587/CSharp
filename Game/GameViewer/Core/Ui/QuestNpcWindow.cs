@@ -94,9 +94,11 @@ namespace GameViewer.Core.Ui
                 for (int ri = 0; ri < q2.Rewards.Count; ++ri) _rows.Add(new Row { Kind = Kind.Reward, Text = q2.Rewards[ri], Reward = ri < q2.RewardRows.Count ? q2.RewardRows[ri] : null });
             }
             _body.ScrollTo(0, true);
-            _act.Text = turnIn ? "완료" : "수락";
+            _act.Text = _waiting ? "처리 중..." : turnIn ? "완료" : "수락";
             _act.Enabled = !_waiting;
             _next.Visible = _offers.Count > 1;
+            _next.Enabled = !_waiting;
+            _other.Enabled = !_waiting;
             _other.Visible = _openTalk != null;
         }
 
@@ -110,7 +112,12 @@ namespace GameViewer.Core.Ui
         {
             if (i >= _rows.Count) return;
             Row row = _rows[i];
-            if (row.Kind == Kind.Heading) c.Text(row.Text, r, new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true));
+            if (row.Kind == Kind.Heading)
+            {
+                c.Fill(new UiRect(r.X, r.Y + 1, r.W, r.H - 2), unchecked((int)0xFF293541), 3);
+                c.Fill(new UiRect(r.X, r.Y + 3, 3, r.H - 6), UiTheme.Gold, 1);
+                c.Text(row.Text, new UiRect(r.X + 8, r.Y, r.W - 8, r.H), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true));
+            }
             else if (row.Kind == Kind.Bullet) c.Text("· " + row.Text, r, new UiTextStyle(13, UiTheme.Text));
             else if (row.Kind == Kind.Reward)
             {
@@ -127,11 +134,11 @@ namespace GameViewer.Core.Ui
             else c.Text(row.Text, r, new UiTextStyle(14, row.Argb));
         }
 
-        private void Next() { if (_offers.Count > 1) { _index = (_index + 1) % _offers.Count; Rebuild(); } }
+        private void Next() { if (!_waiting && _offers.Count > 1) { _index = (_index + 1) % _offers.Count; Rebuild(); } }
 
         private void Other()
         {
-            if (_openTalk == null) return;
+            if (_waiting || _openTalk == null) return;
             Close();
             _openTalk();
         }
@@ -139,10 +146,13 @@ namespace GameViewer.Core.Ui
         private void Act()
         {
             UiQuest q = Current;
-            if (q == null || _waiting) return;
+            if (q == null || _waiting || (q.State != UiQuestState.Ready && q.State != UiQuestState.Open)) return;
             uint npc = _talk.Npc != null ? _talk.Npc.Id : 0;
             uint id = q.Id;
             _waiting = true; _act.Enabled = false;
+            _act.Text = "처리 중...";
+            _next.Enabled = false;
+            _other.Enabled = false;
             Action<UiResult> done = delegate (UiResult r)
             {
                 _waiting = false;

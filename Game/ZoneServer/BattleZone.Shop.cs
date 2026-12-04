@@ -60,11 +60,8 @@ public sealed partial class BattleZone
 
     private void HandleShopBuy(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcShopBuyReq.TryRead(packet, out ZcShopBuyReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcShopBuyReq.TryRead(packet, out ZcShopBuyReq req)))
             return;
-        }
 
         uint today = TodayKst();
         ShopData.Product? p = _shop.Find(req.ProductId);

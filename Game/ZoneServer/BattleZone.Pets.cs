@@ -141,11 +141,8 @@ public sealed partial class BattleZone
 
     private void HandlePetBuy(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPetBuyReq.TryRead(packet, out ZcPetBuyReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPetBuyReq.TryRead(packet, out ZcPetBuyReq req)))
             return;
-        }
 
         PetOpResult r = BuyPet(player, req.Tier, out uint currencyId);
         SendPetOpResult(player, PetOp.Buy, r, req.Tier);
@@ -186,11 +183,8 @@ public sealed partial class BattleZone
 
     private void HandlePetEquip(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPetEquipReq.TryRead(packet, out ZcPetEquipReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPetEquipReq.TryRead(packet, out ZcPetEquipReq req)))
             return;
-        }
 
         PetOpResult r = !_pets.Enabled ? PetOpResult.Unknown
             : !player.IsAlive ? PetOpResult.Dead

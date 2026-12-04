@@ -56,11 +56,8 @@ public sealed partial class BattleZone
 
     private void HandleDuel(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcDuelReq.TryRead(packet, out ZcDuelReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcDuelReq.TryRead(packet, out ZcDuelReq req)))
             return;
-        }
 
         switch ((DuelAction)req.Action)
         {

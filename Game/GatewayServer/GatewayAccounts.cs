@@ -112,7 +112,7 @@ public sealed partial class GatewayServerMain
             }
             case AccountPacketType.CharListReq:
             {
-                if (packet.Length < GwCharListReq.Size) return false;
+                if (packet.Length != GwCharListReq.Size) return false;
                 if (!BeginAccountOp(client, svc)) return true;
                 RunAccountOp(client, async op =>
                 {

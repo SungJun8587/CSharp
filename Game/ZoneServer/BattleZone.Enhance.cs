@@ -60,21 +60,15 @@ public sealed partial class BattleZone
 
     private void HandleEnhanceStateReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcEnhanceStateReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcEnhanceStateReq.TryRead(packet, out _)))
             return;
-        }
         SendEnhanceState(player);
     }
 
     private void HandleEnhance(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcEnhanceReq.TryRead(packet, out ZcEnhanceReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcEnhanceReq.TryRead(packet, out ZcEnhanceReq req)))
             return;
-        }
         ZcEnhanceRes res = EnhanceOnce(player, req.Slot, req.Protect != 0);
         SendPacket(player, res);
         if (res.Result == (byte)EnhanceResult.Ok)
@@ -159,11 +153,8 @@ public sealed partial class BattleZone
 
     private void HandleUpgrade(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcUpgradeReq.TryRead(packet, out ZcUpgradeReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcUpgradeReq.TryRead(packet, out ZcUpgradeReq req)))
             return;
-        }
         SendPacket(player, UpgradeOnce(player, req.Category, req.Index));
     }
 

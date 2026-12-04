@@ -435,6 +435,15 @@ namespace GameViewer.App.Render
         /// 순간이동 캡슐 칸: 물약 칸 옆에 놓이는 같은 모양의 칸. 보유 수량 배지가 있고, 없으면 흐리다. active(NPC/보스로 이동 중이라 지금 쓸 수 있음)이면
         /// 청록 테두리가 숨 쉬고 칸을 누르면 쓴다. 수량이 늘면 잠깐 커지고, 쓴 직후 빛이 번진다.
         /// </summary>
+        private static void ConsumableCount(IGfx g, Resources res, float x, float y, float size, uint count)
+        {
+            string text = count.ToString("N0");
+            if (g.MeasureString(text, res.Small).Width + 6f > size - 4f)
+                text = count.ToString();
+            Color fg = count == 0 ? Color.FromArgb(255, 150, 145) : count <= LowStock ? Color.FromArgb(255, 195, 110) : Color.FromArgb(255, 245, 222);
+            Badge(g, res, x + size - 2f, y + size - 2f, text, fg);
+        }
+
         public static void CapsuleSlot(IGfx g, Resources res, float x, float y, float size, uint count, bool active, float pop, float use, long now)
         {
             if (pop > 0f) { float d = pop * 4f; x -= d; y -= d * 1.5f; size += d * 2f; }
@@ -472,7 +481,8 @@ namespace GameViewer.App.Render
             if (has && active)                                           // 쓸 수 있을 때: 테두리가 숨 쉰다
                 using (GraphicsPath wp = P.RoundPath(x, y, size, size, 8f))
                     g.DrawPath(res.Pen((int)(90 + 120 * (0.5 + 0.5 * Math.Sin(now / 260.0))), 130, 245, 240, 2f), wp);
-            Badge(g, res, x + size - 2f, y + size - 2f, count.ToString(), has ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 170, 150, 150));
+            
+            ConsumableCount(g, res, x, y, size, count);
         }
 
         public static void PotionSlot(IGfx g, Resources res, float x, float y, float size, bool hp, bool grand, uint count, float cdFrac, bool auto, string key, float pop = 0f, long cdMs = 0, float use = 0f, long now = 0, float ready = -1f, float autoTag = 0f)
@@ -528,11 +538,11 @@ namespace GameViewer.App.Render
                 using (GraphicsPath wp = P.RoundPath(x, y, size, size, 8f))
                     g.DrawPath(res.Pen((int)(70 + 80 * (0.5 + 0.5 * Math.Sin(now / 380.0))), 255, 170, 60, 2f), wp);
             if (cdMs > 0)                                                // 남은 재사용 시간(초)
-                res.OutlinedText(g, (cdMs / 1000f).ToString("0.0"), res.Small, Color.FromArgb(255, 246, 220), x + size / 2f, y + size / 2f, res.Center);
+                res.OutlinedText(g, (Math.Ceiling(cdMs / 100.0) / 10.0).ToString("0.0"), res.Small, Color.FromArgb(255, 246, 220), x + size / 2f, y + size / 2f, res.Center);
             if (pop > 0f)
                 using (GraphicsPath gp = P.RoundPath(x, y, size, size, 8f))
                     g.DrawPath(res.Pen((int)(200 * pop), 255, 244, 190, 2f), gp);
-            Badge(g, res, x + size - 2f, y + size - 2f, count.ToString(), has ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 170, 150, 150));
+            
             if (grand && has)                                            // 고급: 왼쪽 아래 별
             {
                 PointF[] star = new PointF[10];
@@ -572,7 +582,8 @@ namespace GameViewer.App.Render
                 g.FillEllipse(res.Brush(245, 96, 226, 126), x + size - 10f, y + 3f, 7f, 7f);
                 g.DrawEllipse(res.Pen(230, 10, 44, 22, 1f), x + size - 10f, y + 3f, 7f, 7f);
             }
-            KeyCap(g, res, x - 3f, y - 4f, key, rim);
+            ConsumableCount(g, res, x, y, size, count);
+            KeyCap(g, res, x - 1f, y - 2f, key, Color.FromArgb(201, 172, 117));
         }
     }
 }

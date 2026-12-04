@@ -564,12 +564,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private PlayerState SnapshotOf(ZonePlayer player)
     {
         PlayerState st = new PlayerState { CharId = player.Id, HeroId = player.HeroId, HasVitals = player.IsAlive, Hp = player.Hp, Mp = player.Mp, Level = player.Level, Exp = player.Exp, Rank = player.Rank, Merit = player.Merit, BagStep = player.BagStep };
+        st.Wallet.EnsureCapacity(Math.Min(player.Wallet.Count, PlayerState.MaxCurrencies));
         foreach (KeyValuePair<uint, uint> w in player.Wallet)
         {
             if (st.Wallet.Count >= PlayerState.MaxCurrencies)
                 break;
             st.Wallet.Add(w);
         }
+        st.Skills.EnsureCapacity(Math.Min(player.Skills.Count, PlayerState.MaxSkills));
         foreach (KeyValuePair<uint, byte> sk in player.Skills)
         {
             if (st.Skills.Count >= PlayerState.MaxSkills)
@@ -617,7 +619,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private void RetryFinalStates()
     {
         if (_pendingFinalStates.Count == 0) return;
-        List<ulong> due = new List<ulong>();
+        using var dueLease = ListPool<ulong>.Lease();
+        List<ulong> due = dueLease.Value;
         foreach (var entry in _pendingFinalStates)
             if (entry.Value.NextRetryMs <= NowMs) due.Add(entry.Key);
         foreach (ulong id in due)
@@ -637,7 +640,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         RetryFinalStates();
         if (_orphanStates.Count == 0)
             return;
-        List<ulong> completed = new List<ulong>();
+        using var completedLease = ListPool<ulong>.Lease();
+        List<ulong> completed = completedLease.Value;
         foreach (KeyValuePair<ulong, (PlayerState State, ulong ExpireMs)> kv in _orphanStates)
         {
             if (FindEntity(kv.Key) != null || TrySendPacketToGateway(new ZoneStateSave { State = kv.Value.State }))
@@ -657,7 +661,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (_sessionToPlayer.Count == 0)
             return 0;
 
-        List<ulong> charIds = new List<ulong>(_sessionToPlayer.Count);
+        using var charIdsLease = ListPool<ulong>.Lease();
+        List<ulong> charIds = charIdsLease.Value;
         ulong expireMs = NowMs + OrphanStateTtlMs;
         foreach (ZonePlayer p in _sessionToPlayer.Values)
         {
@@ -717,11 +722,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             {
                 case ZonePacketType.ZcMoveReq:
                 {
-                    if (!ZcMoveReq.TryRead(packet, out ZcMoveReq req))
-                    {
-                        Reject(player, Limits.MalformedWeight);
+                    if (!AcceptParsedRequest(player, ZcMoveReq.TryRead(packet, out ZcMoveReq req)))
                         return;
-                    }
                     // NaN/Inf는 위치 검증과 AOI 셀 계산을 오염시키므로 입구에서 거른다.
                     if (!float.IsFinite(req.PosX) || !float.IsFinite(req.PosY) || !float.IsFinite(req.DestX) || !float.IsFinite(req.DestY))
                     {
@@ -733,11 +735,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 }
                 case ZonePacketType.ZcAttackReq:
                 {
-                    if (!ZcAttackReq.TryRead(packet, out ZcAttackReq req))
-                    {
-                        Reject(player, Limits.MalformedWeight);
+                    if (!AcceptParsedRequest(player, ZcAttackReq.TryRead(packet, out ZcAttackReq req)))
                         return;
-                    }
                     RequestAttack(player, req.TargetId);
                     break;
                 }
@@ -849,11 +848,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
                 case ZonePacketType.ZcPingReq:
                 {
                     // 왕복 시간 측정. 존 입력 큐를 거쳐 오므로 존 스레드가 밀려 있으면 그만큼 길게 측정된다(의도).
-                    if (!ZcPingReq.TryRead(packet, out ZcPingReq req))
-                    {
-                        Reject(player, Limits.MalformedWeight);
+                    if (!AcceptParsedRequest(player, ZcPingReq.TryRead(packet, out ZcPingReq req)))
                         return;
-                    }
                     ZcPongNotify pong = new ZcPongNotify { Seq = req.Seq, ClientMs = req.ClientMs, ServerTimeMs = NowMs };
                     SendPacket(player, pong);
                     break;
@@ -893,6 +889,14 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     };
 
     /// <summary>읽을 수 없거나 비정상 값이어서 버린 요청. 센 뒤 위반 점수를 올린다.</summary>
+    // Keep parser-specific validation and malformed-request accounting in one path.
+    private bool AcceptParsedRequest(ZonePlayer player, bool parsed)
+    {
+        if (!parsed)
+            Reject(player, Limits.MalformedWeight);
+        return parsed;
+    }
+
     private void Reject(ZonePlayer player, double weight)
     {
         Metrics.CountMalformed();
@@ -926,11 +930,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     private void HandleChat(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcChatReq.TryRead(packet, out ZcChatReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcChatReq.TryRead(packet, out ZcChatReq req)))
             return;
-        }
 
         ChatChannel channel = (ChatChannel)req.Channel;
         if (channel != ChatChannel.Say && channel != ChatChannel.Zone && channel != ChatChannel.Whisper)
@@ -1001,11 +1002,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// <summary>스킬 시전 요청. 영웅이 가진 스킬인지 확인한 뒤 CastSkill에 맡긴다. 좌표/ID는 모두 클라이언트 값이다.</summary>
     private void HandleSkillReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcSkillReq.TryRead(packet, out ZcSkillReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcSkillReq.TryRead(packet, out ZcSkillReq req)))
             return;
-        }
         if (!float.IsFinite(req.X) || !float.IsFinite(req.Y))
         {
             Reject(player, Limits.NonFiniteWeight);
@@ -1029,11 +1027,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// </summary>
     private void HandlePickup(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPickupReq.TryRead(packet, out ZcPickupReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPickupReq.TryRead(packet, out ZcPickupReq req)))
             return;
-        }
 
         if (player.IsLeaving)
         {
@@ -1154,7 +1149,8 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     {
         player.Wallet.TryGetValue(currencyId, out uint have);
         uint after = (uint)Math.Min((ulong)have + amount, _currencies.MaxOf(currencyId));
-        if (after == have)
+        // A reward must not reduce an existing balance, even if a configured cap was lowered.
+        if (after <= have)
             return 0;
         player.Wallet[currencyId] = after;
         player.SaveDirty = true;

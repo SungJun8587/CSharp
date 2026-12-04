@@ -39,7 +39,7 @@ namespace Core.Ui
 
         private static int Mix(int argb, int to, float t)
         {
-            int a = (argb >> 24) & 255, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255, ta = (to >> 24) & 255;
+            int a = (argb >> 24) & 255, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
             r += (int)((((to >> 16) & 255) - r) * t); g += (int)((((to >> 8) & 255) - g) * t); b += (int)(((to & 255) - b) * t);
             return (a << 24) | (r << 16) | (g << 8) | b;
         }
@@ -47,7 +47,7 @@ namespace Core.Ui
         /// <summary>색 한 벌: 위/아래 바탕, 바깥 윤곽, 안쪽 테두리(밝은 선).</summary>
         private static void Face(IUiCanvas c, UiRect r, int top, int bot, int edge, int rim, float rad, bool hover, bool down, bool enabled)
         {
-            if (!enabled) { top = Mix(top, unchecked((int)0xFF20242A), 0.65f); bot = Mix(bot, unchecked((int)0xFF14171B), 0.65f); rim = Mix(rim, unchecked((int)0xFF30353C), 0.7f); }
+            if (!enabled) { hover = down = false; edge = UiTheme.BorderSlate; top = Mix(top, unchecked((int)0xFF20242A), 0.65f); bot = Mix(bot, unchecked((int)0xFF14171B), 0.65f); rim = Mix(rim, unchecked((int)0xFF30353C), 0.7f); }
             else if (down) { top = Mix(top, 0, 0.22f); bot = Mix(bot, 0, 0.22f); }
             else if (hover) { top = Mix(top, unchecked((int)0xFFFFFFFF), 0.16f); bot = Mix(bot, unchecked((int)0xFFFFFFFF), 0.12f); }
             UiRect p = down ? r.Offset(0, 1) : r;
@@ -61,7 +61,7 @@ namespace Core.Ui
         /// <summary>단추 바탕 그림(kind 0 강철, 1 금빛)을 그리고 올림/누름/꺼짐은 위에 덧칠한다.</summary>
         private static void Art(IUiCanvas c, UiRect r, int kind, float rad, bool hover, bool down, bool enabled)
         {
-            UiRect p = down ? r.Offset(0, 1) : r;
+            UiRect p = enabled && down ? r.Offset(0, 1) : r;
             c.Icon(UiIconKind.ButtonFace, (uint)kind, p, 0);
             if (!enabled) c.Fill(p.Inflate(-1), unchecked((int)0x90101418), rad);
             else if (down) c.Fill(p.Inflate(-1), unchecked((int)0x40000000), rad);
@@ -72,20 +72,20 @@ namespace Core.Ui
         public static void Gold(IUiCanvas c, UiRect r, float rad, bool hover, bool down, bool enabled = true)
         {
             if (ButtonArtOn) { Art(c, r, 1, rad, hover, down, enabled); return; }
-            Face(c, r, unchecked((int)0xFFF0BC48), unchecked((int)0xFFB06E14), unchecked((int)0xFF4A2C06), unchecked((int)0xB0FFE9A0), rad, hover, down, enabled);
+            Face(c, r, unchecked((int)0xFF947344), unchecked((int)0xFF574329), UiTheme.BorderMetal, UiTheme.SelectionGold, rad, hover, down, enabled);
         }
 
         /// <summary>강철빛 단추(고르지 않은 탭, 보통 단추).</summary>
         public static void Steel(IUiCanvas c, UiRect r, float rad, bool hover, bool down, bool enabled = true)
         {
             if (ButtonArtOn) { Art(c, r, 0, rad, hover, down, enabled); return; }
-            Face(c, r, unchecked((int)0xFF475469), unchecked((int)0xFF252E3D), unchecked((int)0xFF0E141C), unchecked((int)0x707F8EA6), rad, hover, down, enabled);
+            Face(c, r, UiTheme.SurfaceHover, UiTheme.SurfaceDeep, UiTheme.BorderSlate, UiTheme.BorderMetal, rad, hover, down, enabled);
         }
 
         /// <summary>붉은 단추(위험한 동작).</summary>
         public static void Red(IUiCanvas c, UiRect r, float rad, bool hover, bool down, bool enabled = true)
         {
-            Face(c, r, unchecked((int)0xFFD2493A), unchecked((int)0xFF7C1E18), unchecked((int)0xFF3A0A08), unchecked((int)0xA0FFB0A0), rad, hover, down, enabled);
+            Face(c, r, unchecked((int)0xFF93483F), unchecked((int)0xFF542725), unchecked((int)0xFF793D36), unchecked((int)0xFFC78076), rad, hover, down, enabled);
         }
 
         /// <summary>칸 틀(은테). 빈 칸은 어두운 바탕에 은빛 테두리, 찬 칸은 등급색 안쪽 빛과 테두리.</summary>
@@ -93,7 +93,7 @@ namespace Core.Ui
         {
             float rad = Math.Max(radius, 7);
             c.Fill(r.Offset(0, 1.5f), unchecked((int)0x60000000), rad);
-            c.Gradient(r, unchecked((int)0xFF141922), unchecked((int)0xFF1E2430), rad);
+            c.Gradient(r, UiTheme.SurfaceInset, UiTheme.SurfaceDeep, rad);
             if (filled)
             {
                 int g = UiTheme.Grade(grade);
@@ -105,7 +105,7 @@ namespace Core.Ui
             else
             {
                 c.Stroke(r, unchecked((int)0xFF05080C), 1.6f, rad);
-                c.Stroke(r.Inflate(-1.3f), unchecked((int)0x90939CAA), 1f, rad - 1);
+                c.Stroke(r.Inflate(-1.3f), UiTheme.BorderSlate, 1f, rad - 1);
                 c.Line(r.X + rad, r.Y + 2.3f, r.Right - rad, r.Y + 2.3f, unchecked((int)0x30FFFFFF), 1f);
             }
         }

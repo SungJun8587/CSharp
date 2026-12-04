@@ -31,18 +31,6 @@ public abstract partial class FieldZoneBase
     private BlockMap? _collectBlockMap;
     private List<SkillHit>? _collectHits;
 
-    // 적중 목록 풀. 적용 중 훅에서 다른 스킬이 재진입해도 서로 다른 목록을 쓰도록 빌려 쓰고 돌려준다.
-    private readonly Stack<List<SkillHit>> _hitPool = new Stack<List<SkillHit>>();
-
-    private List<SkillHit> RentHits() => _hitPool.Count > 0 ? _hitPool.Pop() : new List<SkillHit>(16);
-
-    private void ReturnHits(List<SkillHit> hits)
-    {
-        hits.Clear();
-        _hitPool.Push(hits);
-    }
-
-
     /// <summary>
     /// 스킬을 시전한다. 검증 순서는 RequestAttack과 같은 원칙(싸고 위조하기 쉬운 값부터)이다.
     /// 1) 같은 틱에 이미 통과한 공격/스킬 요청이 있으면 조용히 무시(Throttled, 기본 공격과 같은 게이트를 쓴다. 게이트는 검증을 모두 통과한 요청만 기록한다)
@@ -251,7 +239,7 @@ public abstract partial class FieldZoneBase
         }
 
         ZoneEntity? target = skill.Shape == ESkillShape.Single ? FindEntityBase(targetId) : null;
-        List<SkillHit> hits = RentHits();
+        List<SkillHit> hits = ListPool<SkillHit>.Rent();
         try
         {
             CollectHits(caster, skill, target, mid, hits);
@@ -262,7 +250,7 @@ public abstract partial class FieldZoneBase
         }
         finally
         {
-            ReturnHits(hits);
+            ListPool<SkillHit>.Return(hits);
         }
         ApplySelfStatus(caster, skill);
     }
@@ -554,7 +542,7 @@ public abstract partial class FieldZoneBase
             }
         }
 
-        List<SkillHit> hits = RentHits();
+        List<SkillHit> hits = ListPool<SkillHit>.Rent();
         try
         {
             CollectHits(caster, skill, target, center, hits);
@@ -566,7 +554,7 @@ public abstract partial class FieldZoneBase
         }
         finally
         {
-            ReturnHits(hits);
+            ListPool<SkillHit>.Return(hits);
         }
     }
 

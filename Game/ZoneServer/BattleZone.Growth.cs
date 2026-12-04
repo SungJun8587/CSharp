@@ -126,22 +126,16 @@ public sealed partial class BattleZone
 
     private void HandleGrowthStateReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcGrowthStateReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcGrowthStateReq.TryRead(packet, out _)))
             return;
-        }
         TouchGrowth(player);
         SendGrowthState(player);
     }
 
     private void HandleGrowth(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcGrowthReq.TryRead(packet, out ZcGrowthReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcGrowthReq.TryRead(packet, out ZcGrowthReq req)))
             return;
-        }
 
         uint granted = 0;
         bool mailed = false;
@@ -211,8 +205,7 @@ public sealed partial class BattleZone
         // 여기부터는 실패하지 않는다.
         rec.ClaimedMask |= bits;
         player.Growth[idx] = rec;
-        foreach (KeyValuePair<uint, uint> kv in _bundle.Currencies)
-            SendCurrency(player, kv.Key, AddCurrency(player, kv.Key, kv.Value));
+        GrantCurrencyRewards(player, _bundle.Currencies);
         DeliverItems(player, items, mailed, "성장 이벤트 보상", "성장 이벤트(" + e.Name + ") 보상입니다. 가방이 가득 차서 우편으로 보냈습니다.");
         granted = (uint)todo.Count;
         player.SaveDirty = true;

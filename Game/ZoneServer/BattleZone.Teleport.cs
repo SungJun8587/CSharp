@@ -23,11 +23,8 @@ public sealed partial class BattleZone
 
     private void HandleTeleport(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcTeleportReq.TryRead(packet, out ZcTeleportReq req) || !float.IsFinite(req.X) || !float.IsFinite(req.Y))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcTeleportReq.TryRead(packet, out ZcTeleportReq req) || !float.IsFinite(req.X) || !float.IsFinite(req.Y)))
             return;
-        }
 
         uint itemId = req.ItemId;
         ConsumableGate gate = CheckConsumable(player, itemId, teleport: true, out ConsumableTemplate? item, out ulong now, out uint cooldownLeft);

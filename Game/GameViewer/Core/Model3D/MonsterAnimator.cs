@@ -70,6 +70,7 @@ namespace GameViewer.Core.Model3D
 
         public AnimRole Role { get { return _role; } }
         public bool Has(AnimRole r) { return _clips[(int)r] != null; }
+        public float Duration(AnimRole r) { return _clips[(int)r]?.Duration ?? 0f; }
 
         /// <summary>이번 프레임의 동작을 고른다(시간은 아직 안 쓴다).</summary>
         public AnimRole Choose(ref AnimInput s)
@@ -95,7 +96,7 @@ namespace GameViewer.Core.Model3D
                 case AnimRole.Walk: { float ph = s.Walked / Math.Max(0.05f, WalkStride); ph -= (float)Math.Floor(ph); return ph * d; }
                 case AnimRole.Attack: { float u = (s.NowMs - s.AttackStartMs) / (float)Math.Max(1, s.AttackMs); return Math.Min(1f, Math.Max(0f, u)) * d; }
                 case AnimRole.Cast: { float u = s.CastMs > 0 ? (s.NowMs - s.CastStartMs) / (float)s.CastMs : (s.NowMs - s.CastStartMs) / 1000f / d; return Math.Min(1f, Math.Max(0f, u)) * d; }
-                case AnimRole.Hit: return Math.Min(d, (s.NowMs - s.HitStartMs) / 1000f);
+                case AnimRole.Hit: return Math.Min(d, Math.Max(0f, (s.NowMs - s.HitStartMs) / 1000f));
                 case AnimRole.Death: return s.DeadAtMs <= 0 ? d : Math.Min(d, Math.Max(0, s.NowMs - s.DeadAtMs) / 1000f);
                 default: { double sec = (s.NowMs + (long)s.Seed * 137L) / 1000.0; double ph = sec / d; return (float)((ph - Math.Floor(ph)) * d); }
             }
@@ -114,12 +115,13 @@ namespace GameViewer.Core.Model3D
             }
             _time = t;
             Skeleton.Sample(_m, _clips[(int)role], t, _a);
-            int blend = (role == AnimRole.Attack || role == AnimRole.Hit) ? BlendMs / 2 : BlendMs;
+            int blend = role == AnimRole.Death ? 90 : (role == AnimRole.Attack || role == AnimRole.Hit || role == AnimRole.Cast) ? BlendMs / 2 : BlendMs;
             long since = s.NowMs - _changedMs;
             if (since >= 0 && since < blend && _prevRole != role)
             {
                 Skeleton.Sample(_m, _clips[(int)_prevRole], _prevTime, _b);
-                Skeleton.Blend(_b, _a, since / (float)blend, _a);
+                float u = since / (float)blend;
+                Skeleton.Blend(_b, _a, u * u * (3f - 2f * u), _a);
             }
             Skeleton.Palette(_m, _a, palette);
             return role;

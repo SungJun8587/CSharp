@@ -220,10 +220,16 @@ namespace GameViewer.App.Render
             if (kind == UiIconKind.ButtonFace) { ButtonArt.Draw(_g, rf, (int)id); return; }                                                                                             // 단추 바탕 그림
             if (kind == UiIconKind.Glyph) { GlyphArt.Draw(_g, rf, (int)id); return; }                                                                                                    // 글자 앞 작은 아이콘
             if (kind == UiIconKind.WindowFrame) { WindowFrameArt.Draw(_g, rf, (int)id); return; }                                                                                  // 창 공통 틀 그림
-            if (kind == UiIconKind.DockFrame) { if (id == 1) DockFrameArt.DrawTrack(_g, rf); else DockFrameArt.Draw(_g, rf); return; }                           // 창 단추 판의 틀 그림
-            if (id == DockArt.Id || (id == 0 && (kind == UiIconKind.Growth || kind == UiIconKind.Enhance)))                                                                                                         // 독 단추: 그림 파일이 있으면 그것을, 없으면 코드로 그린 아이콘을 쓴다
+            if (kind == UiIconKind.DockFrame && id >= 20 && id <= 25)
             {
-                Bitmap art = DockArt.Get(kind);
+                Bitmap frame = DockArt.Get(kind, id);
+                if (frame != null) { var oldMode = _g.InterpolationMode; try { _g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; _g.DrawImage(frame, rf); } finally { _g.InterpolationMode = oldMode; } }
+                return; // UiDock already draws a fallback beneath the artwork.
+            }
+            if (kind == UiIconKind.DockFrame) { if (id == 1) DockFrameArt.DrawTrack(_g, rf); else DockFrameArt.Draw(_g, rf); return; }                           // 창 단추 판의 틀 그림
+            if (id == DockArt.Id || id == DockArt.WorldMapId || id == DockArt.GuildId || id == DockArt.MenuId || (id == 0 && (kind == UiIconKind.Growth || kind == UiIconKind.Enhance)))                                                                                                         // 독 단추: 그림 파일이 있으면 그것을, 없으면 코드로 그린 아이콘을 쓴다
+            {
+                Bitmap art = DockArt.Get(kind, id);
                 if (art != null)
                 {
                     System.Drawing.Drawing2D.InterpolationMode old = _g.InterpolationMode;

@@ -100,21 +100,15 @@ public sealed partial class BattleZone
 
     private void HandleAttendanceStateReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcAttendanceStateReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcAttendanceStateReq.TryRead(packet, out _)))
             return;
-        }
         SendAttendanceState(player);
     }
 
     private void HandleAttendance(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcAttendanceReq.TryRead(packet, out ZcAttendanceReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcAttendanceReq.TryRead(packet, out ZcAttendanceReq req)))
             return;
-        }
 
         uint advanced = 0;
         bool mailed = false;
@@ -187,8 +181,7 @@ public sealed partial class BattleZone
                 player.Attendance.Add(new AttendanceRecord(e.Id, 1, today));
             ++advanced;
         }
-        foreach (KeyValuePair<uint, uint> kv in _bundle.Currencies)
-            SendCurrency(player, kv.Key, AddCurrency(player, kv.Key, kv.Value));
+        GrantCurrencyRewards(player, _bundle.Currencies);
         DeliverItems(player, items, mailed, "출석 보상", "출석 이벤트 보상입니다. 가방이 가득 차서 우편으로 보냈습니다.");
         player.SaveDirty = true;
         return AttendanceResult.Ok;

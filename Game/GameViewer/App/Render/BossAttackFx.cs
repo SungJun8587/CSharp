@@ -56,7 +56,7 @@ namespace GameViewer.App.Render
         public void DrawTelegraphExtras(IGfx g, ViewState v, long now, float sx, float sy, float r, float p, bool selfIn, float hx, float hy)
         {
             float ry = r * 0.8f;
-            int n = 16;
+            int n = v.Settings.Quality == GfxQuality.Low ? 8 : 16;
             for (int i = 0; i < n; ++i)                                           // 안쪽으로 행진하는 화살촉
             {
                 double ang = i * Math.PI * 2 / n;
@@ -73,7 +73,7 @@ namespace GameViewer.App.Render
                 g.DrawEllipse(_res.Pen((int)(150 + 100 * pulse), 255, 60, 50, 3f), sx - r - 2f, sy - ry - 2f, (r + 2f) * 2f, (ry + 2f) * 2f);
                 float hr = Math.Max(18f, v.Px(1.2f));
                 g.DrawEllipse(_res.Pen((int)(180 + 70 * pulse), 255, 70, 60, 3f), hx - hr, hy - hr * 0.5f, hr * 2f, hr);
-                _res.OutlinedText(g, "!", _res.Huge, Color.FromArgb(255, 255, 90 + (int)(80 * pulse), 70), hx, hy - v.Px(2.7f), _res.Center);
+                _res.OutlinedText(g, "위험!", _res.Huge, Color.FromArgb(255, 255, 90 + (int)(80 * pulse), 70), hx, hy - v.Px(2.7f), _res.Center);
             }
             float fl = BossFx.ChargeFlash(p);                                     // 터지기 직전 번쩍
             if (fl > 0f) g.FillEllipse(_res.Brush((int)(110 * fl), 255, 240, 210), sx - r, sy - ry, r * 2f, ry * 2f);

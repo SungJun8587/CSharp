@@ -29,18 +29,29 @@ void main()
     vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     vec2 p = uBox.xy + c * uBox.zw;
     vP = p;
-    p = uXf.yz + (p - uXf.yz) * uXf.x;
+    p = p * uXf.x + uXf.yz;
     vec2 n = p / uScreen * 2.0 - 1.0;
     gl_Position = vec4(n.x, -n.y, 0.0, 1.0);
 }";
+        private const string VsBatch = @"#version 330 core
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec4 aRect;
+layout(location=2) in vec4 aAB;
+layout(location=3) in vec4 aParams;
+layout(location=4) in vec4 aC0;
+layout(location=5) in vec4 aC1;
+uniform vec2 uScreen;
+uniform vec3 uXf;
+out vec2 vP;
+flat out vec4 uRect, uAB, vParams, uC0, uC1;
+void main() {
+    vP=aPos; uRect=aRect; uAB=aAB; vParams=aParams; uC0=aC0; uC1=aC1;
+    vec2 p=aPos*uXf.x+uXf.yz;
+    vec2 n=p/uScreen*2.0-1.0;
+    gl_Position=vec4(n.x,-n.y,0,1);
+}";
         private const string FsPrim = @"#version 330 core
-uniform int uMode;
-uniform vec4 uRect;
-uniform vec4 uAB;
-uniform float uRad;
-uniform float uW;
-uniform vec4 uC0;
-uniform vec4 uC1;
+flat in vec4 uRect, uAB, vParams, uC0, uC1;
 uniform vec3 uXf;
 in vec2 vP;
 out vec4 oColor;
@@ -51,6 +62,8 @@ float sdRound(vec2 p, vec2 hs, float r)
 }
 void main()
 {
+    int uMode=int(vParams.x);
+    float uRad=vParams.y, uW=vParams.z;
     vec2 hs = uRect.zw * 0.5;
     vec2 ctr = uRect.xy + hs;
     float r = min(uRad, min(hs.x, hs.y));
@@ -106,26 +119,54 @@ void main()
 
         private readonly GdiUiCanvas _raster = new GdiUiCanvas();
         private readonly Dictionary<string, Tex> _cache = new Dictionary<string, Tex>();
-        private uint _pPrim, _pTex, _vao;
-        private int _lScreenP, _lBoxP, _lXfP, _lModeP, _lRectP, _lAbP, _lRadP, _lWP, _lC0P, _lC1P;
+        private readonly List<KeyValuePair<string, Tex>> _evict = new List<KeyValuePair<string, Tex>>();
+        private const long CacheLimitBytes = 64L * 1024 * 1024;
+        private const int CacheLimitCount = 900;
+        public long RasterCacheBytes { get; private set; }
+        public int RasterCacheCount => _cache.Count;
+        public int RasterCacheHits { get; private set; }
+        public int RasterCacheMisses { get; private set; }
+        private uint _pPrim, _pTex, _vao, _batchVao, _batchVbo;
+        private const int VertexFloats = 22, MaxVertices = 6144;
+        private readonly float[] _vertices = new float[VertexFloats * MaxVertices];
+        private int _vertexCount;
+        private GlSpriteBatch _sprites;
+        public int LastSpriteDrawCalls { get; private set; }
+        public int LastSpriteCount { get; private set; }
+        public int LastDrawCalls { get; private set; }
+        public int LastPrimitiveCount { get; private set; }
+        public int LastBatchCount { get; private set; }
+        private int _lScreenP, _lXfP;
         private int _lScreenT, _lBoxT, _lXfT, _lRectT, _lAlphaT, _lTexT;
         private int _screenW, _screenH;
         private long _frame;
-        private uint _cur;
-        private float _xs = 1, _xcx, _xcy;
-        private readonly List<float[]> _scales = new List<float[]>();
-        private readonly List<int[]> _clips = new List<int[]>();
+        private uint _cur, _boundTexture;
+        private bool _texScreenSet, _texTransformSet;
+        private float _texScale, _texCx, _texCy;
+        private float _xs = 1, _xtx, _xty;
+        private readonly List<(float Scale, float X, float Y)> _scales = new List<(float, float, float)>();
+        private readonly List<(int X, int Y, int W, int H)> _clips = new List<(int, int, int, int)>();
 
         public GlUiCanvas()
         {
-            _pPrim = ZoneGl.LinkProgram(Vs, FsPrim, "ui prim");
+            _pPrim = ZoneGl.LinkProgram(VsBatch, FsPrim, "ui prim");
             _pTex = ZoneGl.LinkProgram(Vs, FsTex, "ui tex");
-            _lScreenP = Gl.GetUniformLocation(_pPrim, "uScreen"); _lBoxP = Gl.GetUniformLocation(_pPrim, "uBox"); _lXfP = Gl.GetUniformLocation(_pPrim, "uXf");
-            _lModeP = Gl.GetUniformLocation(_pPrim, "uMode"); _lRectP = Gl.GetUniformLocation(_pPrim, "uRect"); _lAbP = Gl.GetUniformLocation(_pPrim, "uAB");
-            _lRadP = Gl.GetUniformLocation(_pPrim, "uRad"); _lWP = Gl.GetUniformLocation(_pPrim, "uW"); _lC0P = Gl.GetUniformLocation(_pPrim, "uC0"); _lC1P = Gl.GetUniformLocation(_pPrim, "uC1");
+            _lScreenP = Gl.GetUniformLocation(_pPrim, "uScreen"); _lXfP = Gl.GetUniformLocation(_pPrim, "uXf");
             _lScreenT = Gl.GetUniformLocation(_pTex, "uScreen"); _lBoxT = Gl.GetUniformLocation(_pTex, "uBox"); _lXfT = Gl.GetUniformLocation(_pTex, "uXf");
             _lRectT = Gl.GetUniformLocation(_pTex, "uRect"); _lAlphaT = Gl.GetUniformLocation(_pTex, "uAlpha"); _lTexT = Gl.GetUniformLocation(_pTex, "uTex");
             _vao = Gl.GenVao();
+            _batchVao = Gl.GenVao(); _batchVbo = Gl.GenBuffer();
+            Gl.BindVertexArray(_batchVao);
+            Gl.BindBuffer(Gl.ARRAY_BUFFER, _batchVbo);
+            for (uint i = 0; i < 6; ++i)
+            {
+                Gl.EnableVertexAttribArray(i);
+                Gl.VertexAttribPointer(i, i == 0 ? 2 : 4, Gl.FLOAT, 0, VertexFloats * 4,
+                    (IntPtr)(i == 0 ? 0 : (2 + ((int)i - 1) * 4) * 4));
+            }
+            Gl.BindVertexArray(0);
+            try { _sprites = new GlSpriteBatch(); }
+            catch (Exception ex) { System.Diagnostics.Trace.WriteLine("Sprite batch fallback: " + ex.Message); }
         }
 
         // ------------------------------------------------------------ 프레임
@@ -134,32 +175,53 @@ void main()
         public void Begin(int w, int h)
         {
             _screenW = w; _screenH = h; ++_frame; _cur = 0;
-            _scales.Clear(); _clips.Clear(); _xs = 1; _xcx = _xcy = 0;
+            _sprites?.Begin(w, h); LastSpriteDrawCalls = LastSpriteCount = 0;
+            _vertexCount = 0; LastDrawCalls = LastPrimitiveCount = LastBatchCount = 0;
+            _boundTexture = 0;
+            _texScreenSet = _texTransformSet = false;
+            Gl.ActiveTexture(Gl.TEXTURE0);
+            _scales.Clear(); _clips.Clear(); _xs = 1; _xtx = _xty = 0;
             Gl.Disable(Gl.DEPTH_TEST); Gl.Disable(Gl.CULL_FACE); Gl.Disable(Gl.SCISSOR_TEST);
             Gl.Enable(Gl.BLEND); Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
             Gl.BindVertexArray(_vao);
-            if (_cache.Count > 900) Purge();
+            RasterCacheHits = RasterCacheMisses = 0;
         }
 
         public void End()
         {
+            Flush();
+            _sprites?.End();
+            if (_cache.Count > CacheLimitCount || RasterCacheBytes > CacheLimitBytes) Purge();
             Gl.Disable(Gl.SCISSOR_TEST); Gl.Disable(Gl.BLEND);
             _scales.Clear(); _clips.Clear();
         }
 
         private void Purge()
         {
-            List<string> dead = new List<string>();
-            foreach (KeyValuePair<string, Tex> kv in _cache) if (kv.Value.Used < _frame - 90) dead.Add(kv.Key);
-            foreach (string k in dead) { Gl.DeleteTex(_cache[k].Id); _cache.Remove(k); }
+            // All queued draws have completed submission before eviction.
+            _evict.Clear();
+            foreach (var kv in _cache) _evict.Add(kv);
+            _evict.Sort((a, b) => a.Value.Used.CompareTo(b.Value.Used));
+            foreach (var kv in _evict)
+            {
+                if (_cache.Count <= CacheLimitCount && RasterCacheBytes <= CacheLimitBytes) break;
+                Gl.DeleteTex(kv.Value.Id);
+                RasterCacheBytes -= (long)kv.Value.W * kv.Value.H * 4;
+                _cache.Remove(kv.Key);
+            }
+            _evict.Clear();
+            _boundTexture = 0;
         }
 
         public void Dispose()
         {
+            _sprites?.Dispose(); _sprites = null;
             foreach (Tex t in _cache.Values) Gl.DeleteTex(t.Id);
-            _cache.Clear();
+            _cache.Clear(); _evict.Clear(); RasterCacheBytes = 0;
             if (_pPrim != 0) { Gl.DeleteProgram(_pPrim); _pPrim = 0; }
             if (_pTex != 0) { Gl.DeleteProgram(_pTex); _pTex = 0; }
+            Gl.DeleteBuf(_batchVbo); _batchVbo = 0;
+            Gl.DeleteVao(_batchVao); _batchVao = 0;
             Gl.DeleteVao(_vao); _vao = 0;
             _raster.Dispose();
         }
@@ -176,15 +238,50 @@ void main()
 
         private void Prim(int mode, UiRect r, float rad, float w, int c0, int c1, float ax, float ay, float bx, float by, float pad)
         {
+            FlushSprites();
+            if (_vertexCount + 6 > MaxVertices) Flush();
+            Col(c0, out float r0, out float g0, out float b0, out float a0);
+            Col(c1, out float r1, out float g1, out float b1, out float a1);
+            for (int k = 0; k < 6; ++k)
+            {
+                int corner = k == 0 ? 0 : k == 1 ? 1 : k == 2 || k == 3 ? 2 : k == 4 ? 1 : 3;
+                int i = _vertexCount++ * VertexFloats;
+                _vertices[i++] = r.X - pad + (corner & 1) * (r.W + 2 * pad);
+                _vertices[i++] = r.Y - pad + (corner >> 1) * (r.H + 2 * pad);
+                _vertices[i++] = r.X; _vertices[i++] = r.Y; _vertices[i++] = r.W; _vertices[i++] = r.H;
+                _vertices[i++] = ax; _vertices[i++] = ay; _vertices[i++] = bx; _vertices[i++] = by;
+                _vertices[i++] = mode; _vertices[i++] = rad; _vertices[i++] = w; _vertices[i++] = 0;
+                _vertices[i++] = r0; _vertices[i++] = g0; _vertices[i++] = b0; _vertices[i++] = a0;
+                _vertices[i++] = r1; _vertices[i++] = g1; _vertices[i++] = b1; _vertices[i++] = a1;
+            }
+            ++LastPrimitiveCount;
+        }
+
+        private void FlushSprites()
+        {
+            if (_sprites == null) return;
+            int before = LastSpriteDrawCalls;
+            _sprites.Flush();
+            LastSpriteDrawCalls = _sprites.DrawCalls; LastSpriteCount = _sprites.SpriteCount;
+            if (LastSpriteDrawCalls != before) { LastDrawCalls += LastSpriteDrawCalls - before; _cur = 0; _boundTexture = 0; Gl.BindVertexArray(_vao); }
+        }
+
+        private void Flush()
+        {
+            FlushSprites();
+            if (_vertexCount == 0) return;
             UsePrim();
-            Gl.Uniform2f(_lScreenP, _screenW, _screenH); Gl.Uniform3f(_lXfP, _xs, _xcx, _xcy);
-            Gl.Uniform4f(_lBoxP, r.X - pad, r.Y - pad, r.W + pad * 2, r.H + pad * 2);
-            Gl.Uniform1i(_lModeP, mode); Gl.Uniform4f(_lRectP, r.X, r.Y, r.W, r.H); Gl.Uniform4f(_lAbP, ax, ay, bx, by);
-            Gl.Uniform1f(_lRadP, rad); Gl.Uniform1f(_lWP, w);
-            float cr, cg, cb, ca;
-            Col(c0, out cr, out cg, out cb, out ca); Gl.Uniform4f(_lC0P, cr, cg, cb, ca);
-            Col(c1, out cr, out cg, out cb, out ca); Gl.Uniform4f(_lC1P, cr, cg, cb, ca);
-            Gl.DrawArrays(Gl.TRIANGLE_STRIP, 0, 4);
+            Gl.Uniform2f(_lScreenP, _screenW, _screenH);
+            Gl.Uniform3f(_lXfP, _xs, _xtx, _xty);
+            Gl.BindVertexArray(_batchVao);
+            Gl.BindBuffer(Gl.ARRAY_BUFFER, _batchVbo);
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(_vertices, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { Gl.BufferData(Gl.ARRAY_BUFFER, (IntPtr)(_vertexCount * VertexFloats * 4), pin.AddrOfPinnedObject(), 0x88E0u); }
+            finally { pin.Free(); }
+            Gl.DrawArrays(Gl.TRIANGLES, 0, _vertexCount);
+            Gl.BindVertexArray(_vao);
+            _vertexCount = 0;
+            ++LastDrawCalls; ++LastBatchCount;
         }
 
         public void Fill(UiRect r, int argb, float radius = 0)
@@ -259,10 +356,12 @@ void main()
             else { width = UiTextMetrics.Width(s, st.Size); height = UiTextMetrics.LineHeight(st.Size); }
         }
 
-        private static uint Upload(Bitmap b)
+        private uint Upload(Bitmap b)
         {
             uint t = Gl.GenTexture();
-            Gl.ActiveTexture(Gl.TEXTURE0); Gl.BindTexture(Gl.TEXTURE_2D, t);
+            try
+            {
+            Gl.BindTexture(Gl.TEXTURE_2D, t); _boundTexture = t;
             BitmapData bd = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             try
             {
@@ -273,12 +372,15 @@ void main()
             Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MIN_FILTER, Gl.LINEAR); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MAG_FILTER, Gl.LINEAR);
             Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE); Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_WRAP_T, Gl.CLAMP_TO_EDGE);
             return t;
+            }
+            catch { Gl.DeleteTex(t); _boundTexture = 0; throw; }
         }
 
         private Tex Raster(string key, int w, int h, Action<GdiUiCanvas> draw)
         {
             Tex t;
-            if (_cache.TryGetValue(key, out t)) { t.Used = _frame; return t; }
+            if (_cache.TryGetValue(key, out t)) { t.Used = _frame; ++RasterCacheHits; return t; }
+            ++RasterCacheMisses;
             w = Math.Max(1, Math.Min(2048, w)); h = Math.Max(1, Math.Min(2048, h));
             using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
             {
@@ -292,16 +394,30 @@ void main()
                 t = new Tex { Id = Upload(bmp), W = w, H = h, Used = _frame };
             }
             _cache[key] = t;
+            RasterCacheBytes += (long)t.W * t.H * 4;
             return t;
         }
 
         private void DrawTex(Tex t, float x, float y, float alpha)
         {
+            if (_sprites != null)
+            {
+                if (_vertexCount != 0) Flush();
+                _sprites.Add(t.Id, new RectangleF(x * _xs + _xtx, y * _xs + _xty, t.W * _xs, t.H * _xs), new RectangleF(0, 0, 1, 1), alpha);
+                return;
+            }
+            Flush();
             UseTex();
-            Gl.Uniform2f(_lScreenT, _screenW, _screenH); Gl.Uniform3f(_lXfT, _xs, _xcx, _xcy);
+            if (!_texScreenSet) { Gl.Uniform2f(_lScreenT, _screenW, _screenH); Gl.Uniform1i(_lTexT, 0); _texScreenSet = true; }
+            if (!_texTransformSet || _texScale != _xs || _texCx != _xtx || _texCy != _xty)
+            {
+                Gl.Uniform3f(_lXfT, _xs, _xtx, _xty);
+                _texScale = _xs; _texCx = _xtx; _texCy = _xty; _texTransformSet = true;
+            }
             Gl.Uniform4f(_lBoxT, x, y, t.W, t.H); Gl.Uniform4f(_lRectT, x, y, t.W, t.H); Gl.Uniform1f(_lAlphaT, alpha);
-            Gl.ActiveTexture(Gl.TEXTURE0); Gl.BindTexture(Gl.TEXTURE_2D, t.Id); Gl.Uniform1i(_lTexT, 0);
+            if (_boundTexture != t.Id) { Gl.BindTexture(Gl.TEXTURE_2D, t.Id); _boundTexture = t.Id; }
             Gl.DrawArrays(Gl.TRIANGLE_STRIP, 0, 4);
+            ++LastDrawCalls;
         }
 
         public void Text(string s, UiRect r, UiTextStyle st)
@@ -328,39 +444,50 @@ void main()
 
         private void ApplyClip()
         {
+            Flush();
             if (_clips.Count == 0) { Gl.Disable(Gl.SCISSOR_TEST); return; }
-            int[] c = _clips[_clips.Count - 1];
+            var c = _clips[_clips.Count - 1];
             Gl.Enable(Gl.SCISSOR_TEST);
-            Gl.Scissor(c[0], _screenH - (c[1] + c[3]), Math.Max(0, c[2]), Math.Max(0, c[3]));
+            Gl.Scissor(c.X, _screenH - (c.Y + c.H), c.W, c.H);
         }
 
         public void PushClip(UiRect r)
         {
             float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Bottom;
-            if (_xs != 1f) { x0 = _xcx + (x0 - _xcx) * _xs; x1 = _xcx + (x1 - _xcx) * _xs; y0 = _xcy + (y0 - _xcy) * _xs; y1 = _xcy + (y1 - _xcy) * _xs; }
-            int ix0 = (int)Math.Floor(x0), iy0 = (int)Math.Floor(y0), ix1 = (int)Math.Ceiling(x1), iy1 = (int)Math.Ceiling(y1);
+            x0 = x0 * _xs + _xtx; x1 = x1 * _xs + _xtx;
+            y0 = y0 * _xs + _xty; y1 = y1 * _xs + _xty;
+            int ix0 = (int)Math.Floor(Math.Clamp(x0, 0, _screenW));
+            int iy0 = (int)Math.Floor(Math.Clamp(y0, 0, _screenH));
+            int ix1 = (int)Math.Ceiling(Math.Clamp(x1, 0, _screenW));
+            int iy1 = (int)Math.Ceiling(Math.Clamp(y1, 0, _screenH));
             if (_clips.Count > 0)
             {
-                int[] p = _clips[_clips.Count - 1];
-                ix0 = Math.Max(ix0, p[0]); iy0 = Math.Max(iy0, p[1]); ix1 = Math.Min(ix1, p[0] + p[2]); iy1 = Math.Min(iy1, p[1] + p[3]);
+                var p = _clips[_clips.Count - 1];
+                ix0 = Math.Max(ix0, p.X); iy0 = Math.Max(iy0, p.Y);
+                ix1 = Math.Min(ix1, p.X + p.W); iy1 = Math.Min(iy1, p.Y + p.H);
             }
-            _clips.Add(new[] { ix0, iy0, Math.Max(0, ix1 - ix0), Math.Max(0, iy1 - iy0) });
+            _clips.Add((ix0, iy0, Math.Max(0, ix1 - ix0), Math.Max(0, iy1 - iy0)));
             ApplyClip();
         }
 
-        public void PopClip() { if (_clips.Count > 0) _clips.RemoveAt(_clips.Count - 1); ApplyClip(); }
+        public void PopClip() { if (_clips.Count == 0) return; _clips.RemoveAt(_clips.Count - 1); ApplyClip(); }
 
         public void PushScale(float scale, float cx, float cy)
         {
-            _scales.Add(new[] { _xs, _xcx, _xcy });
-            _xs = scale; _xcx = cx; _xcy = cy;
+            Flush();
+            _scales.Add((_xs, _xtx, _xty));
+            // Parent transform composed with local scale around its logical pivot.
+            _xtx += _xs * (1f - scale) * cx;
+            _xty += _xs * (1f - scale) * cy;
+            _xs *= scale;
         }
 
         public void PopScale()
         {
             if (_scales.Count == 0) return;
-            float[] p = _scales[_scales.Count - 1]; _scales.RemoveAt(_scales.Count - 1);
-            _xs = p[0]; _xcx = p[1]; _xcy = p[2];
+            Flush();
+            var p = _scales[_scales.Count - 1]; _scales.RemoveAt(_scales.Count - 1);
+            _xs = p.Scale; _xtx = p.X; _xty = p.Y;
         }
     }
 }

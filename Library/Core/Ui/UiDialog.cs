@@ -8,6 +8,7 @@ namespace Core.Ui
     public sealed class UiDialog : UiWindow
     {
         private readonly Action _yes, _no;
+        private bool _resolved;
 
         private UiDialog(string title, string message, string yesText, Action yes, bool danger, string noText, Action no)
             : base("dialog", title, 340, 150)
@@ -22,12 +23,13 @@ namespace Core.Ui
             Add(new UiButton(noText, new UiRect(Bounds.W / 2 + 8, by, 120, 30), Decline));
         }
 
-        private void Decline() { Action n = _no; Close(); if (n != null) n(); }
+        private void Decline() { if (_resolved) return; _resolved = true; Action n = _no; Close(); if (n != null) n(); }
 
-        private void Accept() { Action y = _yes; Close(); if (y != null) y(); }
+        private void Accept() { if (_resolved) return; _resolved = true; Action y = _yes; Close(); if (y != null) y(); }
 
         public override bool OnKeyDown(int vk)
         {
+            if (vk == 27) { Decline(); return true; }
             if (vk == 13) { Accept(); return true; }
             return false;
         }

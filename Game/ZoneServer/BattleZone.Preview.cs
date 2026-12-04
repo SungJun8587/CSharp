@@ -12,11 +12,8 @@ public sealed partial class BattleZone
 
     private void HandlePowerPreview(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPowerPreviewReq.TryRead(packet, out ZcPowerPreviewReq q))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPowerPreviewReq.TryRead(packet, out ZcPowerPreviewReq q)))
             return;
-        }
 
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);
         if (q.Kind != (byte)PowerPreviewKind.Pets)
@@ -60,11 +57,8 @@ public sealed partial class BattleZone
 
     private void HandlePowerInfo(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPowerInfoReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPowerInfoReq.TryRead(packet, out _)))
             return;
-        }
 
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);
         SendPacket(player, hero == null ? new ZcPowerInfoRes { Result = (byte)PowerInfoResult.Unknown } : BuildPowerInfo(player, hero));

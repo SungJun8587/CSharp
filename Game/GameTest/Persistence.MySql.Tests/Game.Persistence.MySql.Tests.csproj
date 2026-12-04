@@ -2,7 +2,7 @@
 
   <!-- MySqlPlayerStore 통합 시험. 환경변수 CORE_DATA_TEST_DB 에 "시험 전용" 데이터베이스(이름에 test 포함)의 연결 문자열을 주면 돈다.
        시험이 players/player_* 표와 schema_version 을 지우고 Persistence/Schema 의 실제 스크립트로 다시 만든다.
-       실행: dotnet run --project GameTest/Persistence.MySql.Tests -->
+       실행: dotnet run - -project GameTest/Persistence.MySql.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MySqlConnector" Version="3.0.0" />
+    <PackageReference Include="MySqlConnector" Version="$(MySqlConnectorVersion)" />
   </ItemGroup>
 
   <ItemGroup>

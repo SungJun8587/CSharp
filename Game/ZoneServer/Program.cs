@@ -33,6 +33,8 @@ public static class Program
         ok &= args.ReadUInt("register-timeout-ms", ref o.RegisterTimeoutMs, 0, 600000);
         ok &= args.ReadUInt("duplicate-retry-ms", ref o.DuplicateRetryMs, 0, 3600000);
         ok &= args.ReadUInt("tick-ms", ref o.TickIntervalMs, 1, 60000);
+        ok &= args.ReadUInt("max-inbox-size", ref o.MaxInboxSize, 1, 1000000);
+        ok &= args.ReadUInt("max-jobs-per-tick", ref o.MaxJobsPerTick, 0, 1000000);
         ok &= args.ReadFloat("min-x", ref o.MinX, -1e9, 1e9);
         ok &= args.ReadFloat("min-y", ref o.MinY, -1e9, 1e9);
         ok &= args.ReadFloat("max-x", ref o.MaxX, -1e9, 1e9);

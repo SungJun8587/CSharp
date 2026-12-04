@@ -66,6 +66,8 @@ namespace GameViewer.App.Render
             for (int i = 0; i < w.Effects.Count; ++i)
             {
                 ViewEffect fx = w.Effects[i];
+                if (fx.Expired(now)) continue;
+                if (fx.Kind != EffectKind.Telegraph && fx.Kind != EffectKind.Ring && fx.Kind != EffectKind.Slash && fx.Kind != EffectKind.LevelUp && fx.Kind != EffectKind.Potion && fx.Kind != EffectKind.RespawnRing) continue;
                 bool loc = v.BeginLocal(fx.X, fx.Y);
                 try {
                 float sx = v.ToScreenX(fx.X), sy = v.ToScreenY(fx.Y);
@@ -129,6 +131,7 @@ namespace GameViewer.App.Render
         private void DrawTelegraph(IGfx g, WorldModel w, ViewEffect fx, ViewState v, long now, float sx, float sy)
         {
             float r = v.Px(fx.Radius);
+            if (r <= 0f) return;
             if (sx + r < 0 || sy + r < 0 || sx - r > v.Width || sy - r > v.Height) return;
             Entity c = w.Find(fx.EntityId);
             float p = 1f;
@@ -149,6 +152,7 @@ namespace GameViewer.App.Render
             }
             Pen ring = _res.DashPen(Color.FromArgb(240, 255, p > 0.75f && (now / 90) % 2 == 0 ? 230 : 90, 70), 3f, (now / 40) % 20);
             g.DrawEllipse(ring, sx - r, sy - ry, r * 2, ry * 2);
+            g.DrawEllipse(_res.Pen(210, 255, 205, 140, 1f), sx - r, sy - ry, r * 2, ry * 2);
             if (fx.Radius >= 2.5f && c != null)
             {
                 float left = Math.Max(0f, (c.CastTimeMs - (now - c.CastStartMs)) / 1000f);
@@ -206,6 +210,7 @@ namespace GameViewer.App.Render
             for (int i = 0; i < w.Effects.Count; ++i)
             {
                 ViewEffect fx = w.Effects[i];
+                if (fx.Expired(now) || fx.Kind == EffectKind.Damage || fx.Kind == EffectKind.Text || fx.Kind == EffectKind.Telegraph || fx.Kind == EffectKind.Banner || fx.Kind == EffectKind.RespawnRing || fx.Kind == EffectKind.Streak) continue;
                 double t0 = Ms();
                 bool loc = v.BeginLocal(fx.X, fx.Y);
                 try {
@@ -262,7 +267,7 @@ namespace GameViewer.App.Render
             for (int i = 0; i < w.Effects.Count; ++i)
             {
                 ViewEffect fx = w.Effects[i];
-                if (fx.Kind != EffectKind.Damage && fx.Kind != EffectKind.Heal && fx.Kind != EffectKind.Text) continue;
+                if (fx.Expired(now) || (fx.Kind != EffectKind.Damage && fx.Kind != EffectKind.Heal && fx.Kind != EffectKind.Text)) continue;
                 bool tl = v.BeginLocal(fx.X, fx.Y);
                 float tsx = v.ToScreenX(fx.X), tsy = v.ToScreenY(fx.Y);
                 if (tl) v.EndLocal();
@@ -375,7 +380,7 @@ namespace GameViewer.App.Render
                 float ox = (k - 1.5f) * v.Px(0.5f) * p, oy = -v.Px(0.5f + p * (0.8f + k * 0.3f));
                 g.FillEllipse(_res.Brush((int)(130 * (1f - p)), 210, 210, 215), sx + ox - r / 2, sy + oy - r / 2, r, r);
             }
-            for (int k = 0; k < 5; ++k)
+            for (int k = 0; k < (v.Settings.Quality == GfxQuality.Low ? 2 : 5); ++k)
             {
                 float rise = v.Px(0.6f + 2.4f * p * (0.7f + Rnd(fx, k) * 0.6f));
                 float sway = (float)Math.Sin(p * 7 + k * 2) * v.Px(0.35f) + (k - 2) * v.Px(0.28f);
@@ -476,9 +481,9 @@ namespace GameViewer.App.Render
             else if (fx.Kind == EffectKind.Heal)
             {
                 text = "+" + fx.Value; color = Color.FromArgb(110, 255, 140);
-                bool big = tgt != null && tgt.MaxHp > 0 && fx.Value * 100 >= tgt.MaxHp * 15;
+                bool big = tgt != null && tgt.MaxHp > 0 && (long)fx.Value * 100 >= (long)tgt.MaxHp * 15;
                 if (fx.Variant == 2) { color = Color.FromArgb(255, 226, 110); font = _res.Huge; text = "+" + fx.Value; }        // 지속 회복 합계: 금빛으로 크게 한 번
-                else if (big) { font = _res.Big; if (tgt != null && fx.Value * 100 >= tgt.MaxHp * 30) color = Color.FromArgb(255, 226, 110); }   // 큰 회복은 금빛
+                else if (big) { font = _res.Big; if (tgt != null && (long)fx.Value * 100 >= (long)tgt.MaxHp * 30) color = Color.FromArgb(255, 226, 110); }   // 큰 회복은 금빛
             }
             else { text = fx.Text ?? ""; color = Color.FromArgb(170, 220, 255); font = _res.Small; }
 
@@ -558,7 +563,7 @@ namespace GameViewer.App.Render
                 if (e.IsEnraged && e.Boss != null && st.Key == e.Boss.EnrageStatusId) continue;
                 if (dot)
                 {
-                    for (int k = 0; k < 4; ++k)
+                    for (int k = 0; k < (v.Settings.Quality == GfxQuality.Low ? 2 : 4); ++k)
                     {
                         float ph = ((now / 600f) + k * 0.25f + idx * 0.1f) % 1f;
                         float px = sx + (Noise.Hash01(k + idx, (int)(e.Id & 0xFF), 4) - 0.5f) * hw * 1.4f;

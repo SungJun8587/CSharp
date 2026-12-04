@@ -314,6 +314,257 @@ public static class Zone1Map
         (101, 1, BossX, BossY, 20),                                                              // 왕 슬라임
     };
 
+    // Spring landscape pass: visual-only tiles and non-colliding flowers.
+    private static void EnhanceSpring(MapFile m)
+    {
+        var occupied = new HashSet<(int, int)>();
+        foreach (var o in m.Objects)
+        {
+            int x = (int)(o.X / 2), y = (int)(o.Y / 2);
+            occupied.Add((x, y));
+            if (o.Template != "tree_s3" && o.Template != "tree_s6") continue;
+            for (int j = Math.Max(0, y - 2); j < Math.Min(500, y + 3); j++)
+            for (int i = Math.Max(0, x - 2); i < Math.Min(500, x + 3); i++)
+                if ((i-x)*(i-x)+(j-y)*(j-y) <= 5 && (m.TileAt(i,j) is Grass or Meadow or Forest))
+                    m.Tiles[j*m.Width+i] = Blossom;
+        }
+        for (int j=2; j<498; j+=2)
+        for (int i=2; i<498; i+=2)
+        {
+            float x=i*2+1, y=j*2+1;
+            float d=(x-100)*(x-100)+(y-100)*(y-100);
+            bool village=d>35*35 && d<90*90;
+            ushort tile=m.TileAt(i,j);
+            if (!village && (tile!=Meadow || ((i/12)*17+(j/12)*31)%11>2)) continue;
+            if (!(tile is Grass or Meadow or Forest or Blossom) || m.IsCellBlocked(i,j) || (i*73+j*151)%17>(village?5:1)) continue;
+            bool reject=false;
+            for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
+                if(occupied.Contains((i+dx,j+dy)) || (m.TileAt(i+dx,j+dy) is Dirt or Stone or Sand or Water or Bridge)) reject=true;
+            foreach(var s in m.Spawns) if(Ellipse(x,y,s.X,s.Y,s.Radius+4,s.Radius+4)<1) reject=true;
+            if(reject || Ellipse(x,y,560,600,65,65)<1 || Ellipse(x,y,610,215,110,66)<1 || Ellipse(x,y,500,14,30,30)<1 || Ellipse(x,y,986,500,30,30)<1) continue;
+            string name=(i+j/2)%4<2?"flowers_a":"flowers_b";
+            m.Objects.Add(new MapObject { Template=name, X=x, Y=y, Scale=0.85f+((i*13+j*7)%5)*0.05f, Flip=(i+j/2)%2!=0 });
+            occupied.Add((i,j));
+        }
+    }
+
+    // Spring village decoration: no new collision or spawn changes in this pass.
+    private static void EnhanceVillage(MapFile m, AtlasFile? atlas)
+    {
+        string[] names = { "spring_blossom_a", "spring_blossom_b", "prop_bench", "prop_banner", "prop_notice", "prop_bench_bush" };
+        if (atlas == null) return;
+        foreach (string name in names) if (!atlas.Sprites.ContainsKey(name)) return;
+        foreach (string name in names) m.Templates[name] = Tpl(name, atlas, 2f, 2f, 0.9f, 0, 0, false);
+        var occupied = new HashSet<(int, int)>();
+        foreach (var o in m.Objects) occupied.Add(((int)(o.X/2), (int)(o.Y/2)));
+        for (int j=20; j<85; j+=3) for (int i=20; i<85; i+=3)
+        {
+            float x=i*2+1, y=j*2+1, d=(x-100)*(x-100)+(y-100)*(y-100);
+            if (d<=24*24 || d>=68*68 || (i*17+j*31)%7>1) continue;
+            bool reject=false;
+            for (int dy=-2;dy<=2;dy++) for(int dx=-2;dx<=2;dx++)
+                if (occupied.Contains((i+dx,j+dy)) || m.IsCellBlocked(i+dx,j+dy) || !(m.TileAt(i+dx,j+dy) is Grass or Meadow or Forest or Blossom)) reject=true;
+            if (reject) continue;
+            m.Objects.Add(new MapObject { Template=names[(i/3+j/3)%6], X=x, Y=y });
+            occupied.Add((i,j));
+        }
+    }
+
+    // V3: deterministic, non-blocking landscaping around regional paths.
+    private static void EnhanceSpringV3(MapFile m)
+    {
+        string a = "spring_blossom_a", b = "spring_blossom_b";
+        var regions = new (int X, int Y, int R, int Step, string[] Names)[] {
+            (100,100,76,4,new[]{a,b,"prop_bench_bush","prop_banner"}),
+            (610,215,85,3,new[]{a,b,"prop_bench","prop_bench_bush"}),
+            (350,105,65,3,new[]{a,b}),
+            (95,600,95,4,new[]{a,b,"prop_bench"}),
+            (800,300,70,4,new[]{a,b,"prop_bench"}),
+            (560,600,58,4,new[]{a,b,"prop_banner"}) };
+        foreach (var region in regions) foreach (string name in region.Names)
+            if (!m.Templates.ContainsKey(name)) return;
+        var occupied = new HashSet<(int,int)>();
+        foreach (var o in m.Objects) occupied.Add(((int)(o.X/2),(int)(o.Y/2)));
+        for (int n=0;n<regions.Length;n++) {
+            var r=regions[n];
+            for(int j=(r.Y-r.R)/2;j<=(r.Y+r.R)/2;j+=r.Step)
+            for(int i=(r.X-r.R)/2;i<=(r.X+r.R)/2;i+=r.Step) {
+                int x=i*2+1,y=j*2+1,d=(x-r.X)*(x-r.X)+(y-r.Y)*(y-r.Y);
+                if(d>r.R*r.R || (n==0 && d<484) || (n==5 && d<1764) || (n==1 && Math.Abs(y-215)>52)) continue;
+                if (!(m.TileAt(i,j) is Grass or Meadow or Forest or Blossom) || m.IsCellBlocked(i,j)) continue;
+                bool reject=false, near=false;
+                for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++) if(occupied.Contains((i+dx,j+dy))) reject=true;
+                foreach(var sp in m.Spawns) if((x-sp.X)*(x-sp.X)+(y-sp.Y)*(y-sp.Y)<(sp.Radius+4)*(sp.Radius+4)) reject=true;
+                if(reject) continue;
+                for(int dy=-3;dy<=3;dy++) for(int dx=-3;dx<=3;dx++) if(m.TileAt(i+dx,j+dy) is Dirt or Stone or Sand) near=true;
+                if(!near && n!=2) continue;
+                string name=r.Names[(i*17+j*31)%r.Names.Length];
+                if(name.StartsWith("prop_") && (i+j)%5!=0) name=a;
+                m.Objects.Add(new MapObject { Template=name,X=x,Y=y,Scale=1,Flip=(i+j)%2!=0 });
+                occupied.Add((i,j));
+            }
+        }
+        for(int j=41;j<59;j++) for(int i=41;i<59;i++) {
+            int x=i*2+1-100,y=j*2+1-100;
+            if(x*x+y*y<=289 && m.TileAt(i,j)==Dirt && !m.IsCellBlocked(i,j)) m.Tiles[j*m.Width+i]=Stone;
+        }
+    }
+
+    private static void EnhanceSpringV5(MapFile m, AtlasFile? atlas)
+    {
+        if (atlas == null) return;
+        if (!atlas.Sprites.ContainsKey("spring_pavilion_01")) return;
+        if (!atlas.Sprites.ContainsKey("spring_ruins_01")) return;
+        if (!atlas.Sprites.ContainsKey("spring_fountain_01")) return;
+        if (!atlas.Sprites.ContainsKey("spring_lantern_01")) return;
+        if (!atlas.Sprites.ContainsKey("spring_flowerbed_01")) return;
+        var t0 = Tpl("spring_pavilion_01", null, 9f, 9.50649351f, 0.93f, 0, 0, false, Circle(0, -2.8f, 2.8f));
+        m.Templates["spring_pavilion_01"] = t0;
+        var t1 = Tpl("spring_ruins_01", null, 8f, 7.18032787f, 0.93f, 0, 0, false, Circle(0, -2.2f, 2.2f));
+        m.Templates["spring_ruins_01"] = t1;
+        var t2 = Tpl("spring_fountain_01", null, 7f, 5.70901639f, 0.93f, 0, 0, false, Circle(0, -2.5f, 2.5f));
+        m.Templates["spring_fountain_01"] = t2;
+        var t3 = Tpl("spring_lantern_01", null, 2.8f, 4.49473684f, 0.93f, 0, 0, false, Circle(0, -0.6f, 0.6f));
+        m.Templates["spring_lantern_01"] = t3;
+        var t4 = Tpl("spring_flowerbed_01", null, 3.5f, 2.91188525f, 0.93f, 0, 0, false, Circle(0, -1.1f, 1.1f));
+        m.Templates["spring_flowerbed_01"] = t4;
+        m.Objects.Add(new MapObject { Template = "spring_fountain_01", X = 85f, Y = 100f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_pavilion_01", X = 155f, Y = 536f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_ruins_01", X = 498f, Y = 280f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_ruins_01", X = 560f, Y = 543f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 80f, Y = 95f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 124f, Y = 117f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 510f, Y = 280f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 556f, Y = 546f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_flowerbed_01", X = 86f, Y = 78f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_flowerbed_01", X = 82f, Y = 115f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_flowerbed_01", X = 120f, Y = 80f, Scale = 1 });
+        for (int j = 38; j < 62; j++) for (int i = 38; i < 62; i++) {
+            int x = i*2+1-100, y = j*2+1-100;
+            if (x*x+y*y <= 576 && !m.IsCellBlocked(i,j) && (m.TileAt(i,j) is Grass or Meadow or Dirt or Forest or Blossom)) m.Tiles[j*m.Width+i] = Stone;
+        }
+    }
+
+    private static void EnhanceSpringV6(MapFile m)
+    {
+        if (!m.Templates.ContainsKey("spring_pavilion_01")) return;
+        string[] prefixes = { "bamboo_", "tree_", "pine_", "bush_", "rock_", "flowers_", "spring_blossom_", "tuft", "mushrooms" };
+        m.Objects.RemoveAll(o => {
+            float dx = o.X - 614f, dy = o.Y - 239f;
+            if (!(dx*dx+dy*dy <= 400f || (Math.Abs(dx)<=5f && o.Y>=219f && o.Y<=239f))) return false;
+            foreach (string prefix in prefixes) if (o.Template.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        });
+        m.Objects.Add(new MapObject { Template = "spring_pavilion_01", X = 614f, Y = 248f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 607f, Y = 232f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 621f, Y = 232f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 601f, Y = 242f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_lantern_01", X = 627f, Y = 242f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_flowerbed_01", X = 603f, Y = 249f, Scale = 1 });
+        m.Objects.Add(new MapObject { Template = "spring_flowerbed_01", X = 625f, Y = 249f, Scale = 1 });
+        for (int j=109; j<130; j++) for (int i=296; i<319; i++) {
+            int x=i*2+1, y=j*2+1, dx=x-614, dy=y-239;
+            if ((dx*dx+dy*dy<=225 || (Math.Abs(dx)<=3 && y>=219 && y<=239)) && !m.IsCellBlocked(i,j) && (m.TileAt(i,j) is Grass or Meadow or Dirt or Forest or Blossom)) m.Tiles[j*m.Width+i]=Stone;
+        }
+    }
+
+    private static void EnhanceSpringV7(MapFile m, AtlasFile? atlas)
+    {
+        if (atlas == null) return;
+        if (!atlas.Sprites.ContainsKey("shop_alchemy")) return;
+        if (!atlas.Sprites.ContainsKey("shop_armory")) return;
+        if (!atlas.Sprites.ContainsKey("shop_produce")) return;
+        if (!atlas.Sprites.ContainsKey("shop_general")) return;
+        string[] prefixes = { "bush_", "flowers_", "spring_blossom_", "tree_", "tuft" };
+        m.Objects.RemoveAll(o => {
+            if (o.X < 74f || o.X > 138f || o.Y < 48f || o.Y > 70f) return false;
+            foreach (string prefix in prefixes) if (o.Template.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        });
+        m.Templates["shop_alchemy"] = Tpl("shop_alchemy", null, 10f, 9.22413793f, 0.93f, 0, 0, false, Rect(-4f, -3f, 8f, 3f));
+        m.Objects.Add(new MapObject { Template = "shop_alchemy", X = 82f, Y = 61f, Scale = 1 });
+        m.Templates["shop_armory"] = Tpl("shop_armory", null, 10f, 8.94514768f, 0.93f, 0, 0, false, Rect(-4f, -3f, 8f, 3f));
+        m.Objects.Add(new MapObject { Template = "shop_armory", X = 98f, Y = 61f, Scale = 1 });
+        m.Templates["shop_produce"] = Tpl("shop_produce", null, 10f, 10.04504505f, 0.93f, 0, 0, false, Rect(-4f, -3f, 8f, 3f));
+        m.Objects.Add(new MapObject { Template = "shop_produce", X = 114f, Y = 61f, Scale = 1 });
+        m.Templates["shop_general"] = Tpl("shop_general", null, 10f, 7.89883268f, 0.93f, 0, 0, false, Rect(-4f, -3f, 8f, 3f));
+        m.Objects.Add(new MapObject { Template = "shop_general", X = 130f, Y = 61f, Scale = 1 });
+        for (int j=24; j<41; j++) for (int i=36; i<70; i++) {
+            int x=i*2+1, y=j*2+1;
+            if (((x>=74 && x<=138 && y>=54 && y<=69) || (x>=96 && x<=104 && y>=69 && y<=81)) && !m.IsCellBlocked(i,j) && (m.TileAt(i,j) is Grass or Meadow or Dirt or Forest or Blossom)) m.Tiles[j*m.Width+i]=Stone;
+        }
+    }
+
+    private static void EnhanceSpringV8(MapFile m)
+    {
+        var occupied = new HashSet<(int,int)>();
+        foreach (var o in m.Objects) occupied.Add(((int)(o.X/2),(int)(o.Y/2)));
+        var original = (ushort[])m.Tiles.Clone();
+        ushort At(int x,int y) => original[y*m.Width+x];
+        for(int j=3;j<m.Height-3;j++) for(int i=3;i<m.Width-3;i++)
+        {
+            if (!(At(i,j) is Grass or Meadow or Forest or Blossom)) continue;
+            bool shore=false, reject=false;
+            for(int dy=-3;dy<=3;dy++) for(int dx=-3;dx<=3;dx++) if(At(i+dx,j+dy)==Sand) shore=true;
+            if(!shore) continue;
+            for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++)
+                if(occupied.Contains((i+dx,j+dy)) || (At(i+dx,j+dy) is Dirt or Stone or Water or Bridge)) reject=true;
+            if(reject) continue;
+            if((i*73+j*151)%19==0) {
+                m.Objects.Add(new MapObject { Template=(i+j)%2==0 ? "flowers_a" : "tuft", X=i*2+1,Y=j*2+1,Scale=1,Flip=i%2!=0 });
+                occupied.Add((i,j));
+            }
+            if((i*13+j*7)%5==0) m.Tiles[j*m.Width+i]=Meadow;
+        }
+    }
+
+    private static void EnhanceSpringV9(MapFile m)
+    {
+        // Concentric stone arena and north/south access; preserve water and bridges.
+        for (int j = 270; j < 330; j++) for (int i = 250; i < 310; i++)
+        {
+            int idx = j * m.Width + i;
+            if (m.Tiles[idx] is Sand or Water or Bridge) continue;
+            int x = i * 2 + 1 - 560, y = j * 2 + 1 - 600;
+            int d = x*x + y*y;
+            if (d <= 34*34 || (d >= 39*39 && d <= 43*43) || (Math.Abs(x) <= 5 && Math.Abs(y) <= 53)) m.Tiles[idx] = Stone;
+            else if (d <= 39*39) m.Tiles[idx] = Dirt;
+        }
+    }
+
+    // Quality 09: natural flowers only; dedicated collidable planters remain unchanged.
+    private static void ImproveNaturalFlowers(MapFile m)
+    {
+        if (!m.Templates.ContainsKey("spring_blossom_a") || !m.Templates.ContainsKey("spring_blossom_b")) return;
+        m.Templates["spring_blossom_a"].Sprite = "spring_blossom_a";
+        bool IsFlower(MapObject o) => o.Template == "spring_blossom_a" || o.Template == "spring_blossom_b";
+        uint Hash(int x, int y) => unchecked((uint)(x * 73856093 ^ y * 19349663 ^ 90409));
+        var targets = m.Objects.FindAll(o => IsFlower(o));
+        m.Objects.RemoveAll(o => IsFlower(o));
+        var occupied = new HashSet<(int,int)>();
+        foreach (var o in m.Objects) occupied.Add(((int)(o.X/2), (int)(o.Y/2)));
+        bool Green(int x,int y) => !m.IsCellBlocked(x,y) && (m.TileAt(x,y) is Grass or Meadow or Forest or Blossom);
+        foreach (var o in targets)
+        {
+            int x=(int)o.X, y=(int)o.Y;
+            uint k=Hash(x,y);
+            if (k%100<28) continue;
+            for (int j=0;j<1+(int)(k%3);j++)
+            {
+                uint q=Hash(x+j*17,y+j*31);
+                float nx=x+((int)(q%9)-4)*0.5f, ny=y+((int)((q>>8)%9)-4)*0.5f;
+                int i=(int)(nx/2), l=(int)(ny/2);
+                if (i<1 || l<1 || i>=m.Width-1 || l>=m.Height-1 || occupied.Contains((i,l))) continue;
+                if (!Green(i,l)||!Green(i+1,l)||!Green(i-1,l)||!Green(i,l+1)||!Green(i,l-1)) continue;
+                bool reject=false;
+                foreach (var sp in m.Spawns) if ((nx-sp.X)*(nx-sp.X)+(ny-sp.Y)*(ny-sp.Y)<(sp.Radius+4)*(sp.Radius+4)) { reject=true; break; }
+                if (reject) continue;
+                m.Objects.Add(new MapObject { Template=(q>>10)%2==0 ? "spring_blossom_a" : "spring_blossom_b", X=nx,Y=ny,Scale=(70+(int)((q>>16)%46))/100f,Flip=(q&4)!=0 });
+                occupied.Add((i,l));
+            }
+        }
+    }
+
     public static MapFile Build(AtlasFile? atlas = null, int seed = 1)
     {
         const int W = 500, H = 500; const float ts = 2f;
@@ -481,6 +732,18 @@ public static class Zone1Map
 
         // ---- 스폰
         foreach (var sp in SpawnPlan) m.Spawns.Add(new SpawnArea { MonsterId = sp.Monster, Count = sp.Count, X = sp.X, Y = sp.Y, Radius = sp.R });
+        EnhanceSpring(m);
+        EnhanceVillage(m, atlas);
+        EnhanceSpringV3(m);
+        // Zone1-only visual overrides; preserve collision and gameplay template IDs.
+        if (atlas != null && atlas.Sprites.ContainsKey("spring_tree_01") && m.Templates.TryGetValue("tree_s3", out var v0)) v0.Sprite = "spring_tree_01";
+        if (atlas != null && atlas.Sprites.ContainsKey("spring_tree_02") && m.Templates.TryGetValue("tree_s6", out var v1)) v1.Sprite = "spring_tree_02";
+        if (atlas != null && atlas.Sprites.ContainsKey("spring_bamboo_01") && m.Templates.TryGetValue("bamboo_a", out var v2)) v2.Sprite = "spring_bamboo_01";
+        if (atlas != null && atlas.Sprites.ContainsKey("spring_fountain_01") && m.Templates.TryGetValue("well", out var v3)) v3.Sprite = "spring_fountain_01";
+        if (atlas != null && atlas.Sprites.ContainsKey("spring_lantern_01") && m.Templates.TryGetValue("lamp", out var v4)) v4.Sprite = "spring_lantern_01";
+
+        if (seed == 1) { EnhanceSpringV5(m, atlas); EnhanceSpringV6(m); EnhanceSpringV7(m, atlas); EnhanceSpringV8(m); EnhanceSpringV9(m); }
+        ImproveNaturalFlowers(m);
         return m;
     }
 

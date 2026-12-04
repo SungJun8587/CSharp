@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <MySqlConnectorVersion Condition="'$(MySqlConnectorVersion)' == '' And '$(CoreMySqlConnectorVersion)' != ''">$(CoreMySqlConnectorVersion)</MySqlConnectorVersion>
+    <MySqlConnectorVersion Condition="'$(MySqlConnectorVersion)' == ''">3.0.0</MySqlConnectorVersion>
+    <CoreMySqlConnectorVersion Condition="'$(CoreMySqlConnectorVersion)' == ''">$(MySqlConnectorVersion)</CoreMySqlConnectorVersion>
+  </PropertyGroup>
+  <Target Name="ValidateSharedPackageVersions" BeforeTargets="CollectPackageReferences;PrepareForBuild">
+    <Error Condition="'$(MySqlConnectorVersion)' != '$(CoreMySqlConnectorVersion)'" Text="MySqlConnectorVersion and CoreMySqlConnectorVersion must match." />
+  </Target>
+</Project>

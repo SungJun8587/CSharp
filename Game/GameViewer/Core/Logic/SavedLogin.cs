@@ -14,6 +14,8 @@ namespace GameViewer.Core.Logic
 {
     public sealed class SavedLogin
     {
+        private const int MaxFileBytes = 16384;
+
         public string Server = "";      // 토큰을 받은 서버("host:port")
         public string Token = "";
         public ulong CharId;            // 마지막으로 들어간 캐릭터(0 이면 아직 고르지 않았다: 캐릭터 선택 화면으로 간다)
@@ -55,23 +57,44 @@ namespace GameViewer.Core.Logic
                 v.Token = MiniJson.Str(o, "Token", "");
                 ulong id; long exp;
                 v.CharId = ulong.TryParse(MiniJson.Str(o, "CharId", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out id) ? id : 0UL;
-                v.ExpiresAtUnix = long.TryParse(MiniJson.Str(o, "ExpiresAtUnix", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out exp) ? exp : 0L;
-                return v.Token.Length > 0 ? v : null;
+                if (!long.TryParse(MiniJson.Str(o, "ExpiresAtUnix", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out exp)) return null;
+                v.ExpiresAtUnix = exp;
+                return v.Token.Length > 0 && Encoding.UTF8.GetByteCount(v.Token) < GameViewer.Core.Protocol.AccountLimits.TokenBytes && v.Server.Length > 0 ? v : null;
             }
             catch (Exception) { return null; }
         }
 
         public static SavedLogin Load(string path)
         {
-            try { return File.Exists(path) ? FromJson(File.ReadAllText(path, Encoding.UTF8)) : null; }
+            try
+            {
+                using (FileStream stream = File.OpenRead(path))
+                {
+                    if (stream.Length > MaxFileBytes) return null;
+                    byte[] bytes = new byte[(int)stream.Length];
+                    stream.ReadExactly(bytes);
+                    if (stream.ReadByte() != -1) return null;
+                    return FromJson(new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'));
+                }
+            }
             catch (Exception) { return null; }
         }
 
         /// <summary>저장한다. 쓰기 위치가 막혀 있어도 게임은 계속되어야 하므로 실패는 false 로만 알린다.</summary>
         public bool Save(string path)
         {
-            try { File.WriteAllText(path, ToJson(), new UTF8Encoding(true)); return true; }
+            string temp = null;
+            try
+            {
+                string json = ToJson();
+                if (FromJson(json) == null || Encoding.UTF8.GetByteCount(json) > MaxFileBytes) return false;
+                temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(temp, json, new UTF8Encoding(false));
+                File.Move(temp, path, true);
+                return true;
+            }
             catch (Exception) { return false; }
+            finally { if (temp != null) Delete(temp); }
         }
 
         /// <summary>저장된 로그인을 지운다(없어도 괜찮다).</summary>

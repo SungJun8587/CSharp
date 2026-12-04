@@ -9,6 +9,7 @@ using System;
 using System.Drawing;
 using GameViewer.Core;
 using GameViewer.Core.World;
+using GameViewer.Core.Logic;
 using Core.Gfx;
 
 namespace GameViewer.App.Render
@@ -290,6 +291,7 @@ namespace GameViewer.App.Render
             float dirA = float.NaN;
             if (tgt != null && (tgt.HitDirX != 0f || tgt.HitDirY != 0f)) dirA = (float)Math.Atan2(tgt.HitDirY * 0.8f, tgt.HitDirX);
             int n = heavy ? 12 : 8;
+            if (v.Settings.Quality == GfxQuality.Low) n = heavy ? 6 : 4;
             for (int k = 0; k < n; ++k)
             {
                 float a;
@@ -300,6 +302,8 @@ namespace GameViewer.App.Render
             }
             // 중력 불꽃
             int sparks = heavy ? 18 : 11;
+            if (v.Settings.Quality == GfxQuality.Low) sparks = heavy ? 7 : 4;
+            else if (v.Settings.Quality == GfxQuality.Medium) sparks = heavy ? 12 : 7;
             for (int k = 0; k < sparks; ++k)
             {
                 float a = float.IsNaN(dirA) ? Rn(fx, k + 40) * TwoPi : dirA + (Rn(fx, k + 40) - 0.5f) * 3.6f;
@@ -315,7 +319,7 @@ namespace GameViewer.App.Render
                 _mat.Debris(g, GameViewer.Core.Logic.HitMaterial.Of(tgt.TemplateId, true), MaterialFx.Seed(fx), sx, cy, dirA, heavy, p, v);
             if (tgt != null && GameViewer.Core.Logic.DamageStyle.Tier(fx.Value, tgt.MaxHp) >= 3)
             {
-                // 치명타: 몸을 가르는 X 자 번쩍임
+                // 대형 피해: 몸을 가르는 X 자 번쩍임
                 float L = v.Px(2.7f) * (0.35f + 0.65f * Ease(Clamp01(p * 2.2f))), wd = v.Px(0.16f) * (1f - p);
                 for (int k = 0; k < 2; ++k)
                 {

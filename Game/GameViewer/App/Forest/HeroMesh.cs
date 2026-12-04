@@ -80,23 +80,56 @@ namespace GameViewer.App.Forest
         /// scale = 모델 한 단위가 월드 몇 m 인지. 크기가 0 인 도형(숨긴 화살 등)은 건너뛴다.
         /// </summary>
         public static HeroMeshData Bake(List<HeroPrim> prims, V3 origin, float yaw, float scale, HeroMeshData reuse)
+        { return BakePart(prims, origin, yaw, scale, reuse, null); }
+
+        public static HeroMeshData BakePart(List<HeroPrim> prims, V3 origin, float yaw, float scale, HeroMeshData reuse, HeroPart? part)
         {
             W w = new W(Math.Max(1024, prims.Count * 60), Math.Max(2048, prims.Count * 150));
             w.Origin = origin; w.Cos = (float)Math.Cos(yaw); w.Sin = (float)Math.Sin(yaw); w.Scale = scale;
             for (int k = 0; k < prims.Count; ++k)
             {
                 HeroPrim p = prims[k];
+                if (part.HasValue && p.Part != part.Value) continue;
                 if (p.A.X == 0f && p.A.Y == 0f && p.A.Z == 0f) continue;
                 switch (p.Kind)
                 {
                     case PrimKind.Ellipsoid: Ellipsoid(w, ref p); break;
                     case PrimKind.Box: Box(w, ref p); break;
+                    case PrimKind.Blade: Blade(w, ref p); break;
                     default: Cone(w, ref p); break;
                 }
             }
             HeroMeshData m = reuse ?? new HeroMeshData();
             m.V = w.V; m.VertexCount = w.Nv; m.I = w.I; m.IndexCount = w.Ni;
             return m;
+        }
+
+        // Diamond cross-section with a tapered tip. Flat face normals preserve the cutting edges.
+        static void Blade(W w, ref HeroPrim p)
+        {
+            float x = p.A.X, h = p.A.Y, z = p.A.Z;
+            V3[] ring = { new V3(x, 0, 0), new V3(0, 0, z), new V3(-x, 0, 0), new V3(0, 0, -z) };
+            V3 up = new V3(0, h * 0.83f, 0), tip = new V3(0, h, 0);
+            w.Reserve(36, 36);
+            for (int i = 0; i < 4; ++i)
+            {
+                V3 a = ring[i], b = ring[(i + 1) % 4];
+                BladeFace(w, ref p, a, a + up, b + up);
+                BladeFace(w, ref p, a, b + up, b);
+                BladeFace(w, ref p, a + up, tip, b + up);
+            }
+            w.Reserve(6, 6);
+            BladeFace(w, ref p, ring[0], ring[1], ring[2]);
+            BladeFace(w, ref p, ring[0], ring[2], ring[3]);
+        }
+
+        static void BladeFace(W w, ref HeroPrim p, V3 a, V3 b, V3 c)
+        {
+            V3 n = Mul(p.R, V3.Cross(b - a, c - a).Normalized());
+            int i = w.Vert(p.C + Mul(p.R, a), n, ref p);
+            int j = w.Vert(p.C + Mul(p.R, b), n, ref p);
+            int k = w.Vert(p.C + Mul(p.R, c), n, ref p);
+            w.Tri(i, j, k);
         }
 
         static void Ellipsoid(W w, ref HeroPrim p)

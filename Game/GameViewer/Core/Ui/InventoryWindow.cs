@@ -46,28 +46,30 @@ namespace GameViewer.Core.Ui
             _sub = Add(new UiTabBar(SubNames, new UiRect(UiWindowSize.Pad, 70, W - 2 * UiWindowSize.Pad, 24), OnSub));       // 장비 탭에서만 보이는 부위 보기
             _sub.Visible = false;
             const float Cell = 62, Gap = 4, GridW = 6 * Cell + 5 * Gap, GridH = 5 * Cell + 4 * Gap, PanelW = W - 2 * UiWindowSize.Pad;
-            _grid = Add(new UiSlotGrid((W - GridW) / 2, 100, 6, _view) { Cell = Cell, Gap = Gap, ViewRows = 5 });       // 한 줄 6칸, 5줄이 보이고 42칸(7줄)까지는 휠로 넘긴다. 가운데에 둔다
+            _grid = Add(new UiSlotGrid((W - GridW) / 2, 100, 6, _view) { Cell = Cell, Gap = Gap, ViewRows = 5, PremiumInventory = true });       // 한 줄 6칸, 5줄이 보이고 42칸(7줄)까지는 휠로 넘긴다. 가운데에 둔다
             _grid.Fit();
+            Add(new UiLabel("가방 사용량", new UiRect(UiWindowSize.Pad, 76, 90, 18), new UiTextStyle(13, UiTheme.TextDim)) { TextFn = delegate { return _sub.Visible ? "" : "가방 사용량"; } });
+            Add(new UiLabel("", new UiRect(W - UiWindowSize.Pad - 150, 76, 150, 18), new UiTextStyle(13, UiTheme.Gold, UiAlign.Right, true)) { TextFn = delegate { return _sub.Visible ? "" : _bag.Used.ToString("N0", CultureInfo.InvariantCulture) + " / " + _bag.Unlocked.ToString("N0", CultureInfo.InvariantCulture); } });
             _potions = Add(new UiPotionStrip(bag, new UiRect(UiWindowSize.Pad, 100 + GridH + 5, PanelW, 26), delegate (uint id) { UsePotion(id); }));
             _grid.SelectChanged = delegate { Refresh(); };
             _grid.Activate = UseSlot;
             _grid.Dropped = delegate (UiDragPayload p, int to) { if (p.Source != _grid) return; int a = _view.Real(p.Index), b = _view.Real(to); if (a >= 0 && b >= 0 && a != b) _backend.Move(a, b); };
             _grid.DroppedOutside = OnDroppedOutside;
 
-            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 100 + GridH + 38, PanelW, 84)));
+            UiPanel info = Add(new UiPanel(new UiRect(UiWindowSize.Pad, 100 + GridH + 38, PanelW, 94)) { Fill = unchecked((int)0xF018222D), Border = unchecked((int)0xFFAD9162), Radius = 8 });
             _icon = info.Add(new UiIconView(new UiRect(12, 14, 56, 56)));
-            _name = info.Add(new UiLabel("", new UiRect(80, 8, PanelW - 92, 20), new UiTextStyle(14, UiTheme.Text, UiAlign.Left, true)));
-            _kind = info.Add(new UiLabel("", new UiRect(80, 30, PanelW - 92, 16), new UiTextStyle(11, UiTheme.TextDim)));
-            _price = info.Add(new UiLabel("", new UiRect(80, 48, PanelW - 92, 16), new UiTextStyle(11, UiTheme.Gold)));
+            _name = info.Add(new UiLabel("", new UiRect(80, 8, PanelW - 92, 22), new UiTextStyle(16, UiTheme.Text, UiAlign.Left, true)));
+            _kind = info.Add(new UiLabel("", new UiRect(80, 30, PanelW - 92, 18), new UiTextStyle(13, UiTheme.TextDim)));
+            _price = info.Add(new UiLabel("", new UiRect(80, 48, PanelW - 92, 16), new UiTextStyle(12, UiTheme.Gold)));
             _empty = info.Add(new UiLabel("칸을 눌러 아이템을 선택하세요.\n끌어서 옮기고, 더블클릭이나 우클릭으로 씁니다.", new UiRect(16, 12, PanelW - 32, 60), new UiTextStyle(12, UiTheme.TextDim, UiAlign.Left, false, true)));
             _emptyIcon = info.Add(new UiGlyphView(new UiRect(14, 14, 24, 24), UiGlyph.Info));
             if (UiSkin.GlyphOn) _empty.Bounds = new UiRect(46, 12, PanelW - 62, 60); else _emptyIcon.Visible = false;
-            _use = info.Add(new UiButton("사용", new UiRect(PanelW - 10 - 80 - 6 - 80, 54, 80, 24), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
-            _discard = info.Add(new UiButton("버리기", new UiRect(PanelW - 10 - 80, 54, 80, 24), delegate { ConfirmDiscard(_grid.Selected); }));
+            _use = info.Add(new UiButton("사용", new UiRect(PanelW - 10 - 80 - 6 - 80, 66, 80, 26), delegate { UseSlot(_grid.Selected); }) { Style = UiButtonStyle.Primary });
+            _discard = info.Add(new UiButton("버리기", new UiRect(PanelW - 10 - 80, 66, 80, 26), delegate { ConfirmDiscard(_grid.Selected); }));
 
             float row = UiWindowSize.BottomRow(H, 28) - 10, fx = 40;      // 틀 아래 모서리 장식(배지 보석)에 겹치지 않게 위로 10, 양옆 40 띄운다
                       // 맨 아래 줄: 정렬 | 칸 수 | 재화(재화 줄이 남는 폭을 모두 쓴다. 서로 겹치지 않는다)
-            Add(new UiButton("정렬", new UiRect(fx, row, 58, 28), delegate { _backend.Sort(); }) { Glyph = UiGlyph.Sort });
+            Add(new UiButton("정렬", new UiRect(fx, row, 58, 28), delegate { _backend.Sort(); }) { Glyph = UiGlyph.Sort, Style = UiButtonStyle.Primary });
             _expand = Add(new UiButton("", new UiRect(fx + 62, row, 106, 28), delegate { ConfirmExpand(); }) { Glyph = UiGlyph.Expand });       // 칸 수(쓴 칸 / 열린 칸)를 보이고, 누르면 가방 확장을 묻는다
             RefreshExpand();
             float cx = fx + 62 + 106 + 6;
@@ -156,7 +158,7 @@ namespace GameViewer.Core.Ui
             _icon.Id = _bag.Id[s]; _icon.Grade = info != null ? info.Grade : 0;
             _name.Text = info != null ? info.Name : "알 수 없는 아이템";
             _name.Style = _name.Style.With(UiTheme.Grade(_icon.Grade));
-            _kind.Text = info == null ? "" : UiTheme.GradeName(info.Grade) + " · " + ItemInfo.KindName(info.Kind) + (_bag.Cnt[s] > 1 ? "   보유 " + _bag.Cnt[s].ToString(CultureInfo.InvariantCulture) : "");
+            _kind.Text = info == null ? "" : UiTheme.GradeName(info.Grade) + " · " + ItemInfo.KindName(info.Kind) + (_bag.Cnt[s] > 1 ? "   보유 " + _bag.Cnt[s].ToString("N0", CultureInfo.InvariantCulture) : "");
             _price.Text = info != null && info.SellPrice > 0 ? "판매가 " + info.SellPrice.ToString("N0", CultureInfo.InvariantCulture) + " 골드" : "판매 불가";
             _use.Enabled = info != null && info.Usable;
             _use.Text = info != null && info.Kind == ItemKind.Equip ? "장착" : "사용";
@@ -230,7 +232,7 @@ namespace GameViewer.Core.Ui
             UiDialog.Confirm(m, "아이템 버리기", label + "을(를) 버립니다.\n버린 아이템은 되찾을 수 없습니다.", "버리기",
                 delegate
                 {
-                    if (_bag.Id[slot] == id) _backend.Discard(slot, _bag.Cnt[slot], Report);       // 그 사이 칸이 바뀌었으면 하지 않는다
+                    if (_bag.Id[slot] == id && _bag.Cnt[slot] == cnt) _backend.Discard(slot, cnt, Report);       // 그 사이 칸이 바뀌었으면 하지 않는다
                 }, true);
         }
 
@@ -276,7 +278,7 @@ namespace GameViewer.Core.Ui
 
         private int At(float ax, float ay)
         {
-            for (int i = 0; i < _bag.Potions.Count; ++i) if (ChipRect(i).Contains(ax, ay)) return i;
+            for (int i = 0; i < _bag.Potions.Count; ++i) if (ChipRect(i).Right <= AbsBounds.Right && ChipRect(i).Contains(ax, ay)) return i;
             return -1;
         }
 
@@ -298,8 +300,8 @@ namespace GameViewer.Core.Ui
         protected override void DrawSelf(IUiCanvas c, UiContext ctx)
         {
             UiRect r = AbsBounds;
-            c.Gradient(r, unchecked((int)0xFF14181F), unchecked((int)0xFF0D1015), 5);
-            c.Stroke(r, unchecked((int)0xFF3A424E), 1, 5);
+            c.Gradient(r, unchecked((int)0xFF24303D), unchecked((int)0xFF111A24), 5);
+            c.Stroke(r, unchecked((int)0xFFAD9162), 1, 5);
             float gw = UiSkin.GlyphW(18);
             UiSkin.Glyph(c, r.X + 8, r.Y + (r.H - 18) / 2f, 18, UiGlyph.Potion);
             c.Text("물약 보관", new UiRect(r.X + 10 + gw, r.Y, 58, r.H), new UiTextStyle(UiSkin.GlyphOn ? 12 : 11, UiSkin.GlyphOn ? UiTheme.TextTitle : UiTheme.TextDim, UiAlign.Left, true));
@@ -312,8 +314,9 @@ namespace GameViewer.Core.Ui
             for (int i = 0; i < _bag.Potions.Count; ++i)
             {
                 UiRect chip = ChipRect(i);
-                c.Gradient(chip, i == hover ? unchecked((int)0xFF3C4552) : unchecked((int)0xFF222831), unchecked((int)0xFF14181F), chip.H / 2);
-                c.Stroke(chip, i == hover ? unchecked((int)0xFFC9A04A) : unchecked((int)0xFF4A5360), 1, chip.H / 2);
+                if (chip.Right > r.Right) break;
+                c.Gradient(chip, i == hover ? unchecked((int)0xFF465467) : unchecked((int)0xFF293645), unchecked((int)0xFF141E29), chip.H / 2);
+                c.Stroke(chip, i == hover ? unchecked((int)0xFFE8C88D) : unchecked((int)0xFF8E7957), 1, chip.H / 2);
                 ItemInfo info = _bag.Catalog.Get(_bag.Potions[i].Key);
                 c.Icon(UiIconKind.Item, _bag.Potions[i].Key, new UiRect(chip.X + 4, chip.Y + (chip.H - 16) / 2, 16, 16), info != null ? info.Grade : 0);
                 c.Text(_bag.Potions[i].Value.ToString("N0", CultureInfo.InvariantCulture), new UiRect(chip.X + 22, chip.Y, chip.W - 28, chip.H), new UiTextStyle(12, UiTheme.Text, UiAlign.Right, true));

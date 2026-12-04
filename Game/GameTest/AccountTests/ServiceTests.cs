@@ -1,4 +1,4 @@
-﻿// AccountService 단위 시험(메모리 저장소, 낮은 해시 반복 횟수).
+// AccountService 단위 시험(메모리 저장소, 낮은 해시 반복 횟수).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -60,6 +60,11 @@ internal static class ServiceTests
         clock += 999; bool before = (await timed.TokenLoginAsync(tok.Token, Remote)).Result == AccountResult.Ok;
         clock += 2; bool after = (await timed.TokenLoginAsync(tok.Token, Remote)).Result == AccountResult.TokenExpired;
         Program.Check("토큰 로그인: 만료 시각 전에는 통과, 지나면 TokenExpired", before && after);
+
+        bool invalidTtl = false;
+        try { Make(out _, ttlMs: 0); }
+        catch (ArgumentOutOfRangeException) { invalidTtl = true; }
+        Program.Check("invalid token lifetime rejected", invalidTtl);
 
         // 시도 제한
         long c2 = TimeUtil.NowMillis();

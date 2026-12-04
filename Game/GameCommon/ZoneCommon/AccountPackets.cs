@@ -1,4 +1,4 @@
-﻿// AccountPackets.cs : 계정/캐릭터 패킷(클라이언트 <-> Gateway). Packet.xlsx(생성 코드)가 아니라 손으로 쓴 파일이다.
+// AccountPackets.cs : 계정/캐릭터 패킷(클라이언트 <-> Gateway). Packet.xlsx(생성 코드)가 아니라 손으로 쓴 파일이다.
 // 타입 번호는 Gateway 구간(1~999)의 20번대를 쓴다(생성된 GatewayPacketType 은 1~7).
 // 비밀번호가 그대로 실리므로 클라이언트 포트는 TLS(Core.Net.TlsService)로 열거나 안전한 망에서만 열어야 한다.
 using System;
@@ -108,7 +108,7 @@ public struct GwTokenLoginReq : IPacket
 
     public static bool TryRead(ReadOnlySpan<byte> p, out GwTokenLoginReq v)
     {
-        if (p.Length < Size) { v = default; return false; }
+        if (p.Length != Size || !PacketIO.HasValidHeader(p, AccountPacketType.TokenLoginReq)) { v = default; return false; }
         v = new GwTokenLoginReq { Token = PacketIO.ReadString(p.Slice(4, AccountLimits.TokenBytes)) };
         return true;
     }

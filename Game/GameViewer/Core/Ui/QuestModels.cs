@@ -219,7 +219,7 @@ namespace GameViewer.Core.Ui
     public static class QuestTrackerBuilder
     {
         public const int MaxQuests = 5;
-        private const float TitleSize = 14, BodySize = 13, Indent = 10, QuestGap = 9, ChipW = 64;
+        private const float TitleSize = 20, BodySize = 19, Indent = 10, QuestGap = 7, ChipW = 86;
 
         public static void Fill(UiTracker t, UiQuestLog log)
         {
@@ -237,23 +237,23 @@ namespace GameViewer.Core.Ui
                 string title = (ready ? "✔ " : "") + q.Name;
                 bool first = true;
                 string chip = "[" + q.CategoryName + "]";
-                foreach (string w in UiTextMetrics.Wrap(title, TitleSize, UiTracker.PanelW - 2 * UiTracker.Pad - ChipW))
+                foreach (string w in UiTextMetrics.Wrap(title, TitleSize, UiTracker.PanelW - 2 * UiTracker.Pad - UiTracker.BodyInset - ChipW - UiTrackerLine.StatusW))
                 {
-                    t.Lines.Add(new UiTrackerLine { Text = w, Argb = ready ? UiTheme.Good : UiTheme.Text, Bold = true, Size = TitleSize, Tag = q.Id, Gap = first && n > 1 ? QuestGap : 0, Accent = first ? head : 0, Prefix = first ? chip : "", PrefixArgb = head, Indent = first ? 0 : ChipW });
+                    t.Lines.Add(new UiTrackerLine { Text = w, Argb = ready ? UiTheme.Good : head, Bold = true, Size = TitleSize, Tag = q.Id, Gap = first && n > 1 ? QuestGap : 0, Status = first ? (ready ? "완료 가능" : (Math.Max(0f, Math.Min(1f, q.Progress)) * 100f).ToString("0.#") + "%") : "", Prefix = first ? chip : "", PrefixArgb = head, Indent = first ? 0 : ChipW });
                     first = false;
                 }
                 t.Lines.Add(new UiTrackerLine { Bar = q.Progress, Argb = head, Tag = q.Id });
                 if (ready)
                 {
                     string go = q.TurnInNpcId != 0 ? q.TurnIn + "에게 가서 완료하세요" : "완료 처리 중";
-                    foreach (string w in UiTextMetrics.Wrap("→ " + go, BodySize, UiTracker.PanelW - 2 * UiTracker.Pad - Indent))
+                    foreach (string w in UiTextMetrics.Wrap("→ " + go, BodySize, UiTracker.PanelW - 2 * UiTracker.Pad - UiTracker.BodyInset - Indent))
                         t.Lines.Add(new UiTrackerLine { Text = w, Argb = UiTheme.Good, Size = BodySize, Indent = Indent, Tag = q.Id });
                     continue;
                 }
                 foreach (UiQuestObjective o in q.Objectives)
                 {
                     string text = (o.Done ? "✔ " : "· ") + o.Text + (o.Count > 1 ? " (" + Math.Min(o.Value, o.Count) + "/" + o.Count + ")" : "");
-                    foreach (string w in UiTextMetrics.Wrap(text, BodySize, UiTracker.PanelW - 2 * UiTracker.Pad - Indent))
+                    foreach (string w in UiTextMetrics.Wrap(text, BodySize, UiTracker.PanelW - 2 * UiTracker.Pad - UiTracker.BodyInset - Indent))
                         t.Lines.Add(new UiTrackerLine { Text = w, Argb = o.Done ? UiTheme.TextDim : UiTheme.Text, Size = BodySize, Indent = Indent, Tag = q.Id });
                 }
             }

@@ -14,6 +14,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Game.MapCore;
 using GameViewer.Core.Maps;
+using GameViewer.Core.Logic;
 using GameViewer.Core.World;
 
 namespace GameViewer.App.Render
@@ -35,14 +36,55 @@ namespace GameViewer.App.Render
         private readonly Dictionary<string, Bitmap> _spritesFlip = new Dictionary<string, Bitmap>();      // 뒤집은 그림(이름 문자열을 매번 만들지 않으려고 따로 둔다)
         private readonly PointF[] _corner = new PointF[4], _poly = new PointF[4], _tri = new PointF[3];    // 오브젝트를 그릴 때 쓰는 작업 배열(프레임마다 새로 만들지 않는다)
         private readonly Func<ushort, int[]> _provider;
+        private readonly PointF[] _foundation = new PointF[4];
+        private readonly PointF[] _foundationLayer = new PointF[4];
 
         private sealed class Baked { public Bitmap Bmp; public long Used; }
+        private readonly List<KeyValuePair<long, Baked>> _trimCandidates = new List<KeyValuePair<long, Baked>>();
         private readonly Dictionary<long, Baked> _chunks = new Dictionary<long, Baked>();
         private long _tick;
         private int _chunksX, _chunksY;
 
+        private readonly float[] _fadeX0, _fadeY0, _fadeX1;
         private readonly float[] _bx0, _by0, _bx1, _by1;       // 오브젝트별 그림 상자(회전 포함)
         private ImageAttributes _wrapAttr, _fadeAttr;
+        private const float ObjectCellSize = 32f;
+        private readonly Dictionary<long, List<int>> _objectCells = new Dictionary<long, List<int>>();
+        private readonly List<int> _largeObjects = new List<int>();
+        private readonly int[] _seen;
+        private readonly byte[] _contactKinds; // 0 ordinary, 1 building, 2 natural
+        private int _queryStamp;
+        private int _particleBudget;
+        private WeatherState _environmentWeather;
+        public int LastCandidateCount { get; private set; }
+        public int LastVisibleCount { get; private set; }
+        public double LastCollectMs { get; private set; }
+        private static int Cell(float x) => (int)Math.Floor(x / ObjectCellSize);
+        private static long CellKey(int x, int y) => ((long)y << 32) | (uint)x;
+        private void BuildObjectIndex()
+        {
+            for (int i = 0; i < _bx0.Length; i++)
+            {
+                if (float.IsNaN(_bx0[i])) continue;
+                int x0 = Cell(_bx0[i]), x1 = Cell(_bx1[i]), y0 = Cell(_by0[i]), y1 = Cell(_by1[i]);
+                if ((long)x1-x0 > 15 || (long)y1-y0 > 15) { _largeObjects.Add(i); continue; }
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    long key = CellKey(x,y);
+                    if (!_objectCells.TryGetValue(key, out var list)) _objectCells[key] = list = new List<int>();
+                    list.Add(i);
+                }
+            }
+        }
+        private void TestCandidate(int i, float x0, float y0, float x1, float y1, List<int> into)
+        {
+            if (_seen[i] == _queryStamp) return;
+            _seen[i] = _queryStamp;
+            LastCandidateCount++;
+            if (float.IsNaN(_bx0[i]) || _bx1[i] < x0 || _bx0[i] > x1 || _by1[i] < y0 || _by0[i] > y1) return;
+            into.Add(i);
+        }
 
         public MapScene(MapFile map, string dir, Resources res)
         {
@@ -51,9 +93,25 @@ namespace GameViewer.App.Render
             MapBaker.ChunkCount(map, MapBaker.ChunkTiles, out _chunksX, out _chunksY);
             LoadAtlas(dir);
             int n = map.Objects.Count;
+            _contactKinds = new byte[n];
+            for (int i = 0; i < n; i++)
+                if (map.Templates.TryGetValue(map.Objects[i].Template, out var profile))
+                    _contactKinds[i] = HasFoundation(profile.Sprite) ? (byte)1 : HasNaturalContact(profile.Sprite) ? (byte)2 : (byte)0;
             _bx0 = new float[n]; _by0 = new float[n]; _bx1 = new float[n]; _by1 = new float[n];
             for (int i = 0; i < n; ++i)
                 if (!ColliderMath.Bounds(map, map.Objects[i], out _bx0[i], out _by0[i], out _bx1[i], out _by1[i])) { _bx0[i] = _by0[i] = _bx1[i] = _by1[i] = float.NaN; }
+            _fadeX0 = (float[])_bx0.Clone(); _fadeY0 = (float[])_by0.Clone(); _fadeX1 = (float[])_bx1.Clone();
+            // Ground art and soft shadow extend beyond the original sprite bounds.
+            for (int i = 0; i < n; i++)
+            {
+                if (_contactKinds[i] == 0 || float.IsNaN(_bx0[i])) continue;
+                MapObject o = map.Objects[i];
+                var t = map.Templates[o.Template];
+                float pad = (_contactKinds[i] == 1 ? 0.35f : 0.55f) * Math.Max(t.Width, t.Height) * Math.Abs(o.Scale);
+                _bx0[i] -= pad; _by0[i] -= pad; _bx1[i] += pad; _by1[i] += pad;
+            }
+            _seen = new int[n];
+            BuildObjectIndex();
             _wrapAttr = new ImageAttributes(); _wrapAttr.SetWrapMode(WrapMode.TileFlipXY);
             _fadeAttr = new ImageAttributes();
             GfxAttr.SetColorMatrix(_fadeAttr, new ColorMatrix(new float[][] {
@@ -132,19 +190,29 @@ namespace GameViewer.App.Render
         /// <summary>keep 개를 넘으면 오래 안 쓴 청크부터 버린다. 이번 프레임에 그린 청크는 버리지 않는다.</summary>
         private void Trim(int keep)
         {
-            while (_chunks.Count > keep)
+            if (_chunks.Count <= keep) return;
+            _trimCandidates.Clear();
+            foreach (var kv in _chunks) if (kv.Value.Used < _tick) _trimCandidates.Add(kv);
+            _trimCandidates.Sort((a, b) => a.Value.Used.CompareTo(b.Value.Used));
+            foreach (var kv in _trimCandidates)
             {
-                long oldKey = -1, oldUsed = long.MaxValue;
-                foreach (KeyValuePair<long, Baked> kv in _chunks) if (kv.Value.Used < oldUsed) { oldUsed = kv.Value.Used; oldKey = kv.Key; }
-                if (oldKey < 0 || oldUsed >= _tick) return;
-                _chunks[oldKey].Bmp.Dispose(); _chunks.Remove(oldKey);
+                if (_chunks.Count <= keep) break;
+                kv.Value.Bmp.Dispose(); _chunks.Remove(kv.Key);
             }
+            _trimCandidates.Clear();
         }
 
         /// <summary>
         /// 보이는 지면을 그린다. 보이는 청크는 시간 예산(프레임당 약 10ms, 첫 프레임 60ms) 안에서 모두 굽고, 못 구운 곳과 아주 멀리 축소해 청크가 너무 많은 때는
         /// 개요 그림(칸당 1픽셀)을 바탕으로 깔아 빈칸이 보이지 않게 한다. 남는 시간에는 화면 바로 바깥 청크를 하나 미리 굽는다.
         /// </summary>
+        public void DrawEnvironmentGround(IGfx g, ViewState v, long now, WeatherState weather)
+        {
+            _environmentWeather = weather;
+            _particleBudget = v.Settings.Quality == GfxQuality.High ? 384 : v.Settings.Quality == GfxQuality.Medium ? 128 : 0;
+            MapEnvironment.Water(g, v, _map, _res, now);
+        }
+
         public void DrawGround(IGfx g, ViewState v, bool firstFrame)
         {
             float cw = MapBaker.ChunkTiles * _map.TileSize;
@@ -243,15 +311,34 @@ namespace GameViewer.App.Render
         /// <summary>화면에 걸리는 오브젝트의 번호를 모은다. 월드 범위는 호출하는 쪽이 정한다(여유 포함).</summary>
         public void CollectVisible(float wx0, float wy0, float wx1, float wy1, List<int> into)
         {
-            for (int i = 0; i < _bx0.Length; ++i)
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            int offset = into.Count;
+            LastCandidateCount = 0;
+            if (_queryStamp == int.MaxValue) { Array.Clear(_seen, 0, _seen.Length); _queryStamp = 0; }
+            ++_queryStamp;
+            int x0 = Cell(wx0), x1 = Cell(wx1), y0 = Cell(wy0), y1 = Cell(wy1);
+            // Wide views use the original linear path to avoid excessive empty-cell traversal.
+            if ((long)x1-x0 > 64 || (long)y1-y0 > 64 || ((long)x1-x0+1)*((long)y1-y0+1) > _objectCells.Count)
             {
-                if (float.IsNaN(_bx0[i])) continue;
-                if (_bx1[i] < wx0 || _bx0[i] > wx1 || _by1[i] < wy0 || _by0[i] > wy1) continue;
-                into.Add(i);
+                for (int i = 0; i < _bx0.Length; i++) TestCandidate(i, wx0, wy0, wx1, wy1, into);
             }
+            else
+            {
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    if (_objectCells.TryGetValue(CellKey(x,y), out var list))
+                        foreach (int i in list) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                foreach (int i in _largeObjects) TestCandidate(i, wx0, wy0, wx1, wy1, into);
+                // Preserve original index order, including equal-Y draw ties.
+                into.Sort(offset, into.Count-offset, Comparer<int>.Default);
+            }
+            LastVisibleCount = into.Count-offset;
+            LastCollectMs = (System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/System.Diagnostics.Stopwatch.Frequency;
         }
 
         public MapObject ObjectAt(int index) { return _map.Objects[index]; }
+
+        private static readonly bool DirectAtlas = Environment.GetEnvironmentVariable("GAMEVIEWER_DIRECT_ATLAS") == "1";
 
         private Bitmap Sprite(string name, bool flip)
         {
@@ -288,24 +375,31 @@ namespace GameViewer.App.Render
                 p[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry));
             }
             float sx = v.ToScreenX(o.X), sy = v.ToScreenY(o.Y), foot = t.FootRadius * o.Scale * (float)v.Scale;
-            if (IsBuilding(t.Sprite))                                                              // 가판/집: 그림 밑변을 따라 넓게 깔리는 그림자(떠 보이지 않게 땅에 붙인다)
+            if (_contactKinds[index] == 0)
+                DrawMapShadow(g, v, t.Sprite, sx, sy, Math.Abs(w * (float)v.Scale), Math.Abs(h * (float)v.Scale), foot, p);
+
+            // Optional atlas-aware backend; keep painter order, shadows and particles unchanged.
+            if (DirectAtlas && g is IMapAtlasGfx atlasGfx && _atlas != null && _atlasBmp != null &&
+                !string.IsNullOrEmpty(t.Sprite) && _atlas.Sprites.TryGetValue(t.Sprite, out AtlasRect ar))
             {
-                float bw = p[1].X - p[0].X, bh = p[2].Y - p[0].Y;
-                ShadowStyle.Base(g, _res, (p[0].X + p[1].X) / 2f, p[2].Y - bh * 0.05f, bw * 0.5f, bh * 0.05f, 96f);          // 그림 맨 아래가 아니라 실제 밑동선(그림 높이의 약 95%)에 맞추고, 몸체가 윗부분을 덮어 앞쪽에 얇은 띠만 보이게 한다
-            }
-            else if (!NoShadow(t.Sprite))                                                              // 발밑 + 오른쪽 아래로 드리우는 그림자: 영웅/나무와 같은 색, 방향(존 분위기와 시간대를 따른다)
-            {
-                float half = Math.Max(foot * 1.15f, (p[1].X - p[0].X) * 0.2f);
-                float shy = sy;
-                if (!t.FadeWhenBehind) shy = Math.Min(sy, Math.Max(p[2].Y, p[3].Y) - 0.46f * half);                   // 바위/덤불/소품: 그림자의 아랫단이 그림 밑동보다 조금만 나오게 올린다(밑동 아래로 크게 삐져나오면 물체가 떠 보인다)
-                ShadowStyle.Object(g, _res, sx, shy, half, Math.Min((p[2].Y - p[0].Y) * 0.28f, half * 2.4f), 46f);
+                bool fade = t.FadeWhenBehind && me != null && me.Y < o.Y && me.Y > _fadeY0[index] && me.X >= _fadeX0[index] && me.X <= _fadeX1[index];
+                bool upright = o.Rotation == 0f || o.Rotation == 360f;
+                float sway = upright && !fade && v.Settings.Quality != GfxQuality.Low ? Sway(t.Sprite, o, p[2].Y - p[0].Y, now, v.Settings.Quality) : 0f;
+                _tri[0] = new PointF(p[0].X + sway, p[0].Y);
+                _tri[1] = new PointF(p[1].X + sway, p[1].Y);
+                _tri[2] = p[2];
+                if (atlasGfx.TryDrawAtlas(_atlasBmp, new Rectangle(ar.X, ar.Y, ar.W, ar.H), _tri, o.Flip, upright && fade ? _fadeAttr : null))
+                {
+                    if (!fade && _particleBudget > 0) MapEnvironment.Object(g, v, _res, t.Sprite, o, sx, sy, h * (float)v.Scale, now, _environmentWeather, ref _particleBudget);
+                    return;
+                }
             }
 
             Bitmap sp = Sprite(t.Sprite, o.Flip);
             if (sp != null)
             {
-                bool fade = t.FadeWhenBehind && me != null && me.Y < o.Y && me.Y > _by0[index] && me.X >= _bx0[index] && me.X <= _bx1[index];
-                float sway = (o.Rotation == 0f || o.Rotation == 360f) && !fade ? Sway(t.Sprite, o, p[2].Y - p[0].Y, now) : 0f;
+                bool fade = t.FadeWhenBehind && me != null && me.Y < o.Y && me.Y > _fadeY0[index] && me.X >= _fadeX0[index] && me.X <= _fadeX1[index];
+                float sway = (o.Rotation == 0f || o.Rotation == 360f) && !fade && v.Settings.Quality != GfxQuality.Low ? Sway(t.Sprite, o, p[2].Y - p[0].Y, now, v.Settings.Quality) : 0f;
                 if (sway != 0f)
                 {
                     _tri[0] = new PointF(p[0].X + sway, p[0].Y); _tri[1] = new PointF(p[1].X + sway, p[1].Y); _tri[2] = p[2];          // 윗변만 밀어 뿌리는 두고 윗부분이 흔들린다
@@ -317,6 +411,7 @@ namespace GameViewer.App.Render
                     g.DrawImage(sp, dest, new RectangleF(0, 0, sp.Width, sp.Height), GraphicsUnit.Pixel, fade ? _fadeAttr : null);
                 }
                 else { _tri[0] = p[0]; _tri[1] = p[1]; _tri[2] = p[2]; g.DrawImage(sp, _tri); }          // 회전은 평행사변형으로(반투명은 생략)
+                if (!fade && _particleBudget > 0) MapEnvironment.Object(g, v, _res, t.Sprite, o, sx, sy, h * (float)v.Scale, now, _environmentWeather, ref _particleBudget);
                 return;
             }
             // 그림이 없으면 색 사각형(에디터와 같은 색)
@@ -325,21 +420,186 @@ namespace GameViewer.App.Render
             g.DrawPolygon(_res.Pen(Color.FromArgb(150, 0, 0, 0), 1f), _poly);
         }
 
-        /// <summary>바닥에 붙은 작은 장식은 그림자를 그리지 않는다.</summary>
-        private static bool IsBuilding(string sprite) { return sprite.StartsWith("shop_") || sprite.StartsWith("house_"); }
+        // Foundation profiles are normalized atlas coordinates, not collision geometry.
+        private static bool HasFoundation(string sprite) => !string.IsNullOrEmpty(sprite) &&
+            (sprite.StartsWith("house_", StringComparison.Ordinal) || sprite.StartsWith("shop_", StringComparison.Ordinal));
 
-        private static bool NoShadow(string sprite) { return sprite == "tuft" || sprite == "mushrooms" || sprite.StartsWith("flowers_") || sprite == "campfire"; }
+        public void DrawFoundationShadow(IGfx g, ViewState v, int index)
+        {
+            MapObject o = _map.Objects[index];
+            if (!_map.Templates.TryGetValue(o.Template, out var t) || !HasFoundation(t.Sprite)) return;
+            float w = t.Width * o.Scale, h = t.Height * o.Scale;
+            if (w <= 0f || h <= 0f || w * v.Scale < 3 || h * v.Scale < 3) return;
+            // Front corner and side wall differ between the cottage, long houses and stalls.
+            float left = 0.08f, right = 0.94f, back = 0.68f, front = 0.96f, corner = 0.57f;
+            if (t.Sprite == "house_k1") { left = 0.09f; right = 0.94f; back = 0.73f; corner = 0.53f; }
+            else if (t.Sprite.StartsWith("house_", StringComparison.Ordinal)) { left = 0.04f; right = 0.96f; back = 0.76f; corner = 0.77f; }
+            else if (t.Sprite == "shop_cloth" || t.Sprite == "shop_tavern") { back = 0.64f; corner = 0.62f; }
+            FoundationPoint(v, o, t, w, h, 0, left, (back + front) * 0.5f);
+            FoundationPoint(v, o, t, w, h, 1, 0.46f, back);
+            FoundationPoint(v, o, t, w, h, 2, right, (back + front) * 0.5f);
+            FoundationPoint(v, o, t, w, h, 3, corner, front);
+            float cx = 0f, cy = 0f;
+            for (int i = 0; i < 4; i++) { cx += _foundation[i].X * 0.25f; cy += _foundation[i].Y * 0.25f; }
+            // Ground art is drawn before the contact shadow, in the same local coordinate space.
+            DrawFoundationArt(g, v, o, t, w, h, "ground_foundation_dirt", -0.10f, back - 0.05f, 1.20f, front - back + 0.18f);
+            // Entrance/service frontage is measured in unflipped atlas coordinates.
+            // Keep the art non-blocking; the existing server collider remains authoritative.
+            if (TryEntrance(t.Sprite, out float entrance, out float threshold, out float span))
+                DrawFoundationArt(g, v, o, t, w, h, "ground_foundation_steps", entrance - span * 0.5f, threshold, span, 0.16f);
+            ShadowStyle.Lit(out int r, out int gg, out int b, out float mul, out float len);
+            bool detail = w * v.Scale >= 18;
+            if (detail) FoundationLayer(g, cx, cy, 1.24f, 1.42f, 25f * mul, r, gg, b, 0f, 0f);
+            FoundationLayer(g, cx, cy, 1.12f, 1.20f, 52f * mul, r, gg, b, 0f, 0f);
+            FoundationLayer(g, cx, cy, 1.02f, 1.08f, 105f * mul, r, gg, b, 0f, 0f);
+        }
+
+        private static bool TryEntrance(string sprite, out float u, out float q, out float span)
+        {
+            q = 0.94f; span = 0.30f;
+            switch (sprite)
+            {
+                case "house_k1": u = 0.43f; q = 0.94f; span = 0.28f; return true;
+                case "house_k2": u = 0.49f; return true;
+                case "house_k3": u = 0.49f; return true;
+                case "house_k4": u = 0.49f; return true;
+                case "house_k5": u = 0.49f; return true;
+                case "shop_alchemy": u = 0.38f; q = 0.93f; span = 0.34f; return true;
+                case "shop_armory": u = 0.40f; span = 0.34f; return true;
+                case "shop_produce": u = 0.32f; span = 0.38f; return true;
+                case "shop_general": u = 0.39f; span = 0.38f; return true;
+                default: u = 0f; return false;
+            }
+        }
+
+        private static bool HasNaturalContact(string sprite) => !string.IsNullOrEmpty(sprite) &&
+            (sprite.StartsWith("tree_", StringComparison.Ordinal) || sprite.StartsWith("spring_tree_", StringComparison.Ordinal) ||
+             sprite.StartsWith("pine_", StringComparison.Ordinal) || sprite.StartsWith("bamboo_", StringComparison.Ordinal) ||
+             sprite.StartsWith("spring_bamboo_", StringComparison.Ordinal) || sprite.StartsWith("rock_", StringComparison.Ordinal) || IsVillageProp(sprite));
+
+        private static bool IsVillageProp(string sprite) => sprite == "fence_h" || sprite == "prop_bench" || sprite == "prop_bench_bush" || sprite == "crate" || sprite == "barrel" || sprite == "lamp" || sprite == "spring_lantern_01" || sprite == "sign";
+
+        public bool HasNaturalContactAt(int index) =>
+            _contactKinds[index] == 2;
+
+        public void DrawNaturalContact(IGfx g, ViewState v, int index)
+        {
+            MapObject o = _map.Objects[index];
+            if (!_map.Templates.TryGetValue(o.Template, out var t) || !HasNaturalContact(t.Sprite)) return;
+            float w = t.Width * o.Scale, h = t.Height * o.Scale;
+            float sw = Math.Abs(w * (float)v.Scale), sh = Math.Abs(h * (float)v.Scale);
+            if (sw < 3f || sh < 3f) return;
+            bool bamboo = t.Sprite.StartsWith("bamboo_") || t.Sprite.StartsWith("spring_bamboo_");
+            bool rock = t.Sprite.StartsWith("rock_");
+            if (!IsVillageProp(t.Sprite) && sw >= (bamboo ? 36f : 24f) && v.Scale >= 5)
+            {
+                float width = bamboo ? 0.58f : rock ? 0.85f : 0.42f;
+                float depth = rock ? 0.22f : 0.12f;
+                float u = o.Flip ? 1f - t.PivotX : t.PivotX;
+                DrawFoundationArt(g, v, o, t, w, h, "ground_foundation_dirt", u - width * 0.5f,
+                    t.PivotY - depth * 0.5f, width, depth);
+            }
+            // Natural types do not use the building corner array.
+            DrawMapShadow(g, v, t.Sprite, v.ToScreenX(o.X), v.ToScreenY(o.Y), sw, sh,
+                Math.Abs(t.FootRadius * o.Scale * (float)v.Scale), _corner);
+        }
+
+        public bool HasFoundationAt(int index)
+        {
+            return _contactKinds[index] == 1;
+        }
+
+        private void DrawFoundationArt(IGfx g, ViewState v, MapObject o, ObjectTemplate t, float w, float h,
+            string sprite, float u, float q, float width, float height)
+        {
+            Bitmap art = Sprite(sprite, o.Flip);
+            if (art == null) return;
+            if (o.Flip) u = 1f - u - width;
+            for (int i = 0; i < 3; i++)
+            {
+                float px = u + (i == 1 ? width : 0f), py = q + (i == 2 ? height : 0f);
+                ColliderMath.Rotate((px - t.PivotX) * w, (py - t.PivotY) * h, o.Rotation, out float rx, out float ry);
+                _tri[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry));
+            }
+            g.DrawImage(art, _tri);
+        }
+
+        private void FoundationPoint(ViewState v, MapObject o, ObjectTemplate t, float w, float h, int i, float u, float q)
+        {
+            if (o.Flip) u = 1f - u;
+            ColliderMath.Rotate((u - t.PivotX) * w, (q - t.PivotY) * h, o.Rotation, out float rx, out float ry);
+            _foundation[i] = new PointF(v.ToScreenX(o.X + rx), v.ToScreenY(o.Y + ry));
+        }
+
+        private void FoundationLayer(IGfx g, float cx, float cy, float sx, float sy, float alpha, int r, int gg, int b, float dx, float dy)
+        {
+            int a = Math.Clamp((int)Math.Round(alpha / 4f) * 4, 0, 255);
+            if (a == 0) return;
+            for (int i = 0; i < 4; i++)
+                _foundationLayer[i] = new PointF(cx + (_foundation[i].X - cx) * sx + dx, cy + (_foundation[i].Y - cy) * sy + dy);
+            g.FillPolygon(_res.Brush(a, r, gg, b), _foundationLayer);
+        }
+
+        private void DrawMapShadow(IGfx g, ViewState v, string sprite, float x, float y, float w, float h, float foot, PointF[] p)
+        {
+            if (NoShadow(sprite) || w < 3f || h < 3f) return;
+            bool detail = v.Scale >= 5 && w >= 18f;
+            bool bamboo = sprite.StartsWith("bamboo_") || sprite.StartsWith("spring_bamboo_");
+            bool tree = sprite.StartsWith("tree_") || sprite.StartsWith("spring_tree_") || sprite.StartsWith("pine_");
+            if (tree || bamboo)
+            {
+                float rx = w * (bamboo ? 0.34f : 0.38f);
+                if (!bamboo || w >= 18f)
+                    ShadowStyle.Canopy(g, _res, x, y, rx, rx * (bamboo ? 0.38f : 0.46f), Math.Min(h * 0.20f, w * 0.48f), 70f, detail);
+                float contact = Math.Min(w * 0.30f, Math.Max(foot * 0.85f, w * (bamboo ? 0.19f : 0.10f)));
+                ShadowStyle.Contact(g, _res, x, y, contact, contact * (bamboo ? 0.42f : 0.48f), bamboo ? 116f : 108f, detail);
+                return;
+            }
+            if (IsBuilding(sprite))
+            {
+                // Use the rotated bottom edge, not signed screen width.
+                float bx = (p[2].X + p[3].X) * 0.5f;
+                float by = (p[2].Y + p[3].Y) * 0.5f;
+                float rx = Math.Max(w * 0.20f, Math.Abs(p[3].X - p[2].X) * 0.46f);
+                float ry = Math.Max(h * 0.065f, Math.Abs(p[3].Y - p[2].Y) * 0.32f);
+                ShadowStyle.Contact(g, _res, bx, by - h * 0.035f, rx, ry, 112f, detail);
+                return;
+            }
+            if (IsVillageProp(sprite))
+            {
+                bool wide = sprite == "fence_h" || sprite == "prop_bench" || sprite == "prop_bench_bush";
+                float rx = w * (wide ? 0.38f : 0.25f);
+                ShadowStyle.Contact(g, _res, x, y, rx, rx * (wide ? 0.30f : 0.42f), 98f, detail);
+                return;
+            }
+            bool low = sprite == "summer_moss_pebble" || sprite.StartsWith("rock_") || sprite.StartsWith("bush_") || sprite == "stump" || sprite == "log";
+            float radius = Math.Max(w * (low ? 0.33f : 0.20f), Math.Min(foot, w * 0.48f));
+            ShadowStyle.Contact(g, _res, x, y - radius * 0.08f, radius, radius * 0.44f, sprite.StartsWith("rock_") ? 104f : low ? 82f : 65f, detail);
+        }
+
+        private static bool IsBuilding(string sprite) { return sprite.StartsWith("shop_") || sprite.StartsWith("house_") || sprite == "spring_pavilion_01" || sprite == "spring_fountain_01" || sprite == "training_camp"; }
+
+        private static bool NoShadow(string sprite) { return string.IsNullOrEmpty(sprite) || sprite == "summer_lilypad" || sprite == "summer_wildflower" || sprite == "summer_reed" || sprite == "tuft_summer" || sprite == "mushrooms_summer" || sprite == "tuft" || sprite == "mushrooms" || sprite.StartsWith("flowers_") || sprite.StartsWith("spring_blossom_") || sprite == "spring_flowerbed_01" || sprite == "campfire" || sprite == "training_yard"; }
 
         /// <summary>바람에 흔들리는 식물의 윗변 가로 이동량(화면 픽셀). 나무/덤불/풀/꽃만, 높이에 비례하고 오브젝트마다 위상이 다르다. 0 이면 흔들리지 않는다.</summary>
-        private static float Sway(string sprite, MapObject o, float heightPx, long now)
+        private float Sway(string sprite, MapObject o, float heightPx, long now, GfxQuality quality)
         {
-            float amp;
-            if (sprite.StartsWith("tree_")) amp = 0.012f; else if (sprite.StartsWith("pine_")) amp = 0.008f; else if (sprite.StartsWith("bamboo_")) amp = 0.02f;
-            else if (sprite == "tuft" || sprite.StartsWith("flowers_")) amp = 0.07f; else if (sprite.StartsWith("bush_")) amp = 0.02f;
+            if (string.IsNullOrEmpty(sprite) || heightPx < 12f || quality == GfxQuality.Low) return 0f;
+            float amp, speed;
+            if (sprite.StartsWith("bamboo_") || sprite.StartsWith("spring_bamboo_")) { amp = .032f; speed = 1.25f; }
+            else if (sprite.StartsWith("tree_") || sprite.StartsWith("spring_tree_")) { amp = .015f; speed = .75f; }
+            else if (sprite.StartsWith("pine_")) { amp = .009f; speed = .65f; }
+            else if (sprite == "summer_reed") { amp = .055f; speed = 1.3f; }
+            else if (sprite == "summer_fern" || sprite == "summer_hydrangea") { amp = .028f; speed = 1f; }
+            else if (sprite == "summer_wildflower" || sprite == "tuft_summer" || sprite == "tuft" || sprite.StartsWith("flowers_") || sprite.StartsWith("spring_blossom_") || sprite == "spring_flowerbed_01") { amp = .065f; speed = 1.5f; }
+            else if (sprite.StartsWith("bush_")) { amp = .023f; speed = 1f; }
             else return 0f;
-            double ph = o.X * 0.37 + o.Y * 0.21;
-            float gust = (float)(Math.Sin(now / 1100.0 + ph) * 0.7 + Math.Sin(now / 430.0 + ph * 2.1) * 0.3);
-            return gust * amp * heightPx;
+            if (quality == GfxQuality.Medium && heightPx < 24f) return 0f;
+            double t = now * .001, ph = o.X * .37 + o.Y * .21;
+            double wind = MapEnvironment.Wind(o.X, o.Y, now, _environmentWeather);
+            double local = Math.Sin(t * speed * 2.1 + ph);
+            float lod = Math.Clamp((heightPx - 12f) / 24f, 0f, 1f);
+            return Math.Clamp((float)(wind * .75 + local * .25) * amp * heightPx * lod, -12f, 12f);
         }
 
         /// <summary>광원 오브젝트(가로등/모닥불) 목록. 보이는 영역과 겹치는 것만.</summary>
@@ -348,7 +608,7 @@ namespace GameViewer.App.Render
             if (_lightObjs == null)
             {
                 _lightObjs = new List<int>();
-                for (int i = 0; i < _map.Objects.Count; ++i) { string n = _map.Objects[i].Template; if (n == "campfire" || n == "lamp") _lightObjs.Add(i); }
+                for (int i = 0; i < _map.Objects.Count; ++i) { string n = _map.Objects[i].Template; if (n == "campfire" || n == "lamp" || (_map.Templates.TryGetValue(n, out var t) && (t.Sprite == "spring_lantern_01" || t.Sprite == "lamp" || t.Sprite == "campfire" || (!string.IsNullOrEmpty(t.Sprite) && t.Sprite.StartsWith("house_", StringComparison.Ordinal))))) _lightObjs.Add(i); }
             }
             for (int k = 0; k < _lightObjs.Count; ++k)
             {

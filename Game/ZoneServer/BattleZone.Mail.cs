@@ -64,22 +64,16 @@ public sealed partial class BattleZone
 
     private void HandleMailList(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcMailListReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcMailListReq.TryRead(packet, out _)))
             return;
-        }
         SweepMails(player, NowUnix());
         SendMailBox(player);
     }
 
     private void HandleMail(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcMailReq.TryRead(packet, out ZcMailReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcMailReq.TryRead(packet, out ZcMailReq req)))
             return;
-        }
 
         uint now = NowUnix();
         bool changed = SweepMails(player, now);
@@ -171,15 +165,15 @@ public sealed partial class BattleZone
         if (m.Kind == MailKind.Item)
         {
             // 보상은 아이템과 재화(번호에 CurrencyFlag)가 섞여 있다. 가방 공간을 먼저 보고(재화는 가방을 쓰지 않는다) 전부 주거나 아무것도 주지 않는다.
-            List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>(m.Rewards.Count);
+            using var itemsLease = ListPool<KeyValuePair<uint, uint>>.Lease();
+            List<KeyValuePair<uint, uint>> items = itemsLease.Value;
             foreach (KeyValuePair<uint, uint> r in m.Rewards)
                 if (!MailRecord.IsCurrencyKey(r.Key))
                     items.Add(r);
-            if (items.Count != 0 && !player.Inventory.CanAddAll(items))
+            if (!player.Inventory.TryAddAll(items))
                 return MailResult.BagFull;
             if (items.Count != 0)
             {
-                player.Inventory.AddAll(items);
                 SendInventory(player);
             }
             foreach (KeyValuePair<uint, uint> r in m.Rewards)
@@ -193,7 +187,8 @@ public sealed partial class BattleZone
         }
         else
         {
-            List<ShopData.Package> fresh = new List<ShopData.Package>();
+            using var freshLease = ListPool<ShopData.Package>.Lease();
+            List<ShopData.Package> fresh = freshLease.Value;
             foreach (KeyValuePair<uint, uint> r in m.Rewards)
             {
                 ShopData.Package? pkg = _shop.FindPackage(r.Key);
@@ -209,7 +204,8 @@ public sealed partial class BattleZone
             }
             if (player.Packages.Count + fresh.Count > PlayerState.MaxPackages)
                 return MailResult.SlotFull;
-            List<ShopData.PackageReward> all = new List<ShopData.PackageReward>();
+            using var allLease = ListPool<ShopData.PackageReward>.Lease();
+            List<ShopData.PackageReward> all = allLease.Value;
             foreach (ShopData.Package pkg in fresh)
                 all.AddRange(ImmediateRewards(pkg));
             if (!CanGrantRewards(player, all))
@@ -233,11 +229,8 @@ public sealed partial class BattleZone
 
     private void HandleMailSend(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcMailSendReq.TryRead(packet, out ZcMailSendReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcMailSendReq.TryRead(packet, out ZcMailSendReq req)))
             return;
-        }
 
         uint mailId = 0;
         MailSendResult r = !AdminEnabled ? MailSendResult.Disabled : SendMail(player, req, out mailId);

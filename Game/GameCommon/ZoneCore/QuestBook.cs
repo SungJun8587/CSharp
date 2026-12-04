@@ -3,6 +3,7 @@
 // 존 스레드에서만 접근한다.
 using System;
 using System.Collections.Generic;
+using Core.Util;
 
 namespace Game.ZoneCore;
 
@@ -264,17 +265,25 @@ public sealed class QuestBook
             }
         }
         List<uint>? stale = null;
-        foreach (KeyValuePair<uint, uint> kv in _done)
+        try
         {
-            QuestData.Quest? q = data.Find(kv.Key);
-            if (q != null && q.Daily && kv.Value != today)
-                (stale ??= new List<uint>()).Add(kv.Key);
+            foreach (KeyValuePair<uint, uint> kv in _done)
+            {
+                QuestData.Quest? q = data.Find(kv.Key);
+                if (q != null && q.Daily && kv.Value != today)
+                    (stale ??= ListPool<uint>.Rent()).Add(kv.Key);
+            }
+            if (stale != null)
+            {
+                foreach (uint id in stale)
+                    _done.Remove(id);
+                changed += stale.Count;
+            }
         }
-        if (stale != null)
+        finally
         {
-            foreach (uint id in stale)
-                _done.Remove(id);
-            changed += stale.Count;
+            if (stale != null)
+                ListPool<uint>.Return(stale);
         }
         return changed;
     }

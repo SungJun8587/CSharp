@@ -27,6 +27,12 @@ namespace GameViewer.App.Forest
         private const int MaxCell = 1024, MinCell = 64, FrameMs = 33, MaxPerFrame = 24, KeepMs = 4000;
         private const float TurnRate = 14f;                  // 돌아보는 속도(rad/s)
 
+        // Opt-in until texture maps and visual regression tests are complete.
+        public static bool PbrEnabled = Environment.GetEnvironmentVariable("GAMEVIEWER_PBR") == "1";
+        private static int _enhance, _weaponTier;
+        private static int _pbr, _base, _hasBase, _metal, _rough, _emissive, _cutoff;
+        private static int _normalMap, _mrMap, _aoMap, _emissiveMap;
+        private static int _hasNormal, _hasMr, _hasAo, _hasEmissive, _normalScale, _aoStrength;
         private enum Stage { Idle, Ready, Failed }
         private enum MState { Loading, Parsed, Uploaded, Failed }
 
@@ -44,7 +50,7 @@ namespace GameViewer.App.Forest
         {
             public GpuModel Model; public MonsterAnimState Anim;
             public float Yaw; public bool YawSet; public long LastCall = long.MinValue, Stamp = long.MinValue, Touched;
-            public Bitmap Bmp; public bool Hurt;
+            public Bitmap Bmp; public bool Hurt; public int Enhance, WeaponTier; public bool Pbr; public bool Dead; public long DeathStamp;
         }
 
         /// <summary>false 로 두면 몬스터 3D 를 쓰지 않는다(--no-3d, 환경변수 GAMEVIEWER_NO3D / GAMEVIEWER_NO3DMONSTER).</summary>
@@ -66,13 +72,22 @@ namespace GameViewer.App.Forest
         private static Stage _stage = Stage.Idle;
         private static GlContext _ctx;
         private static uint _prog, _msFbo, _msColor, _msDepth, _resFbo, _resTex, _resDepth;
-        private static int _uBones, _uMvp, _uRot, _uTex, _uFlash, _uGain, _samples;
+        private static int _uBones, _uMvp, _uRot, _uTex, _uFlash, _uGain, _uHero, _samples;
         /// <summary>영웅 밝기 배율(1 = 몬스터와 같음). 영웅 모델 텍스처가 어두워 조금 올려 둔다.</summary>
-        public static float HeroGain = 1.5f;
+        public static float HeroGain = 1.15f;
         private static readonly Dictionary<string, GpuModel> Models = new Dictionary<string, GpuModel>();
         private static readonly Dictionary<ulong, Inst> Insts = new Dictionary<ulong, Inst>();
         private static readonly Dictionary<int, Bitmap> Spare = new Dictionary<int, Bitmap>();
-        private static byte[] _px = new byte[MaxCell * MaxCell * 4];
+        private const long SpareLimitBytes = 16L * 1024 * 1024;
+        private static long _spareBytes;
+        // One pinned readback buffer for the UI-thread renderer; no per-draw GCHandle.
+        private static readonly byte[] _px = GC.AllocateUninitializedArray<byte>(MaxCell * MaxCell * 4, pinned: true);
+        private static readonly List<ulong> SweepIds = new List<ulong>();
+        public static long ReadbackBytes { get; private set; }
+        public static long ReadbackCalls { get; private set; }
+        public static double ReadbackMilliseconds { get; private set; }
+        public static long CacheHits { get; private set; }
+        public static long BudgetDeferrals { get; private set; }
         private static readonly float[] _mvp = new float[16], _rot = new float[16];
         private static long _frameNow = long.MinValue, _sweepAt; private static int _budget, _drawn;
         private static bool _errLogged;
@@ -87,7 +102,7 @@ namespace GameViewer.App.Forest
         /// 몬스터 e 의 지금 모습을 그린 비트맵(PArgb, 한 변 = CellWorld(heightWorld) * ppu 쯤, 칸 한 변은 월드 CellWorld 단위). 아직 못 그리면 null.
         /// 비트맵은 개체가 쥐고 있으므로 바로 화면에 찍고 놓는다.
         /// </summary>
-        public static Bitmap Frame(Entity e, ModelSpec spec, float heightWorld, double ppu, long now, bool hurt)
+        public static Bitmap Frame(Entity e, ModelSpec spec, float heightWorld, double ppu, long now, bool hurt, int weaponEnhance = 0, int weaponTier = 0)
         {
             if (!Enabled || _stage == Stage.Failed || spec == null || heightWorld <= 0f) return null;
             try
@@ -106,6 +121,7 @@ namespace GameViewer.App.Forest
                 Inst it;
                 if (!Insts.TryGetValue(e.Id, out it) || it.Model != gm)
                 {
+                    if (it != null && it.Bmp != null) Release(it.Bmp);
                     it = new Inst(); it.Model = gm; it.Anim = new MonsterAnimState(gm.M); Insts[e.Id] = it;
                 }
                 it.Anim.WalkStride = spec.WalkStride;
@@ -128,11 +144,18 @@ namespace GameViewer.App.Forest
                 }
                 it.LastCall = now;
 
-                bool settled = e.Dead && e.DeadAtMs > 0 && now - e.DeadAtMs > 1500 && it.Stamp > e.DeadAtMs + 1200;     // 쓰러지는 동작이 끝난 시체는 같은 그림
-                bool fresh = it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < (e.IsMonster ? _intervalMs : FrameMs)) && hurt == it.Hurt;
-                if (fresh) return it.Bmp;
-                if (((e.IsMonster && _frameGlMs > BudgetMs) || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell) return it.Bmp;      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
-                --_budget; ++_drawn;
+                double deathMs = it.Anim.Duration(AnimRole.Death) * 1000.0;
+                bool settled = e.Dead && it.Dead && it.DeathStamp == e.DeadAtMs && e.DeadAtMs > 0 && it.Stamp - e.DeadAtMs >= deathMs;     // 쓰러지는 동작이 끝난 시체는 같은 그림
+                weaponEnhance = Math.Clamp(weaponEnhance, 0, 20);
+                weaponTier = Math.Clamp(weaponTier, 0, 6);
+                bool fresh = it.Dead == e.Dead && it.DeathStamp == e.DeadAtMs && it.Enhance == weaponEnhance && it.WeaponTier == weaponTier && it.Pbr == PbrEnabled && it.Bmp != null && it.Bmp.Width == cell && now >= it.Stamp && (settled || now - it.Stamp < (e.IsMonster ? _intervalMs : FrameMs)) && hurt == it.Hurt;
+                if (fresh) { ++CacheHits; return it.Bmp; }
+                // Do not defer a changed material or hit state; ordinary animation may reuse its cache.
+                bool visualChanged = it.Dead != e.Dead || it.DeathStamp != e.DeadAtMs || it.Hurt != hurt || it.Enhance != weaponEnhance || it.WeaponTier != weaponTier || it.Pbr != PbrEnabled;
+                if (e.IsMonster && !visualChanged && (_frameGlMs > BudgetMs || _budget <= 0) && it.Bmp != null && it.Bmp.Width == cell)
+                { ++BudgetDeferrals; return it.Bmp; }      // 이번 프레임은 이미 많이 그렸다: 지난 그림을 쓴다
+                if (e.IsMonster) --_budget;
+                ++_drawn;
 
                 AnimInput ai = new AnimInput();
                 ai.NowMs = now; ai.Dead = e.Dead; ai.DeadAtMs = e.DeadAtMs;
@@ -143,9 +166,9 @@ namespace GameViewer.App.Forest
 
                 if (it.Bmp == null || it.Bmp.Width != cell) { if (it.Bmp != null) Release(it.Bmp); it.Bmp = Take(cell); }
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, cell, it.Bmp);
+                RenderTo(gm, it.Yaw, hurt, e.IsMonster ? 1f : HeroGain, !e.IsMonster, cell, it.Bmp, weaponEnhance, weaponTier);
                 if (e.IsMonster) _frameGlMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                it.Stamp = now; it.Hurt = hurt;
+                it.Stamp = now; it.Dead = e.Dead; it.DeathStamp = e.DeadAtMs; it.Hurt = hurt; it.Enhance = weaponEnhance; it.WeaponTier = weaponTier; it.Pbr = PbrEnabled;
                 return it.Bmp;
             }
             catch (Exception ex) { Fail("그리기 실패", ex); return null; }
@@ -266,8 +289,19 @@ namespace GameViewer.App.Forest
             _ctx = new GlContext();
             _ctx.Create();
             _prog = Build(MonsterShaders.Vs, MonsterShaders.Fs);
+            _enhance = Gl.GetUniformLocation(_prog, "uEnhance");
+            _weaponTier = Gl.GetUniformLocation(_prog, "uWeaponTier");
+            _pbr = Gl.GetUniformLocation(_prog, "uPbr"); _base = Gl.GetUniformLocation(_prog, "uBase");
+            _hasBase = Gl.GetUniformLocation(_prog, "uHasBase"); _metal = Gl.GetUniformLocation(_prog, "uMetal");
+            _rough = Gl.GetUniformLocation(_prog, "uRough"); _emissive = Gl.GetUniformLocation(_prog, "uEmissive");
+            _cutoff = Gl.GetUniformLocation(_prog, "uCutoff");
+            _normalMap = Gl.GetUniformLocation(_prog, "uNormalMap"); _hasNormal = Gl.GetUniformLocation(_prog, "uHasNormal");
+            _mrMap = Gl.GetUniformLocation(_prog, "uMrMap"); _hasMr = Gl.GetUniformLocation(_prog, "uHasMr");
+            _aoMap = Gl.GetUniformLocation(_prog, "uAoMap"); _hasAo = Gl.GetUniformLocation(_prog, "uHasAo");
+            _emissiveMap = Gl.GetUniformLocation(_prog, "uEmissiveMap"); _hasEmissive = Gl.GetUniformLocation(_prog, "uHasEmissive");
+            _normalScale = Gl.GetUniformLocation(_prog, "uNormalScale"); _aoStrength = Gl.GetUniformLocation(_prog, "uAoStrength");
             _uBones = Gl.GetUniformLocation(_prog, "uBones[0]"); _uMvp = Gl.GetUniformLocation(_prog, "uMvp"); _uRot = Gl.GetUniformLocation(_prog, "uRot");
-            _uTex = Gl.GetUniformLocation(_prog, "uTex"); _uFlash = Gl.GetUniformLocation(_prog, "uFlash"); _uGain = Gl.GetUniformLocation(_prog, "uGain");
+            _uTex = Gl.GetUniformLocation(_prog, "uTex"); _uFlash = Gl.GetUniformLocation(_prog, "uFlash"); _uGain = Gl.GetUniformLocation(_prog, "uGain"); _uHero = Gl.GetUniformLocation(_prog, "uHero");
 
             _resTex = Gl.GenTexture(); Gl.BindTexture(Gl.TEXTURE_2D, _resTex);
             Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, MaxCell, MaxCell, 0, Gl.RGBA, Gl.UNSIGNED_BYTE, IntPtr.Zero);
@@ -304,7 +338,23 @@ namespace GameViewer.App.Forest
             Log("몬스터 3D 사용: " + Status);
         }
 
-        private static void RenderTo(GpuModel gm, float yaw, bool hurt, float gain, int cell, Bitmap dst)
+        // All maps share the existing per-image GPU texture storage. No extra texture ownership.
+        private static bool HasMap(GpuModel gm, int index)
+        {
+            return index >= 0 && index < gm.M.Textures.Length && index < gm.Tex.Length
+                && gm.M.Textures[index] != null && gm.Tex[index] != 0;
+        }
+
+        private static void BindMap(GpuModel gm, int index, uint unit, int sampler, int present)
+        {
+            bool valid = HasMap(gm, index);
+            Gl.ActiveTexture(Gl.TEXTURE0 + unit);
+            Gl.BindTexture(Gl.TEXTURE_2D, valid ? gm.Tex[index] : 0u);
+            Gl.Uniform1i(sampler, (int)unit);
+            Gl.Uniform1i(present, valid ? 1 : 0);
+        }
+
+        private static void RenderTo(GpuModel gm, float yaw, bool hurt, float gain, bool hero, int cell, Bitmap dst, int weaponEnhance, int weaponTier)
         {
             _ctx.EnsureCurrent();
             uint drawFbo = _samples > 1 ? _msFbo : _resFbo;
@@ -321,14 +371,49 @@ namespace GameViewer.App.Forest
             Gl.UseProgram(_prog);
             Gl.UniformMatrix4fv(_uBones, gm.M.PaletteCount, 0, gm.Palette);
             Gl.Mat(_uMvp, _mvp); Gl.Mat(_uRot, _rot);
-            Gl.Uniform1f(_uFlash, hurt ? 1f : 0f); Gl.Uniform1f(_uGain, gain);
+            Gl.Uniform1f(_uFlash, hurt ? 1f : 0f); Gl.Uniform1f(_uGain, gain); Gl.Uniform1f(_uHero, hero ? 1f : 0f);
             Gl.ActiveTexture(Gl.TEXTURE0); Gl.Uniform1i(_uTex, 0);
             Gl.BindVertexArray(gm.Vao);
             GltfModel.Part[] parts = gm.M.Parts;
             for (int i = 0; i < parts.Length; ++i)             // 프리미티브마다 텍스처가 다를 수 있다(몸/무기)
             {
-                Gl.BindTexture(Gl.TEXTURE_2D, gm.Tex[Math.Min(parts[i].Texture, gm.Tex.Length - 1)]);
+                var mat = parts[i].Material >= 0 && parts[i].Material < gm.M.Materials.Length ? gm.M.Materials[parts[i].Material] : null;
+                bool usePbr = PbrEnabled && mat != null && mat.AlphaMode != "BLEND";
+                Gl.Uniform1i(_pbr, usePbr ? 1 : 0);
+                // Only explicitly named weapon materials; never tint skin or whole-body atlases.
+                string name = mat?.Name;
+                bool weapon = name != null && (name.Equals("weapon", StringComparison.OrdinalIgnoreCase) || name.StartsWith("weapon_", StringComparison.OrdinalIgnoreCase) || name.Equals("Warrior_Sword_Texture", StringComparison.OrdinalIgnoreCase));
+                Gl.Uniform1f(_enhance, usePbr && hero && weapon ? weaponEnhance / 20f : 0f);
+                Gl.Uniform1f(_weaponTier, usePbr && hero && weapon ? weaponTier : 0f);
+                if (usePbr)
+                {
+                    Gl.Uniform4f(_base, mat.BaseColor[0], mat.BaseColor[1], mat.BaseColor[2], mat.BaseColor[3]);
+                    Gl.Uniform1i(_hasBase, HasMap(gm, mat.BaseTexture) ? 1 : 0);
+                    BindMap(gm, mat.NormalTexture, 1, _normalMap, _hasNormal);
+                    BindMap(gm, mat.MetallicRoughnessTexture, 2, _mrMap, _hasMr);
+                    BindMap(gm, mat.OcclusionTexture, 3, _aoMap, _hasAo);
+                    BindMap(gm, mat.EmissiveTexture, 4, _emissiveMap, _hasEmissive);
+                    Gl.Uniform1f(_normalScale, mat.NormalScale);
+                    Gl.Uniform1f(_aoStrength, mat.OcclusionStrength);
+                    Gl.ActiveTexture(Gl.TEXTURE0);
+                    Gl.Uniform1f(_metal, mat.Metallic); Gl.Uniform1f(_rough, mat.Roughness);
+                    Gl.Uniform3f(_emissive, mat.Emissive[0], mat.Emissive[1], mat.Emissive[2]);
+                    Gl.Uniform1f(_cutoff, mat.AlphaMode == "MASK" ? mat.AlphaCutoff : -1f);
+                    if (mat.DoubleSided) Gl.Disable(Gl.CULL_FACE); else Gl.Enable(Gl.CULL_FACE);
+                }
+                else Gl.Enable(Gl.CULL_FACE);
+                Gl.BindTexture(Gl.TEXTURE_2D, gm.Tex[Math.Clamp(parts[i].Texture, 0, gm.Tex.Length - 1)]);
                 Gl.DrawElements(Gl.TRIANGLES, parts[i].IndexCount, Gl.UNSIGNED_INT, (IntPtr)(parts[i].IndexStart * 4));
+            }
+            Gl.Enable(Gl.CULL_FACE);
+            if (PbrEnabled)
+            {
+                for (uint unit = 1; unit <= 4; unit++)
+                {
+                    Gl.ActiveTexture(Gl.TEXTURE0 + unit);
+                    Gl.BindTexture(Gl.TEXTURE_2D, 0);
+                }
+                Gl.ActiveTexture(Gl.TEXTURE0);
             }
             Gl.BindVertexArray(0);
             Resolve(cell, dst);
@@ -345,8 +430,11 @@ namespace GameViewer.App.Forest
             Gl.BindFramebuffer(Gl.READ_FRAMEBUFFER, _resFbo);
             Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0);
             Gl.PixelStorei(Gl.PACK_ALIGNMENT, 1);
-            GCHandle h = GCHandle.Alloc(_px, GCHandleType.Pinned);
-            try { Gl.ReadPixels(0, 0, cell, cell, Gl.BGRA, Gl.UNSIGNED_BYTE, h.AddrOfPinnedObject()); } finally { h.Free(); }
+            long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            Gl.ReadPixels(0, 0, cell, cell, Gl.BGRA, Gl.UNSIGNED_BYTE, Marshal.UnsafeAddrOfPinnedArrayElement(_px, 0));
+            ReadbackMilliseconds += (System.Diagnostics.Stopwatch.GetTimestamp() - readStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            ReadbackBytes += (long)cell * cell * 4;
+            ++ReadbackCalls;
             Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
             if (!_errLogged) { uint err = Gl.GetError(); if (err != 0) { _errLogged = true; Log("GL 오류 0x" + err.ToString("X") + " (몬스터 그리기)"); } }
 
@@ -365,24 +453,27 @@ namespace GameViewer.App.Forest
         private static Bitmap Take(int cell)
         {
             Bitmap b;
-            if (Spare.TryGetValue(cell, out b)) { Spare.Remove(cell); return b; }
+            if (Spare.TryGetValue(cell, out b)) { Spare.Remove(cell); _spareBytes -= (long)cell * cell * 4; return b; }
             return new Bitmap(cell, cell, PixelFormat.Format32bppPArgb);
         }
 
         private static void Release(Bitmap b)
         {
             Bitmap old;
-            if (Spare.TryGetValue(b.Width, out old)) { old.Dispose(); }
-            Spare[b.Width] = b;
+            int cell = b.Width;
+            long bytes = (long)cell * cell * 4;
+            if (Spare.TryGetValue(cell, out old)) { old.Dispose(); Spare.Remove(cell); _spareBytes -= bytes; }
+            if (_spareBytes + bytes > SpareLimitBytes) { b.Dispose(); return; }
+            Spare[cell] = b; _spareBytes += bytes;
         }
 
         private static void Sweep(long now)
         {
-            List<ulong> gone = null;
+            SweepIds.Clear();
             foreach (KeyValuePair<ulong, Inst> kv in Insts)
-                if (now - kv.Value.Touched > KeepMs || now < kv.Value.Touched) { if (gone == null) gone = new List<ulong>(); gone.Add(kv.Key); }
-            if (gone == null) return;
-            foreach (ulong id in gone) { Inst it = Insts[id]; if (it.Bmp != null) Release(it.Bmp); Insts.Remove(id); }
+                if (now - kv.Value.Touched > KeepMs || now < kv.Value.Touched) SweepIds.Add(kv.Key);
+            foreach (ulong id in SweepIds) { Inst it = Insts[id]; if (it.Bmp != null) Release(it.Bmp); Insts.Remove(id); }
+            SweepIds.Clear();
         }
 
         private static uint Build(string vs, string fs)
@@ -426,7 +517,7 @@ namespace GameViewer.App.Forest
             foreach (Inst it in Insts.Values) if (it.Bmp != null) it.Bmp.Dispose();
             Insts.Clear();
             foreach (Bitmap b in Spare.Values) b.Dispose();
-            Spare.Clear();
+            Spare.Clear(); _spareBytes = 0; SweepIds.Clear();
             if (Pet.Bmp != null) { Pet.Bmp.Dispose(); Pet.Bmp = null; }
             try
             {

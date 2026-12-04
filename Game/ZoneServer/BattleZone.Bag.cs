@@ -22,11 +22,8 @@ public sealed partial class BattleZone
 
     private void HandleBagExpand(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcBagExpandReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcBagExpandReq.TryRead(packet, out _)))
             return;
-        }
 
         BagExpandResult r = ExpandBag(player);
         SendBagExpandResult(player, r);

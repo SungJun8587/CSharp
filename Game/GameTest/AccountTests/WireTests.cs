@@ -20,6 +20,7 @@ internal static class WireTests
 
     public static void Run()
     {
+        HeaderValidation();
         EquipDefault();
         Equip();
         Rank();
@@ -28,6 +29,22 @@ internal static class WireTests
         CombatPower();
         HeroStats();
         Admin();
+    }
+
+    private static void HeaderValidation()
+    {
+        byte[] packet = new byte[8];
+        PacketIO.WriteHeader(packet, packet.Length, 123);
+        Program.Check("header: Core size and id", Core.Net.PacketHeader.ReadSize(packet) == packet.Length && Core.Net.PacketHeader.ReadId(packet) == 123);
+        Program.Check("header: valid length and type", PacketIO.HasValidHeader(packet, 123));
+        Program.Check("header: wrong type", !PacketIO.HasValidHeader(packet, 124));
+        Program.Check("header: truncated body", !PacketIO.HasValidHeader(packet.AsSpan(0, 7)));
+        for (int i = 0; i < PacketIO.HeaderSize; ++i)
+            Program.Check("header: short " + i, !PacketIO.HasValidHeader(packet.AsSpan(0, i), 123));
+        PacketIO.WriteHeader(packet, 7, 123);
+        Program.Check("header: trailing byte", !PacketIO.HasValidHeader(packet));
+        byte[] oversized = new byte[65536];
+        Program.Check("header: oversized", !PacketIO.HasValidHeader(oversized));
     }
 
     private static void EquipDefault()

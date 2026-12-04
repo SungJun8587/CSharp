@@ -339,6 +339,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <returns>프로토콜 위반(속도 제한 초과, 알 수 없는 패킷, 크기 부족)이면 false(연결 종료)</returns>
     internal bool OnClientPacket(GatewayClientSession client, ReadOnlySpan<byte> packet)
     {
+        if (!PacketIO.HasValidHeader(packet)) return false;
         if (!client.AllowPacket(_options.ClientMaxPacketsPerSec))
         {
             LogThrottle.Warning("gw.rate-exceeded", 2000, "[GatewayServerMain] client packet rate exceeded. sessionId={0}", client.ClientSessionId);
@@ -373,6 +374,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>존 서버 패킷 하나를 처리한다. 등록 전에는 등록 요청만 허용한다.</summary>
     internal bool OnZonePacket(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
+        if (!PacketIO.HasValidHeader(packet)) return false;
         ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
         if (_zoneAuthKey != null && !session.IsAuthenticated)
             return type == (ZoneServerPacketType)ZoneAuthPacketType.Auth && HandleZoneAuth(session, packet);
@@ -806,7 +808,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>챌린지 응답 검증. 틀리면 false(연결 종료). 비밀을 모르는 접속은 등록은 물론 어떤 패킷도 처리되지 않는다.</summary>
     private bool HandleZoneAuth(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
-        byte[]? challenge = session.Challenge;
+        byte[]? challenge = session.TakeChallenge();
         if (challenge == null || !ZoneAuth.TryReadAuth(packet, out ReadOnlySpan<byte> mac) || !ZoneAuth.Verify(_zoneAuthKey!, challenge, mac))
         {
             LogThrottle.Warning("gw.zone-auth-failed", 5000, "[GatewayServerMain] zone server authentication failed: {0}", session.RemoteEndPoint);

@@ -19,6 +19,8 @@ namespace Core.Ui
         public uint Tag;                   // 0 이 아니면 누를 수 있다(LineClick 에 넘긴다)
         public float Gap;                  // 줄 위의 여백(px). 묶음 사이를 띄우는 데 쓴다
         public float Bar = -1;             // 0..1 이면 글 대신 얇은 진행 막대를 그린다(Argb 가 채움 색). 음수면 글 줄
+        public string Status = "";
+        public const float StatusW = 82;
         public string Prefix = "";          // 글 앞에 작은 글씨로 붙는 분류 표시(예: [본편]). PrefixArgb 색
         public int PrefixArgb;
         public int Accent;                 // 0 이 아니면 줄 왼쪽에 이 색의 세로 띠를 그린다(묶음의 머리를 알리는 표식)
@@ -26,13 +28,16 @@ namespace Core.Ui
 
     public sealed class UiTracker
     {
-        public const float PanelW = 300, HeaderH = 32, Pad = 11, Margin = 12;
+        public const float PanelW = 400, HeaderH = 38, Pad = 11, Margin = 12;
+        public const float BodyInset = 10f;
         public bool Visible = true;
         public bool AtLeft = true;                      // true 면 화면 왼쪽, false 면 오른쪽
         public bool Collapsed;
         public float Top = 62;                          // 화면 위에서의 거리
         public float MaxBottom = float.MaxValue;        // 이 y 아래로는 그리지 않는다(미니맵 같은 것을 피한다)
         public string Title = "";
+        public UiIconKind HeaderIcon;
+        public uint HeaderIconId;
         public int Count;                               // 머리줄에 보이는 개수(0 이면 숨김)
         public int Badge;                               // 0 보다 크면 머리줄 오른쪽에 초록 알약으로 보인다(완료할 수 있는 수)
         public readonly List<UiTrackerLine> Lines = new List<UiTrackerLine>();
@@ -44,8 +49,8 @@ namespace Core.Ui
 
         public bool Active { get { return Visible && Lines.Count > 0; } }
 
-        private static float LineH(UiTrackerLine l) { return (l.Bar >= 0 ? BarH : (float)Math.Ceiling(l.Size * 1.4f)) + l.Gap; }
-        private const float BarH = 10;
+        private static float LineH(UiTrackerLine l) { return (l.Bar >= 0 ? BarH : (float)Math.Ceiling(l.Size * 1.25f)) + l.Gap; }
+        private const float BarH = 5;
 
         /// <summary>패널 영역과 그려질 줄 수(MaxBottom 안에 드는 만큼). 접혀 있으면 머리줄만이다.</summary>
         public UiRect PanelRect(float screenWidth, out int shown, out bool truncated)
@@ -58,10 +63,12 @@ namespace Core.Ui
                 for (int i = 0; i < Lines.Count; ++i)
                 {
                     float lh = LineH(Lines[i]);
-                    if (h + lh > limit && i > 0) { truncated = true; break; }
+                    if (h + lh > limit) { truncated = true; break; }
                     h += lh; ++shown;
                 }
-                h += Pad + (truncated ? LineH(new UiTrackerLine()) : 0);
+                float extra = Pad + (truncated ? LineH(new UiTrackerLine()) : 0);
+                if (Top + h + extra <= MaxBottom) h += extra;
+                else truncated = false;
             }
             return new UiRect(AtLeft ? Margin : screenWidth - Margin - PanelW, Top, PanelW, h);
         }
@@ -107,36 +114,38 @@ namespace Core.Ui
             int shown; bool trunc;
             UiRect r = PanelRect(screenWidth, out shown, out trunc);
             c.Fill(r.Offset(0, 2f), unchecked((int)0x50000000), 9);
-            c.Gradient(r, unchecked((int)0xCC1A2130), unchecked((int)0xB2101520), 8);
-            c.Stroke(r, unchecked((int)0xA0090C12), 1.4f, 8);
-            c.Stroke(r.Inset(1.2f, 1.2f, 1.2f, 1.2f), unchecked((int)0x24FFFFFF), 1f, 7);
+            c.Gradient(r, unchecked((int)0xE51C2631), unchecked((int)0xD9101720), 8);
+            c.Stroke(r, unchecked((int)0xD9B99A64), 1.4f, 8);
+            c.Stroke(r.Inset(1.2f, 1.2f, 1.2f, 1.2f), unchecked((int)0x507D6545), 1f, 7);
 
             // 머리줄
             UiRect head = new UiRect(r.X, r.Y, r.W, HeaderH);
             if (HoverLine == -1) c.Fill(head.Inset(2, 2, 2, 2), UiTheme.Hover, 6);
-            c.Text(Title + (Count > 0 ? " (" + Count + ")" : ""), new UiRect(r.X + Pad, r.Y, r.W - Pad - 26, HeaderH), new UiTextStyle(15, UiTheme.TextTitle, UiAlign.Left, true));
+            float iconSpace = HeaderIcon == UiIconKind.None ? 0 : 38;
+            if (iconSpace > 0) c.Icon(HeaderIcon, HeaderIconId, new UiRect(r.X + Pad, r.Y + 5, 28, 28), 0);
+            c.Text(Title + (Count > 0 ? " (" + Count + ")" : ""), new UiRect(r.X + Pad + iconSpace, r.Y, r.W - Pad - iconSpace - (Badge > 0 ? 68 : 26), HeaderH), new UiTextStyle(20, UiTheme.TextTitle, UiAlign.Left, true));
             if (Badge > 0)
             {
                 UiRect pill = new UiRect(r.Right - 30 - 32, r.Y + 6, 28, HeaderH - 12);
                 c.Fill(pill, UiTheme.Good, pill.H / 2);
-                c.Text(Badge.ToString(), pill, new UiTextStyle(12, unchecked((int)0xFF10201A), UiAlign.Center, true));
+                c.Text(Badge.ToString(), pill, new UiTextStyle(15, unchecked((int)0xFF10201A), UiAlign.Center, true));
             }
-            c.Text(Collapsed ? "▸" : "▾", new UiRect(r.Right - 30, r.Y, 22, HeaderH), new UiTextStyle(14, UiTheme.TextDim, UiAlign.Center));
+            c.Text(Collapsed ? "▸" : "▾", new UiRect(r.Right - 30, r.Y, 22, HeaderH), new UiTextStyle(17, UiTheme.TextDim, UiAlign.Center));
             if (Collapsed) return;
-            c.Fill(new UiRect(r.X + Pad, r.Y + HeaderH - 1, r.W - 2 * Pad, 1), unchecked((int)0x30FFFFFF));
+            c.Fill(new UiRect(r.X + Pad, r.Y + HeaderH - 1, r.W - 2 * Pad, 1), unchecked((int)0x60B99A64));
 
+            const float bodyInset = BodyInset; // Keep quest text clear of the frame.
             float y = r.Y + HeaderH;
             for (int i = 0; i < shown; ++i)
             {
                 UiTrackerLine l = Lines[i];
                 float lh = LineH(l);
                 if (l.Tag != 0 && i == HoverLine) c.Fill(new UiRect(r.X + 3, y + l.Gap, r.W - 6, lh - l.Gap), UiTheme.Hover, 4);
-                if (l.Accent != 0) c.Fill(new UiRect(r.X + 4, y + l.Gap + 3, 3, lh - l.Gap - 6), l.Accent, 1.5f);
                 if (l.Bar >= 0)
                 {
-                    UiRect b = new UiRect(r.X + Pad + l.Indent, y + l.Gap + 2, r.W - 2 * Pad - l.Indent, 5);
-                    c.Fill(b, unchecked((int)0x40FFFFFF), 2.5f);
-                    if (l.Bar > 0) c.Fill(new UiRect(b.X, b.Y, Math.Max(5, b.W * Math.Min(1f, l.Bar)), b.H), l.Argb, 2.5f);
+                    UiRect b = new UiRect(r.X + Pad + bodyInset + l.Indent, y + l.Gap + 1, r.W - 2 * Pad - bodyInset - l.Indent, 3);
+                    c.Fill(b, unchecked((int)0x50202B38), 2.5f);
+                    if (l.Bar > 0) c.Fill(new UiRect(b.X, b.Y, b.W * Math.Min(1f, l.Bar), b.H), l.Argb, 2.5f);
                 }
                 else
                 {
@@ -145,14 +154,17 @@ namespace Core.Ui
                     {
                         float pw, ph; UiTextStyle ps = new UiTextStyle(l.Size - 1, l.PrefixArgb, UiAlign.Left, true);
                         c.Measure(l.Prefix, ps, 1000, out pw, out ph);
-                        c.Text(l.Prefix, new UiRect(r.X + Pad + l.Indent, y + l.Gap, pw + 2, lh - l.Gap), ps);
+                        c.Text(l.Prefix, new UiRect(r.X + Pad + bodyInset + l.Indent, y + l.Gap, pw + 2, lh - l.Gap), ps);
                         px = pw + 5;
                     }
-                    c.Text(l.Text, new UiRect(r.X + Pad + l.Indent + px, y + l.Gap, r.W - 2 * Pad - l.Indent - px, lh - l.Gap), new UiTextStyle(l.Size, l.Argb, UiAlign.Left, l.Bold));
+                    float statusW = l.Status.Length > 0 ? UiTrackerLine.StatusW : 0;
+                    if (statusW > 0)
+                        c.Text(l.Status, new UiRect(r.Right - Pad - statusW, y + l.Gap, statusW, lh - l.Gap), new UiTextStyle(17, l.Argb, UiAlign.Right, true));
+                    c.Text(l.Text, new UiRect(r.X + Pad + bodyInset + l.Indent + px, y + l.Gap, r.W - 2 * Pad - bodyInset - l.Indent - px - statusW, lh - l.Gap), new UiTextStyle(l.Size, l.Argb, UiAlign.Left, l.Bold));
                 }
                 y += lh;
             }
-            if (trunc) c.Text("…", new UiRect(r.X + Pad, y, r.W - 2 * Pad, LineH(new UiTrackerLine())), new UiTextStyle(12, UiTheme.TextDim));
+            if (trunc) c.Text("…", new UiRect(r.X + Pad, y, r.W - 2 * Pad, LineH(new UiTrackerLine())), new UiTextStyle(15, UiTheme.TextDim));
         }
     }
 }

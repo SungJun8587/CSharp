@@ -99,13 +99,19 @@ namespace GameViewer.Core.Ui
         {
             if (i >= _log.Quests.Count) return;
             UiQuest q = _log.Quests[i];
-            c.Text("[" + q.CategoryName + "]", new UiRect(r.X + 8, r.Y + 6, 50, 18), new UiTextStyle(11, CategoryColor(q.Category), UiAlign.Left, true));
-            c.Text(q.Name, new UiRect(r.X + 58, r.Y + 5, r.W - 58 - 14, 20), new UiTextStyle(13, q.State == UiQuestState.Open ? UiTheme.TextDim : UiTheme.Text, UiAlign.Left, q.State == UiQuestState.Ready));
+            int accent = q.State == UiQuestState.Ready ? UiTheme.Good : CategoryColor(q.Category);
+            UiRect card = new UiRect(r.X + 2, r.Y + 2, r.W - 4, r.H - 4);
+            c.Gradient(card, sel ? unchecked((int)0xFF493D2D) : UiTheme.SurfaceAlternate, unchecked((int)0xFF17222D), 4);
+            c.Stroke(card, sel ? unchecked((int)0xFFE4C58D) : unchecked((int)0xFF43515D), 1, 4);
+            c.Fill(new UiRect(r.X + 3, r.Y + 6, 3, r.H - 12), accent, 1);
+            if (hover && !sel) c.Stroke(card, accent, 1, 4);
+            c.Text("[" + q.CategoryName + "]", new UiRect(r.X + 8, r.Y + 6, 50, 18), new UiTextStyle(12, CategoryColor(q.Category), UiAlign.Left, true));
+            c.Text(q.Name, new UiRect(r.X + 58, r.Y + 5, r.W - 58 - 24, 20), new UiTextStyle(15, q.State == UiQuestState.Open ? UiTheme.TextDim : UiTheme.Text, UiAlign.Left, q.State == UiQuestState.Ready));
             string sub; int col = UiTheme.TextDim;
             if (q.State == UiQuestState.Ready) { sub = q.TurnInNpcId != 0 ? "완료 가능 - " + q.TurnIn : "완료 가능"; col = UiTheme.Good; }
-            else if (q.State == UiQuestState.Active) sub = "진행 " + Done(q) + "/" + q.Objectives.Count;
+            else if (q.State == UiQuestState.Active) sub = "진행 " + Done(q) + "/" + q.Objectives.Count + " · " + (Math.Max(0f, Math.Min(1f, q.Progress)) * 100f).ToString("0.0", CultureInfo.InvariantCulture) + "%";
             else { sub = "받을 수 있음 - " + q.Giver + (q.MinLevel > 1 ? " (Lv " + q.MinLevel + ")" : ""); col = UiTheme.Gold; }
-            c.Text(sub, new UiRect(r.X + 10, r.Y + 24, r.W - 24, 16), new UiTextStyle(11, col));
+            c.Text(sub, new UiRect(r.X + 10, r.Y + 24, r.W - 24, 16), new UiTextStyle(12, col));
             if (q.State == UiQuestState.Ready) c.Fill(new UiRect(r.Right - 16, r.Y + 9, 8, 8), UiTheme.Good, 4);
             if (q.IsActive) DrawBar(c, new UiRect(r.X + 10, r.Y + r.H - 8, r.W - 24, 3), q.Progress, q.State == UiQuestState.Ready ? UiTheme.Good : CategoryColor(q.Category));
         }
@@ -113,8 +119,10 @@ namespace GameViewer.Core.Ui
         /// <summary>얇은 진행 막대(바탕 + 채운 부분). 0 이면 바탕만 보인다.</summary>
         internal static void DrawBar(IUiCanvas c, UiRect r, float frac, int argb)
         {
-            c.Fill(r, unchecked((int)0x40FFFFFF), r.H / 2);
-            if (frac > 0f) c.Fill(new UiRect(r.X, r.Y, Math.Max(r.H, r.W * Math.Min(1f, frac)), r.H), argb, r.H / 2);
+            if (r.W <= 0f || r.H <= 0f) return;
+            c.Fill(r, unchecked((int)0xFF0E1721), r.H / 2);
+            float width = r.W * Math.Min(1f, frac);
+            if (width > 0f) c.Fill(new UiRect(r.X, r.Y, width, r.H), argb, Math.Min(width, r.H) / 2);
         }
 
         /// <summary>창 목록에 보일 진행 값(받을 수 있는 퀘스트는 아직 0).</summary>
@@ -128,9 +136,12 @@ namespace GameViewer.Core.Ui
             DetailLine l = _lines[i];
             switch (l.Kind)
             {
-                case Line.Title: c.Text(l.Text, r, new UiTextStyle(16, UiTheme.TextTitle, UiAlign.Left, true)); break;
+                case Line.Title: c.Text(l.Text, r, new UiTextStyle(16, l.Argb, UiAlign.Left, true)); break;
                 case Line.Meta: c.Text(l.Text, r, new UiTextStyle(11, UiTheme.TextDim)); break;
-                case Line.Heading: c.Text(l.Text, r, new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true)); break;
+                case Line.Heading:
+                    c.Fill(new UiRect(r.X, r.Y + 1, r.W, r.H - 2), unchecked((int)0xFF293541), 3);
+                    c.Fill(new UiRect(r.X, r.Y + 3, 3, r.H - 6), UiTheme.Gold, 1);
+                    c.Text(l.Text, new UiRect(r.X + 8, r.Y, r.W - 8, r.H), new UiTextStyle(12, UiTheme.Gold, UiAlign.Left, true)); break;
                 case Line.Text: c.Text(l.Text, r, new UiTextStyle(13, l.Argb)); break;
                 case Line.Tip: c.Text(l.Text, new UiRect(r.X + 20, r.Y, r.W - 20, r.H), new UiTextStyle(12, UiTheme.TextDim)); break;
                 case Line.Reward:
@@ -144,8 +155,9 @@ namespace GameViewer.Core.Ui
                     else c.Text("· " + l.Text, r, new UiTextStyle(13, UiTheme.Text));
                     break;
                 case Line.Objective:
+                    if (h && !l.Done) c.Fill(r, unchecked((int)0xFF293541), 3);
                     c.Text(l.Done ? "✔" : "○", new UiRect(r.X, r.Y, 18, r.H), new UiTextStyle(13, l.Done ? UiTheme.Good : UiTheme.TextDim, UiAlign.Center));
-                    c.Text(l.Text, new UiRect(r.X + 20, r.Y, r.W - 20 - (l.Count > 1 ? 66 + 62 : 64), r.H), new UiTextStyle(13, l.Done ? UiTheme.TextDim : UiTheme.Text));
+                    c.Text(l.Text, new UiRect(r.X + 20, r.Y, r.W - 20 - (l.Count > 1 ? 66 + 62 : 4), r.H), new UiTextStyle(13, l.Done ? UiTheme.TextDim : UiTheme.Text));
                     if (l.Count > 1) DrawBar(c, new UiRect(r.Right - 66 - 58, r.Y + (r.H - 5) / 2, 54, 5), l.Count == 0 ? 1f : l.Value / (float)l.Count, l.Done ? UiTheme.Good : UiTheme.Gold);
                     if (l.Count > 1) c.Text(l.Value.ToString(CultureInfo.InvariantCulture) + " / " + l.Count.ToString(CultureInfo.InvariantCulture), new UiRect(r.Right - 66, r.Y, 62, r.H), new UiTextStyle(12, l.Done ? UiTheme.Good : UiTheme.Text, UiAlign.Right));
                     break;
@@ -159,7 +171,7 @@ namespace GameViewer.Core.Ui
             _lines.Clear();
             if (has)
             {
-                _lines.Add(new DetailLine { Kind = Line.Title, Text = q.Name });
+                _lines.Add(new DetailLine { Kind = Line.Title, Text = q.Name, Argb = q.State == UiQuestState.Ready ? UiTheme.Good : UiTheme.TextTitle });
                 string meta = "[" + q.CategoryName + "]" + (q.MinLevel > 1 ? "  Lv " + q.MinLevel + " 이상" : "");
                 if (q.State == UiQuestState.Open) { if (q.Giver.Length > 0) meta += "  받는 곳: " + q.Giver; }
                 else if (q.TurnInNpcId != 0) meta += "  완료: " + q.TurnIn;

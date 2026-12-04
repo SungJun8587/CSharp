@@ -4,6 +4,7 @@
 // 재화, 가방, 패키지 기록은 같은 PlayerState 로 저장되므로 롤백되어도 함께 되돌아간다. 재화 보상이 보유 상한을 넘는 만큼은 버려진다(몬스터 보상과 같다).
 using System;
 using System.Collections.Generic;
+using Core.Util;
 using Game.Generated;
 using Game.ZoneCommon;
 using Game.ZoneCore;
@@ -84,11 +85,8 @@ public sealed partial class BattleZone
 
     private void HandleShopStateReq(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcShopStateReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcShopStateReq.TryRead(packet, out _)))
             return;
-        }
         SendShopState(player);
     }
 
@@ -100,11 +98,8 @@ public sealed partial class BattleZone
 
     private void HandlePackage(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcPackageReq.TryRead(packet, out ZcPackageReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcPackageReq.TryRead(packet, out ZcPackageReq req)))
             return;
-        }
 
         PackageOp op = (PackageOp)req.Op;
         ShopData.Package? pkg = _shop.FindPackage(req.PackageId);
@@ -158,7 +153,8 @@ public sealed partial class BattleZone
             return PackageResult.NotOwned;
         uint mask = player.Packages[idx].ClaimedMask;
 
-        List<ShopData.PackageReward> todo = new List<ShopData.PackageReward>();
+        using var todoLease = ListPool<ShopData.PackageReward>.Lease();
+        List<ShopData.PackageReward> todo = todoLease.Value;
         if (no != 0)
         {
             ShopData.PackageReward? rw = pkg.FindReward(no);
@@ -199,18 +195,26 @@ public sealed partial class BattleZone
     /// <summary>보상 아이템이 가방에 전부 들어가는가(같은 아이템은 합쳐 본다).</summary>
     private static bool CanGrantRewards(ZonePlayer player, List<ShopData.PackageReward> rewards)
     {
-        List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>();
+        using var itemsLease = ListPool<KeyValuePair<uint, uint>>.Lease();
+        FillPackageRewardItems(rewards, itemsLease.Value);
+        return player.Inventory.CanAddAll(itemsLease.Value);
+    }
+
+    private static void FillPackageRewardItems(List<ShopData.PackageReward> rewards, List<KeyValuePair<uint, uint>> items)
+    {
         foreach (ShopData.PackageReward rw in rewards)
             if (!rw.IsCurrency)
                 items.Add(new KeyValuePair<uint, uint>(rw.ItemId, rw.Count));
-        return items.Count == 0 || player.Inventory.CanAddAll(items);
     }
 
     /// <summary>보상을 지급하고 패키지 기록의 받은 마스크를 갱신한 뒤 재화/가방을 알린다. 가방 공간은 미리 확인했어야 한다. 받은 보상 수를 돌려준다.</summary>
     private uint GrantRewards(ZonePlayer player, ShopData.Package pkg, List<ShopData.PackageReward> rewards)
     {
-        List<KeyValuePair<uint, uint>> items = new List<KeyValuePair<uint, uint>>();
-        List<uint> currencies = new List<uint>();
+        using var itemsLease = ListPool<KeyValuePair<uint, uint>>.Lease();
+        List<KeyValuePair<uint, uint>> items = itemsLease.Value;
+        FillPackageRewardItems(rewards, items);
+        using var currenciesLease = ListPool<uint>.Lease();
+        List<uint> currencies = currenciesLease.Value;
         int idx = FindPackageRecord(player, pkg.Id);
         uint mask = player.Packages[idx].ClaimedMask;
         foreach (ShopData.PackageReward rw in rewards)
@@ -222,8 +226,6 @@ public sealed partial class BattleZone
                 if (!currencies.Contains(rw.CurrencyId))
                     currencies.Add(rw.CurrencyId);
             }
-            else
-                items.Add(new KeyValuePair<uint, uint>(rw.ItemId, rw.Count));
         }
         player.Packages[idx] = new PackageRecord(pkg.Id, mask);
         if (items.Count != 0)

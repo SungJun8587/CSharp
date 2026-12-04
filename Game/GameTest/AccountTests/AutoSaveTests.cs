@@ -71,11 +71,48 @@ internal static class AutoSaveTests
         BinaryPrimitives.WriteUInt16LittleEndian(legacy, (ushort)legacy.Length);
         Program.Check("이전 저널 호환", ZoneStateSave.TryRead(legacy, out ZoneStateSave old) && old.State.OwnershipEpoch == 0 && old.State.SaveRevision == 0);
         Program.Check("잘린 버전 거부", !ZoneStateSave.TryRead(packet.AsSpan(0, packet.Length - 1), out _));
+        Program.Check("저장 패킷을 복원으로 읽지 않는다", !ZoneStateRestore.TryRead(packet, out _));
+        byte[] restore = new byte[ZoneStateRestore.PacketSize];
+        new ZoneStateRestore { State = state }.Write(restore);
+        Program.Check("복원 왕복 및 종류 검증", ZoneStateRestore.TryRead(restore, out ZoneStateRestore restored) && restored.State.CharId == 1 && !ZoneStateSave.TryRead(restore, out _));
+        Program.Check("이전 저장 패킷도 종류 검증", !ZoneStateRestore.TryRead(legacy, out _));
+        byte[] owned = new byte[ZoneOwnedSave.PacketSize];
+        Guid transfer = Guid.NewGuid();
+        new ZoneOwnedSave { State = state, TransferId = transfer, Release = true }.Write(owned);
+        byte[] original = (byte[])owned.Clone();
+        Program.Check("소유권 저장 왕복 및 원본 유지", ZoneOwnedSave.TryRead(owned, out ZoneOwnedSave ownedDecoded) && ownedDecoded.TransferId == transfer && ownedDecoded.State.SaveRevision == 3 && owned.AsSpan().SequenceEqual(original));
+        state.SaveRevision = 0;
+        byte[] ownedRestore = new byte[ZoneOwnedRestore.PacketSize];
+        new ZoneOwnedRestore { State = state, TransferId = transfer }.Write(ownedRestore);
+        Program.Check("소유권 복원 왕복", ZoneOwnedRestore.TryRead(ownedRestore, out ZoneOwnedRestore ownedRestored) && ownedRestored.TransferId == transfer && ownedRestored.State.OwnershipEpoch == 11);
+    }
+
+    private static void CheckSnapshotCopy()
+    {
+        PlayerState state = new PlayerState { CharId = 1, Interim = true };
+        state.Wallet.Add(new KeyValuePair<uint, uint>(1, 100));
+        state.Items.Add(new KeyValuePair<uint, uint>(9, 2));
+        state.Items.Add(new KeyValuePair<uint, uint>(3, 4));
+        state.Skills.Add(new KeyValuePair<uint, byte>(5, 1));
+        MailRecord mail = new MailRecord { MailId = 1 };
+        mail.Rewards.Add(new KeyValuePair<uint, uint>(7, 8));
+        state.Mails.Add(mail);
+        QuestRecord quest = new QuestRecord(1, 2);
+        quest.Progress[0] = 3;
+        state.Quests.Add(quest);
+        PlayerState copy = Game.Persistence.PlayerStateCopy.Clone(state);
+        state.Wallet.Clear();
+        state.Items.Clear();
+        state.Skills.Clear();
+        mail.Rewards.Clear();
+        quest.Progress[0] = 0;
+        Program.Check("snapshot copy order and isolation", copy.Interim && copy.Wallet.Count == 1 && copy.Items.Count == 2 && copy.Items[0].Key == 9 && copy.Items[1].Key == 3 && copy.Skills.Count == 1 && copy.Mails[0].Rewards.Count == 1 && copy.Quests[0].Progress[0] == 3);
     }
 
     public static void Run()
     {
         CheckVersionWire();
+        CheckSnapshotCopy();
         string? data = FindData();
         HeroData? heroes = data == null ? null : GameDataLoader.LoadHeroes(data);
         MonsterData? monsters = data == null ? null : GameDataLoader.LoadMonsters(data);

@@ -20,6 +20,8 @@ public sealed class ZoneServerOptions
     public uint RegisterTimeoutMs = 5000;          // 연결 뒤 등록 응답을 기다리는 최대 시간. 0이면 제한 없음. 넘으면 연결을 끊고 재접속한다(응답 없이 붙잡고 있는 Gateway 대비)
     public uint DuplicateRetryMs = 30000;           // 등록이 DuplicateZone 으로 거부돼도 이 시간 동안은 재시도한다(비정상 종료한 이전 인스턴스의 연결이 Gateway 에서 정리될 때까지). 0이면 즉시 종료
     public uint TickIntervalMs = 50;
+    public uint MaxInboxSize = 65536;
+    public uint MaxJobsPerTick = 2048; // 0 = unlimited; tune using metrics.
     public float MinX = 0.0f;
     public float MinY = 0.0f;
     public float MaxX = 1000.0f;
@@ -72,6 +74,8 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         r.ReadUInt("Capacity", ref o.Capacity, 1, uint.MaxValue);
         r.ReadString("AuthSecret", ref o.AuthSecret);
         r.ReadUInt("TickIntervalMs", ref o.TickIntervalMs, 1, uint.MaxValue);
+        r.ReadUInt("MaxInboxSize", ref o.MaxInboxSize, 1, 1000000);
+        r.ReadUInt("MaxJobsPerTick", ref o.MaxJobsPerTick, 0, 1000000);
         r.ReadFloat("MinX", ref o.MinX);
         r.ReadFloat("MinY", ref o.MinY);
         r.ReadFloat("MaxX", ref o.MaxX);
@@ -110,6 +114,8 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         w.Write("Capacity", o.Capacity);
         w.Write("AuthSecret", o.AuthSecret);
         w.Write("TickIntervalMs", o.TickIntervalMs);
+        w.Write("MaxInboxSize", o.MaxInboxSize);
+        w.Write("MaxJobsPerTick", o.MaxJobsPerTick);
         w.Write("MinX", o.MinX);
         w.Write("MinY", o.MinY);
         w.Write("MaxX", o.MaxX);
@@ -137,6 +143,7 @@ public sealed class ZoneServerConfig : Game.ZoneCommon.IServerConfig<ZoneServerO
         LogManager.Info("--------------- [Zone Server Setting] ---------------");
         LogManager.Info("ServerName : {0}", ServerName);
         LogManager.Info("ZoneId : {0}, ZoneKind : {1}, Capacity : {2}, TickIntervalMs : {3}", o.ZoneId, (uint)o.Kind, o.Capacity, o.TickIntervalMs);
+        LogManager.Info("MaxInboxSize : {0}, MaxJobsPerTick : {1}", o.MaxInboxSize, o.MaxJobsPerTick);
         LogManager.Info("Bounds : ({0}, {1}) - ({2}, {3}), CellSize : {4}, Spawn : ({5}, {6})", o.MinX, o.MinY, o.MaxX, o.MaxY, o.CellSize, o.SpawnX, o.SpawnY);
         LogManager.Info("RespawnDelayMs : {0}, RespawnInvulnMs : {1}, AllowPvp : {2}, AllowDuel : {3} (기본값. 존 규칙이 있으면 그것을 쓴다)", o.RespawnDelayMs, o.RespawnInvulnMs, o.AllowPvp, o.AllowDuel);
         LogManager.Info("GameDataDir : {0}, MonsterThinkIntervalMs : {1}, MaxMonsterCount : {2}", o.GameDataDir, o.MonsterThinkIntervalMs, o.MaxMonsterCount);

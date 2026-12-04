@@ -30,7 +30,11 @@ namespace GameViewer.App.Render
             Color ac = Accent(n);
             float ru = u * 1.64f;
             // 발밑: 부드러운 그림자와 종류 색의 빛 고리(그 위로 작은 표식 여섯 개가 천천히 돈다)
-            g.FillEllipse(_res.Brush(70, 0, 0, 0), sx - ru * 1.05f, sy - ru * 0.3f, ru * 2.1f, ru * 0.6f);
+            int sr, sg, sb; float strength, length;
+            ShadowStyle.Lit(out sr, out sg, out sb, out strength, out length);
+            int ambient = (int)Math.Clamp(48f * strength, 0f, 255f);
+            int contact = (int)Math.Clamp(105f * strength, 0f, 255f);
+            g.FillEllipse(_res.Brush(ambient, sr, sg, sb), sx - u * 1.12f, sy - u * 0.30f, u * 2.24f, u * 0.60f);
             g.FillEllipse(_res.Brush(26, ac.R, ac.G, ac.B), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
             g.DrawEllipse(_res.Pen(hover ? 230 : 110, ac.R, ac.G, ac.B, hover ? 2f : 1.2f), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
             double spin = now / 2200.0 + n.Id;
@@ -42,6 +46,8 @@ namespace GameViewer.App.Render
             }
             if (hover) g.DrawEllipse(_res.Pen(90, 255, 240, 170, 5f), sx - ru * 1.45f, sy - ru * 0.5f, ru * 2.9f, ru * 1.0f);
 
+            // 접지 그림자는 선택 고리와 분리하여 발 바로 아래에 표시한다.
+            g.FillEllipse(_res.Brush(contact, sr, sg, sb), sx - u * 0.68f, sy - u * 0.16f, u * 1.36f, u * 0.32f);
             float side = u * Side, bob = (float)Math.Sin(now / 650.0 + n.Id * 1.7) * 0.007f;
             new DockIcons(g).DrawNpc(n.Look, new RectangleF(sx - side / 2f, sy - side * 0.94f, side, side), bob);
         }

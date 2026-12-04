@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.Data;
 using Core.Net;
+using Core.Util;
 using Game.GatewayServer;
 using Game.Persistence;
 using Game.Generated;
@@ -1286,6 +1287,9 @@ public static class Program
                 Check(saved == (failures == 2), "journal retry budget");
                 Check(inner.SaveCalls == 3, "journal retries same entry");
                 Check(wb.IsFaulted == !saved && wb.Pending == (saved ? 0 : 1), "journal retains exhausted entry");
+                Check(wb.JournalFailedRequests == (saved ? 0 : 1), "journal failed request count");
+                Check(wb.MaxFlushMs >= wb.LastFlushMs && wb.LastFlushMs >= 0, "journal flush timing");
+                Check(wb.FailedBatches == 0 && wb.Dropped == 0, "journal does not use memory worker counters");
             }
             finally { File.Delete(path); }
         }
@@ -1653,8 +1657,102 @@ public static class Program
         Check(startFail == -1, "ServerMain.Run returns -1 when start fails");
     }
 
+    private sealed class AoiProbe : ZoneEntity
+    {
+        public readonly List<ulong> Entered = new List<ulong>();
+        public readonly List<ulong> Left = new List<ulong>();
+        public AoiProbe(ulong id, float x) : base(id, EntityType.Player)
+        {
+            SetStartPos(new Vec2(x, 5));
+        }
+        protected override void OnAoiEnter(ZoneEntity other) => Entered.Add(other.Id);
+        protected override void OnAoiLeave(ZoneEntity other) => Left.Add(other.Id);
+    }
+
+    static void TestAoiCellDifference()
+    {
+        GridAOI<AoiProbe> aoi = new GridAOI<AoiProbe>();
+        Check(!aoi.Init(0, 0, 100, 100, float.PositiveInfinity), "AOI rejects infinite cell size");
+        Check(aoi.Init(0, 0, 100, 100, 10, 1, 0), "AOI initializes");
+        AoiProbe left = new AoiProbe(1, 5);
+        AoiProbe overlap = new AoiProbe(2, 15);
+        AoiProbe right = new AoiProbe(3, 35);
+        AoiProbe mover = new AoiProbe(4, 15);
+        foreach (AoiProbe probe in new[] { left, overlap, right, mover })
+            Check(aoi.Add(probe), "AOI adds probe");
+        Check(!aoi.Init(0, 0, 100, 100, 10), "AOI rejects reinitialization with live entities");
+        mover.Entered.Clear();
+        mover.Left.Clear();
+        mover.SetStartPos(new Vec2(25, 5));
+        Check(aoi.Update(mover), "AOI crosses cell");
+        Check(mover.Left.SequenceEqual(new ulong[] { 1 }), "AOI leaves only old strip");
+        Check(mover.Entered.SequenceEqual(new ulong[] { 3 }), "AOI enters only new strip");
+        mover.Entered.Clear();
+        mover.Left.Clear();
+        mover.SetStartPos(new Vec2(95, 95));
+        Check(aoi.Update(mover), "AOI teleports");
+        Check(mover.Left.SequenceEqual(new ulong[] { 2, 3 }) && mover.Entered.Count == 0, "AOI disjoint view preserves leave order");
+    }
+
+    static void TestZoneInboxBudget()
+    {
+        using ManualResetEventSlim entered = new ManualResetEventSlim();
+        using ManualResetEventSlim release = new ManualResetEventSlim();
+        using Zone zone = new Zone(new ZoneConfig { TickIntervalMs = 10, MaxInboxSize = 4, MaxJobsPerTick = 1 });
+        List<int> order = new List<int>();
+        Check(zone.Start(), "budget zone starts");
+        try
+        {
+            Check(zone.Post(_ => { entered.Set(); release.Wait(); }), "blocking job accepted");
+            if (!entered.Wait(5000))
+            {
+                Check(false, "blocking job entered");
+                return;
+            }
+            for (int i = 0; i < 4; ++i)
+            {
+                int value = i;
+                Check(zone.Post(_ => order.Add(value)), "normal job accepted");
+            }
+            Check(!zone.Post(_ => order.Add(-1)), "full inbox rejects normal job");
+            Check(zone.PostControl(_ => order.Add(4)), "control job accepted despite full inbox");
+            Check(zone.GetStats().PendingJobs == 5, "pending includes control job");
+            release.Set();
+            Check(SpinWait.SpinUntil(() => zone.GetStats().BudgetLimitedTicks > 0, 5000), "budget defers remaining jobs");
+        }
+        finally
+        {
+            release.Set();
+            zone.Stop();
+        }
+        Check(order.SequenceEqual(new int[] { 0, 1, 2, 3, 4 }), "stop drains accepted jobs in FIFO order");
+        Check(zone.GetStats().PendingJobs == 0, "pending zero after stop");
+    }
+
+    static void TestScratchListPool()
+    {
+        using (var outer = ListPool<ulong>.Lease())
+        {
+            outer.Value.Add(42);
+            using (var inner = ListPool<ulong>.Lease())
+            {
+                Check(!ReferenceEquals(outer.Value, inner.Value), "nested scratch leases independent");
+                Check(inner.Value.Count == 0, "scratch list initially empty");
+                inner.Value.Add(99);
+            }
+            Check(outer.Value.Count == 1 && outer.Value[0] == 42, "nested lease preserves outer contents");
+        }
+        using var next = ListPool<ulong>.Lease();
+        Check(next.Value.Count == 0, "returned scratch list cleared");
+    }
+
     public static int Main(string[] args)
     {
+        TestScratchListPool();
+        Check(ZoneMetrics.CounterDelta(15, 10) == 5, "metrics counter delta");
+        Check(ZoneMetrics.CounterDelta(1, 10) == 0, "metrics counter reset does not underflow");
+        TestAoiCellDifference();
+        TestZoneInboxBudget();
         AbortExitCode();
         SilentGateway();
         DuplicateZoneRetry();

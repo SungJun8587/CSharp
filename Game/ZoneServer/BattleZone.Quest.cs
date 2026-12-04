@@ -343,11 +343,8 @@ public sealed partial class BattleZone
 
     private void HandleQuest(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcQuestReq.TryRead(packet, out ZcQuestReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcQuestReq.TryRead(packet, out ZcQuestReq req)))
             return;
-        }
         if (player.IsLeaving)
             return;
 

@@ -96,11 +96,8 @@ public sealed partial class BattleZone
 
     private void HandleAccessoryWear(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcAccessoryWearReq.TryRead(packet, out ZcAccessoryWearReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcAccessoryWearReq.TryRead(packet, out ZcAccessoryWearReq req)))
             return;
-        }
 
         AccessoryWearResult r = WearAccessory(player, req.Kind, req.Tier);
         SendPacket(player, new ZcAccessoryWearRes { Result = (byte)r, Kind = req.Kind, Tier = req.Tier });

@@ -17,11 +17,8 @@ public sealed partial class BattleZone
 
     private void HandleAdmin(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcAdminReq.TryRead(packet, out ZcAdminReq req))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcAdminReq.TryRead(packet, out ZcAdminReq req)))
             return;
-        }
 
         long value = 0;
         AdminResult r = !AdminEnabled ? AdminResult.Disabled
@@ -231,11 +228,8 @@ public sealed partial class BattleZone
     /// <summary>서버 설정 보기(읽기 전용): 이 존 서버의 설정과 지금 상태(인원, 몬스터 수, 가동 시간)를 돌려준다. 관리 명령이 꺼져 있으면 Disabled 만 답한다.</summary>
     private void HandleServerInfo(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcServerInfoReq.TryRead(packet, out _))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcServerInfoReq.TryRead(packet, out _)))
             return;
-        }
         SendPacket(player, BuildServerInfo());
     }
 
@@ -259,11 +253,8 @@ public sealed partial class BattleZone
 
     private void HandleCombatSim(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
-        if (!ZcCombatSimReq.TryRead(packet, out ZcCombatSimReq q))
-        {
-            Reject(player, Limits.MalformedWeight);
+        if (!AcceptParsedRequest(player, ZcCombatSimReq.TryRead(packet, out ZcCombatSimReq q)))
             return;
-        }
 
         ZcCombatSimRes res = default;
         HeroTemplate? hero = _heroes.Resolve(player.HeroId);

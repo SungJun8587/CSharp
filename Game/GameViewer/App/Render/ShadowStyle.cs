@@ -44,6 +44,36 @@ namespace GameViewer.App.Render
             }
         }
 
+        // Soft contact approximation using cached solid brushes; no per-object bitmap.
+        public static void Contact(IGfx g, Resources res, float x, float y, float rx, float ry, float alpha, bool detail)
+        {
+            if (rx < 0.5f || ry < 0.5f || alpha <= 0f) return;
+            Lit(out int r, out int gg, out int b, out float mul, out _);
+            alpha *= mul;
+            if (detail)
+                Ellipse(g, res, x, y, rx, ry, alpha * 0.22f, r, gg, b);
+            Ellipse(g, res, x, y, rx * 0.78f, ry * 0.75f, alpha * 0.42f, r, gg, b);
+            if (detail)
+                Ellipse(g, res, x, y, rx * 0.49f, ry * 0.48f, alpha * 0.65f, r, gg, b);
+        }
+
+        public static void Canopy(IGfx g, Resources res, float x, float y, float rx, float ry, float cast, float alpha, bool detail)
+        {
+            Lit(out int r, out int gg, out int b, out float mul, out float len);
+            cast *= len;
+            Ellipse(g, res, x + cast * 0.65f, y + cast * 0.16f, rx + cast * 0.25f, ry, alpha * mul * 0.30f, r, gg, b);
+            if (detail)
+                Ellipse(g, res, x + cast * 0.55f, y + cast * 0.12f, rx * 0.73f + cast * 0.18f, ry * 0.72f, alpha * mul * 0.34f, r, gg, b);
+        }
+
+        private static void Ellipse(IGfx g, Resources res, float x, float y, float rx, float ry, float a, int r, int gg, int b)
+        {
+            // Quantize alpha to reduce distinct brush cache entries.
+            int opacity = Math.Min(255, Math.Max(0, (int)Math.Round(a / 4f) * 4));
+            if (opacity == 0 || rx < 0.5f || ry < 0.5f) return;
+            g.FillEllipse(res.Brush(opacity, r, gg, b), x - rx, y - ry, rx * 2f, ry * 2f);
+        }
+
         /// <summary>건물(가판/집)의 밑면 그림자: 그림 밑변을 따라 가로로 넓고 낮은 타원 세 겹. 건물이 바닥에 붙어 보이게 한다. halfW/halfH 는 가장 바깥 타원의 반폭/반높이(화면 픽셀).</summary>
         public static void Base(IGfx g, Resources res, float x, float y, float halfW, float halfH, float a)
         {
