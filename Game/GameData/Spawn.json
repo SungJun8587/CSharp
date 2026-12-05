@@ -290,7 +290,7 @@
     },
     {
       "ZoneId": 2,
-      "MonsterId": 101,
+      "MonsterId": 123,
       "Count": 1,
       "X": 560.0,
       "Y": 600.0,

@@ -37,6 +37,27 @@ namespace GameViewer.Core.Maps
             return t * t * (3f - 2f * t);
         }
 
+        // Remove baked sprite borders and make opposite edges converge. Work on a
+        // private copy so the atlas/provider cache is never mutated.
+        private static int[] Seamless(int[] source, int n)
+        {
+            if (n < 8) return source;
+            int[] result = new int[source.Length];
+            int inset = Math.Max(1, n / 16), band = Math.Max(2, n / 5);
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int sx = inset + x * (n - 1 - 2 * inset) / (n - 1);
+                int sy = inset + y * (n - 1 - 2 * inset) / (n - 1);
+                float wx = 0.5f * Smooth(1f - Math.Min(x, n - 1 - x) / (float)band);
+                float wy = 0.5f * Smooth(1f - Math.Min(y, n - 1 - y) / (float)band);
+                int a = Mix(source[sy*n+sx], source[sy*n+n-1-sx], wx);
+                int b = Mix(source[(n-1-sy)*n+sx], source[(n-1-sy)*n+n-1-sx], wx);
+                result[y*n+x] = Mix(a, b, wy);
+            }
+            return result;
+        }
+
         /// <summary>타일 종류의 픽셀(tilePx x tilePx, ARGB). 호출한 쪽이 돌려주면 그것을, 아니면 한 가지 색을 쓴다. 결과는 bake 한 번 동안 보관한다.</summary>
         private static int[] PixelsOf(MapFile map, ushort id, int tilePx, Func<ushort, int[]> provider, Dictionary<ushort, int[]> cache)
         {
@@ -49,6 +70,8 @@ namespace GameViewer.Core.Maps
                 px = new int[tilePx * tilePx];
                 for (int i = 0; i < px.Length; ++i) px[i] = color;
             }
+            TileDef def = map.FindTileDef(id);
+            if (def != null && def.Blend) px = Seamless(px, tilePx);
             cache[id] = px;
             return px;
         }
@@ -60,6 +83,9 @@ namespace GameViewer.Core.Maps
             int[] outPx = new int[side * side];
             Dictionary<ushort, int[]> cache = new Dictionary<ushort, int[]>();
             List<BlendEdge> edges = new List<BlendEdge>(); List<BlendCorner> corners = new List<BlendCorner>();
+            // Reuse neighbor buffers throughout this bake; only grow when needed.
+            int[][] edgePx = new int[4][], cornerPx = new int[4][];
+            float[] smoothX = new float[tilePx], smoothY = new float[tilePx];
             int cx0 = chunkX * chunkTiles, cy0 = chunkY * chunkTiles;
             float inv = 1f / tilePx;
             for (int ty = 0; ty < chunkTiles; ++ty)
@@ -69,30 +95,38 @@ namespace GameViewer.Core.Maps
                     int x = cx0 + tx, y = cy0 + ty;
                     if (!map.InBounds(x, y)) continue;
                     int[] basePx = PixelsOf(map, map.Tiles[y * map.Width + x], tilePx, tilePixels, cache);
-                    float k = TileLook.Noise(x, y);
+                    float k00 = TileLook.Noise(x / 4, y / 4);
+                    float k10 = TileLook.Noise(x / 4 + 1, y / 4);
+                    float k01 = TileLook.Noise(x / 4, y / 4 + 1);
+                    float k11 = TileLook.Noise(x / 4 + 1, y / 4 + 1);
                     TileDef ground = map.FindTileDef(map.Tiles[y * map.Width + x]);
-                    float blendDepth = ground != null && ground.Sprite == "tile_s_dirt"
-                        ? 0.72f : TileLook.BlendDepth;
+                    float blendDepth = ground != null && ground.Name == "dirt"
+                        ? 0.90f : Math.Min(0.95f, TileLook.BlendDepth * 1.65f);
                     TileBlend.Compute(map, x, y, edges, corners);
+                    bool water = ground != null && ground.Name == "water";
 
                     // 이웃 타일의 픽셀(밝기는 이웃 칸의 것: 이웃 칸 안쪽과 색이 이어진다)
-                    int[][] edgePx = new int[edges.Count][]; float[] edgeK = new float[edges.Count];
+                    if (edgePx.Length < edges.Count) Array.Resize(ref edgePx, edges.Count);
                     for (int i = 0; i < edges.Count; ++i)
                     {
-                        int nx = x + (edges[i].Side == 1 ? 1 : edges[i].Side == 3 ? -1 : 0), ny = y + (edges[i].Side == 2 ? 1 : edges[i].Side == 0 ? -1 : 0);
-                        edgePx[i] = PixelsOf(map, edges[i].Tile, tilePx, tilePixels, cache); edgeK[i] = TileLook.Noise(nx, ny);
+
+                        edgePx[i] = PixelsOf(map, edges[i].Tile, tilePx, tilePixels, cache);
                     }
-                    int[][] cornerPx = new int[corners.Count][]; float[] cornerK = new float[corners.Count];
+                    if (cornerPx.Length < corners.Count) Array.Resize(ref cornerPx, corners.Count);
                     for (int i = 0; i < corners.Count; ++i)
                     {
-                        int c = corners[i].Corner;
-                        int nx = x + (c == 1 || c == 2 ? 1 : -1), ny = y + (c >= 2 ? 1 : -1);
-                        cornerPx[i] = PixelsOf(map, corners[i].Tile, tilePx, tilePixels, cache); cornerK[i] = TileLook.Noise(nx, ny);
+                        cornerPx[i] = PixelsOf(map, corners[i].Tile, tilePx, tilePixels, cache);
                     }
 
                     // Shared world-grid values: compute once per tile, not per pixel.
                     float nw = TileLook.Wobble(x, y), ne = TileLook.Wobble(x + 1, y);
                     float se = TileLook.Wobble(x + 1, y + 1), sw = TileLook.Wobble(x, y + 1);
+                    for (int i = 0; i < tilePx; ++i)
+                    {
+                        float uv = (i + 0.5f) * inv;
+                        smoothX[i] = Smooth(((x % 4) + uv) * 0.25f);
+                        smoothY[i] = Smooth(((y % 4) + uv) * 0.25f);
+                    }
                     for (int py = 0; py < tilePx; ++py)
                     {
                         float v = (py + 0.5f) * inv;
@@ -101,7 +135,12 @@ namespace GameViewer.Core.Maps
                         {
                             float u = (px + 0.5f) * inv;
                             int pi = py * tilePx + px;
-                            int col = Shade(basePx[pi], k);
+                            float fx = smoothX[px];
+                            float fy = smoothY[py];
+                            float k = 1f + 0.23f * (Lerp(Lerp(k00, k10, fx), Lerp(k01, k11, fx), fy) - 1f);
+                            int col = basePx[pi];
+                            float shore = 0f;
+                            float ripple = water ? 0.06f * (float)Math.Sin((x + u) * 5.1 + Math.Sin((y + v) * 3.7)) : 0f;
                             for (int i = 0; i < edges.Count; ++i)
                             {
                                 float dist, depth;
@@ -113,7 +152,12 @@ namespace GameViewer.Core.Maps
                                     default: dist = u; depth = Lerp(nw, sw, v); break;
                                 }
                                 float a = 1f - dist / (blendDepth * depth);
-                                if (a > 0f) col = Mix(col, Shade(edgePx[i][pi], edgeK[i]), Smooth(a));
+                                if (water)
+                                {
+                                    shore = Math.Max(shore, Smooth(1f - dist / Math.Max(0.01f, 1.15f * depth)));
+                                    a = 1f - dist / Math.Max(0.01f, (1.05f + ripple) * depth);
+                                }
+                                if (a > 0f) col = Mix(col, edgePx[i][pi], Smooth(a));
                             }
                             for (int i = 0; i < corners.Count; ++i)
                             {
@@ -122,9 +166,15 @@ namespace GameViewer.Core.Maps
                                 float ddx = right ? 1f - u : u, ddy = down ? 1f - v : v;
                                 float dd = blendDepth * TileLook.CornerDepth * (down ? (right ? se : sw) : (right ? ne : nw));
                                 if (ddx >= dd || ddy >= dd) continue;
-                                col = Mix(col, Shade(cornerPx[i][pi], cornerK[i]), Smooth(1f - (float)Math.Sqrt(ddx * ddx + ddy * ddy) / dd));
+                                col = Mix(col, cornerPx[i][pi], Smooth(1f - (float)Math.Sqrt(ddx * ddx + ddy * ddy) / dd));
                             }
-                            outPx[row + px] = col;
+                            if (water && shore > 0f)
+                            {
+                                // A restrained shallow-water tint, strongest away from the dry edge.
+                                float shallow = 0.42f * shore * (1f - shore);
+                                col = Mix(col, unchecked((int)0xFF70B5A5), shallow);
+                            }
+                            outPx[row + px] = Shade(col, k);
                         }
                     }
                 }

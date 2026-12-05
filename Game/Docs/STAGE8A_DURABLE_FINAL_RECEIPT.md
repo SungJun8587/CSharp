@@ -1,0 +1,7 @@
+# Stage 8A durable final receipt — persistence layer
+
+Apply schema 025 before deploying updated MySQL persistence. Stop old writers during upgrade. Existing released rows without receipts fail closed on duplicate final requests; do not fabricate receipts from checkpoints. No automatic receipt deletion: retention must be defined before production. Hash v1 uses .NET 8 System.Text.Json with public fields, ordered lists and public properties; snapshot/serializer schema changes require versioned compatibility tests. Caller must keep snapshot immutable. Historical lookup is not authentication, and does not authorize ACK to a replacement connection. Gateway routing and offline recovery manager remain unchanged.
+
+Final data, ownership release and receipt insert share the existing transaction. Exact duplicate at current released epoch returns DuplicateVersion only with matching hash. Rejected or duplicate saves no longer execute the unconditional release update. Older epochs remain fenced. A failed receipt insert rolls back the entire transaction. Existing interim duplicate semantics unchanged.
+
+Test: dotnet run --project GameTest/Persistence.MySql.Tests/Game.Persistence.MySql.Tests.csproj -c Release with CORE_DATA_TEST_DB set to an isolated disposable test database (test drops tables). Added restart, mismatch, historical receipt cases. No SDK or MySQL available here; compilation and execution pending. Real ambiguous commit, rollback fault injection, gateway restart/reconnect authentication and receipt retention remain pending.

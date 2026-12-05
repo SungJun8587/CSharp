@@ -8,4 +8,7 @@
     <OutputPath>$(MSBuildThisFileDirectory)Bin\$(Configuration)\</OutputPath>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Game.GatewayServer' Or '$(MSBuildProjectName)' == 'Game.ZoneServer' Or '$(MSBuildProjectName)' == 'GameViewer.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)GameCommon/FeatureJson.cs" Link="Configuration/FeatureJson.cs" />
+  </ItemGroup>
 </Project>

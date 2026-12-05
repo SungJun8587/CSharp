@@ -370,6 +370,13 @@
       "MinAmount": 3000,
       "MaxAmount": 6000,
       "ChancePermille": 1000
+    },
+    {
+      "MonsterId": 123,
+      "CurrencyId": 1,
+      "MinAmount": 600,
+      "MaxAmount": 1200,
+      "ChancePermille": 1000
     }
   ]
 }

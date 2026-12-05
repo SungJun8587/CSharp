@@ -23,4 +23,7 @@
     <ProjectReference Include="../../Library/Core/Util/Core.Util.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="GatewayServer.Features.json" Link="GatewayServer.Features.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

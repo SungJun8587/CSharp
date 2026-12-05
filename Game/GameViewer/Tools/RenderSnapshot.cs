@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // RenderSnapshot : 서버/창 없이 데모 전투를 시뮬레이션하며 장면을 PNG 로 저장한다. (렌더러 회귀 확인용)
 //   RenderSnapshot.exe <GameData폴더> <출력폴더> [초...]     예) RenderSnapshot.exe GameData out 4 9 15
 //   RenderSnapshot.exe --sheet <출력폴더> [배율]               영웅/몬스터 그림 모음(걷기/공격 프레임 포함) 한 장
@@ -87,7 +87,7 @@ public static class RenderSnapshot
         long now = 100000; demo.Start(now);
         for (int i = 0; i < 30; ++i) { now += 16; s.Update(now); demo.Update(now); }
         AutoPilot pilot = new AutoPilot(s);
-        string[] spots = (Environment.GetEnvironmentVariable("VIEWS") ?? "500,540;330,300;30,30").Split(';');
+        string[] spots = (global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "VIEWS") ?? "500,540;330,300;30,30").Split(';');
         using (SceneRenderer r = new SceneRenderer())
         using (Bitmap bmp = new Bitmap(1280, 800, PixelFormat.Format32bppArgb))
         using (GdiGfx g = GdiGfx.FromImage(bmp))
@@ -97,7 +97,7 @@ public static class RenderSnapshot
                 string[] xy = spots[i].Split(',');
                 ViewState v = new ViewState(); v.Width = 1280; v.Height = 800; v.Scale = scale;
                 v.CamX = float.Parse(xy[0]); v.CamY = float.Parse(xy[1]);
-                if (Environment.GetEnvironmentVariable("VIEWMAP") == "1")        // 월드맵 창 + 이동 목적지 마커 확인용
+                if (global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "VIEWMAP"))        // 월드맵 창 + 이동 목적지 마커 확인용
                 {
                     v.MapOpen = true;
                     Entity me = s.World.Self;
@@ -180,7 +180,7 @@ public static class RenderSnapshot
             MonsterFx fxr = new MonsterFx(res);
             ViewState v = new ViewState(); v.Scale = scale;
             uint[] tpls = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114 };
-            string tplEnv = Environment.GetEnvironmentVariable("SNAP_TPLS");        // 예: "115,116,117" 이면 그 템플릿만 그린다
+            string tplEnv = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_TPLS");        // 예: "115,116,117" 이면 그 템플릿만 그린다
             if (!string.IsNullOrEmpty(tplEnv)) { string[] tp = tplEnv.Split(','); tpls = new uint[tp.Length]; for (int q = 0; q < tp.Length; ++q) tpls[q] = uint.Parse(tp[q]); }
             long[] ts = { 0, 50, 90, 140, 200, 260, 340, 440 };
             int cellW = (int)(scale * 9), cellH = (int)(scale * 8);
@@ -307,8 +307,8 @@ public static class RenderSnapshot
         ViewerSession s = new ViewerSession(cfg, data);
         DemoDirector demo = new DemoDirector(s);
         AutoPilot pilot = new AutoPilot(s);
-        long now = 100000 + long.Parse(Environment.GetEnvironmentVariable("SNAP_T0") ?? "0"); demo.Start(now);
-        bool skillMode = Environment.GetEnvironmentVariable("SNAP_SKILL") == "1";
+        long now = 100000 + long.Parse(global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_T0") ?? "0"); demo.Start(now);
+        bool skillMode = global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_SKILL");
         for (int i = 0; i < 60; ++i) { now += 16; s.Update(now); demo.Update(now); }
         ViewState v = new ViewState(); v.Width = 1280; v.Height = 800; v.Scale = 46;
         float cx, cy; s.SelfPos(now, out cx, out cy); v.CamX = cx; v.CamY = cy;
@@ -411,7 +411,7 @@ public static class RenderSnapshot
         ViewState v = new ViewState(); v.Width = 1280; v.Height = 800; v.Scale = 46;
         float cx, cy; s.SelfPos(now, out cx, out cy); v.CamX = cx; v.CamY = cy;
         uint[] tpls = { 1, 2, 3, 4, 9, 12, 14 };
-        string envT = Environment.GetEnvironmentVariable("MONTPLS");       // 예: MONTPLS=5,6,10 으로 다른 몬스터를 본다
+        string envT = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "MONTPLS");       // 예: MONTPLS=5,6,10 으로 다른 몬스터를 본다
         if (!string.IsNullOrEmpty(envT)) { string[] ps = envT.Split(','); tpls = new uint[ps.Length]; for (int i = 0; i < ps.Length; ++i) tpls[i] = uint.Parse(ps[i]); }
         System.Collections.Generic.List<Entity> mons = new System.Collections.Generic.List<Entity>();
         for (int i = 0; i < tpls.Length; ++i)
@@ -732,22 +732,22 @@ public static class RenderSnapshot
     private static void ApplyLiveEnv(ViewerSession s, ViewState v, long now)
     {
         System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
-        v.MapOpen = Environment.GetEnvironmentVariable("SNAP_MAP") == "1";
-        string z = Environment.GetEnvironmentVariable("SNAP_MAPZOOM"); if (!string.IsNullOrEmpty(z)) v.MapZoom = float.Parse(z, ci);
-        string mc = Environment.GetEnvironmentVariable("SNAP_MAPCAM"); if (!string.IsNullOrEmpty(mc)) { string[] p = mc.Split(','); v.MapCx = float.Parse(p[0], ci); v.MapCy = float.Parse(p[1], ci); }
-        string lg = Environment.GetEnvironmentVariable("SNAP_LOG"); if (!string.IsNullOrEmpty(lg)) { v.LogMode = 1; v.LogTabSel = (GameViewer.Core.Logic.LogTab)int.Parse(lg); }
-        string intro = Environment.GetEnvironmentVariable("SNAP_INTRO"); if (!string.IsNullOrEmpty(intro)) { v.IntroStartMs = now - long.Parse(intro); v.IntroBanner = true; }
-        string tipn = Environment.GetEnvironmentVariable("SNAP_TIP");
+        v.MapOpen = global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_MAP");
+        string z = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_MAPZOOM"); if (!string.IsNullOrEmpty(z)) v.MapZoom = float.Parse(z, ci);
+        string mc = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_MAPCAM"); if (!string.IsNullOrEmpty(mc)) { string[] p = mc.Split(','); v.MapCx = float.Parse(p[0], ci); v.MapCy = float.Parse(p[1], ci); }
+        string lg = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_LOG"); if (!string.IsNullOrEmpty(lg)) { v.LogMode = 1; v.LogTabSel = (GameViewer.Core.Logic.LogTab)int.Parse(lg); }
+        string intro = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_INTRO"); if (!string.IsNullOrEmpty(intro)) { v.IntroStartMs = now - long.Parse(intro); v.IntroBanner = true; }
+        string tipn = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_TIP");
         if (!string.IsNullOrEmpty(tipn))
         {
             RectangleF tr = HudRenderer.SkillSlotRect(v, s.MySkills.Count, int.Parse(tipn));
             v.HasMouse = true; v.MouseX = (int)(tr.X + tr.Width / 2); v.MouseY = (int)(tr.Y + tr.Height / 2);
         }
-        if (Environment.GetEnvironmentVariable("SNAP_BGM") == "1") v.BgmLabel = "숲 (전투)";
-        string fbp = Environment.GetEnvironmentVariable("SNAP_FEEDBACK"); if (!string.IsNullOrEmpty(fbp)) v.Settings.FeedbackPercent = int.Parse(fbp);
-        string q = Environment.GetEnvironmentVariable("SNAP_QUALITY"); if (!string.IsNullOrEmpty(q)) v.Settings.Quality = (GameViewer.Core.Logic.GfxQuality)int.Parse(q);
-        if (Environment.GetEnvironmentVariable("SNAP_NOFPS") == "1") v.Settings.ShowFps = false;
-        if (Environment.GetEnvironmentVariable("SNAP_FX") == "1" && s.World.Self != null)
+        if (global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_BGM")) v.BgmLabel = "숲 (전투)";
+        string fbp = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_FEEDBACK"); if (!string.IsNullOrEmpty(fbp)) v.Settings.FeedbackPercent = int.Parse(fbp);
+        string q = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_QUALITY"); if (!string.IsNullOrEmpty(q)) v.Settings.Quality = (GameViewer.Core.Logic.GfxQuality)int.Parse(q);
+        if (global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_NOFPS")) v.Settings.ShowFps = false;
+        if (global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_FX") && s.World.Self != null)
         {
             if (s.World.Combo.Active(now) < 2) for (int i = 0; i < 14; ++i) s.World.Combo.Hit(now - 900 + i * 50, 120 + i * 13);
             Entity me = s.World.Self;
@@ -815,7 +815,7 @@ public static class RenderSnapshot
     }
 
     /// <summary>SNAP_ZONE=2 로 사막 존을 그려 본다.</summary>
-    private static uint EnvZone() { uint z; return uint.TryParse(Environment.GetEnvironmentVariable("SNAP_ZONE"), out z) && z > 0 ? z : 1u; }
+    private static uint EnvZone() { uint z; return uint.TryParse(global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_ZONE"), out z) && z > 0 ? z : 1u; }
 
     private static int Bench(string dataDir, int frames)
     {
@@ -868,7 +868,7 @@ public static class RenderSnapshot
         if (boss == null) { Console.WriteLine("no boss"); return 1; }
         float bx, by; boss.PosAt(now, out bx, out by);
         string[] labels = { "entrance 0.25", "entrance 0.55", "entrance 0.85", "phase 0.2", "phase 0.45", "phase 0.75", "death 0.12", "death 0.35", "death 0.7" };
-        string tplEnv = Environment.GetEnvironmentVariable("SNAP_BOSSTPL");      // 지정하면 그 몬스터 템플릿으로 보스를 그리고, 아래 세 칸은 착지 직후/균열/평상시로 바꾼다
+        string tplEnv = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_BOSSTPL");      // 지정하면 그 몬스터 템플릿으로 보스를 그리고, 아래 세 칸은 착지 직후/균열/평상시로 바꾼다
         bool landMode = !string.IsNullOrEmpty(tplEnv);
         if (landMode) { boss.TemplateId = uint.Parse(tplEnv); labels[6] = "landing +150ms"; labels[7] = "cracks +550ms"; labels[8] = "idle (rune)"; }
         int W = 640, Hh = 400;
@@ -1047,7 +1047,7 @@ public static class RenderSnapshot
 
     private static string AssetsDir()
     {
-        string d = Environment.GetEnvironmentVariable("SNAP_ASSETS");
+        string d = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_ASSETS");
         return string.IsNullOrEmpty(d) ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets") : d;
     }
 
@@ -1409,10 +1409,10 @@ public static class RenderSnapshot
         ViewerSession s = new ViewerSession(cfg, data);
         DemoDirector demo = new DemoDirector(s);
         AutoPilot pilot = new AutoPilot(s);
-        long now = 100000 + long.Parse(Environment.GetEnvironmentVariable("SNAP_T0") ?? "0");       // 날씨/낮밤 장면을 고르기 위한 시계 오프셋(ms)
+        long now = 100000 + long.Parse(global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_T0") ?? "0");       // 날씨/낮밤 장면을 고르기 위한 시계 오프셋(ms)
         demo.Start(now);
         pilot.SetAuto(true);
-        bool bossMode = Environment.GetEnvironmentVariable("SNAP_BOSS") == "1";      // 내 영웅도 보스를 추적
+        bool bossMode = global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_BOSS");      // 내 영웅도 보스를 추적
 
         double[] shots = new double[Math.Max(1, args.Length - 2)];
         if (args.Length > 2) for (int i = 2; i < args.Length; ++i) shots[i - 2] = double.Parse(args[i]); else shots[0] = 6;
@@ -1433,10 +1433,10 @@ public static class RenderSnapshot
                     foreach (Entity be in s.World.Entities.Values)
                         if (be.IsBoss && !be.Dead && pilot.TargetId != be.Id) pilot.ChaseTarget(be.Id);
                 if (s.SelfPos(now, out sx, out sy)) { v.CamX = sx; v.CamY = sy; }
-                string cam = Environment.GetEnvironmentVariable("SNAP_CAM");        // "x,y" 이면 카메라를 그 월드 좌표에 고정
+                string cam = global::Game.Configuration.FeatureJson.Text("RenderSnapshot.Features.json", "SNAP_CAM");        // "x,y" 이면 카메라를 그 월드 좌표에 고정
                 if (!string.IsNullOrEmpty(cam)) { string[] cp = cam.Split(','); v.CamX = float.Parse(cp[0], System.Globalization.CultureInfo.InvariantCulture); v.CamY = float.Parse(cp[1], System.Globalization.CultureInfo.InvariantCulture); }
                 v.SelectedId = pilot.TargetId;
-                v.HeroSelectOpen = Environment.GetEnvironmentVariable("SNAP_HEROSEL") == "1";       // 영웅 선택 창을 띄운 장면
+                v.HeroSelectOpen = global::Game.Configuration.FeatureJson.Flag("RenderSnapshot.Features.json", "SNAP_HEROSEL");       // 영웅 선택 창을 띄운 장면
                 ApplyLiveEnv(s, v, now);
                 if (now - start >= (long)(shots[next] * 1000))
                 {

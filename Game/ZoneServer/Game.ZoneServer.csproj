@@ -19,4 +19,7 @@
     <ProjectReference Include="../../Library/Core/Util/Core.Util.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="ZoneServer.Features.json" Link="ZoneServer.Features.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -34,6 +34,7 @@ public sealed class GatewayOptions
     public Game.Persistence.IAccountStore? AccountStore;   // 직접 넘기는 계정 저장소(테스트용). 있으면 MySQL/메모리보다 우선
     public string ZoneAuthSecret = "";                     // 존 서버 연결 인증 비밀(16자 이상). 비우면 인증 없이 등록을 받는다 — 존 포트(ZonePort)를 내부망/루프백으로 격리했을 때만 그렇게 둔다. 존 서버의 AuthSecret 과 같아야 한다. 설정 파일에는 평문이라 파일 권한을 잠가야 한다
     public int ClientIdleTimeoutMs = 300_000;              // 클라이언트 연결이 이 시간 동안 아무것도 보내지 않거나 불완전한 패킷을 완성하지 못하면 끊는다(연결만 열어 두는 연결이 세션 수를 채우지 못하게). 0이면 사용 안 함. 존 안에서는 클라이언트가 핑을 보내므로 로그인/캐릭터 선택 화면에서 이 시간 넘게 가만히 있는 경우만 해당한다
+    public bool SingleAccountSession = false; // Explicit per-instance override for tests and embedded hosts.
     public bool ProductionMode = false; // Explicit opt-in; rejects unsafe development settings.
     public bool AdminCommands = false;                     // 클라이언트 관리 창의 서버 목록 보기(Gateway 설정과 연결된 존 서버의 주소/상태, ServerListPackets.cs). 주소가 드러나므로 운영 서버에서는 끈다
     public uint ClientMaxSendQueueBytes = 1024 * 1024;     // 클라이언트 세션당 송신 대기 한도. 넘으면 끊는다(응답 없는 클라이언트가 메모리를 쌓지 못하게). 0이면 무제한

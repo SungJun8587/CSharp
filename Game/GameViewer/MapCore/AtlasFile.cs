@@ -10,6 +10,7 @@ namespace Game.MapCore;
 
 public sealed class AtlasRect
 {
+    public int Page { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
     public int W { get; set; }
@@ -19,13 +20,15 @@ public sealed class AtlasRect
 public sealed class AtlasFile
 {
     public string Image { get; set; } = "";
+    // Page 0 is Image; page 1..N indexes AdditionalImages.
+    public List<string> AdditionalImages { get; set; } = new();
     public Dictionary<string, AtlasRect> Sprites { get; set; } = new();
 
     /// <summary>스프라이트의 텍스처 좌표(0..1, 왼쪽 위 원점). 없는 이름이면 false.</summary>
     public bool TryGetUv(string name, int texW, int texH, out float u0, out float v0, out float u1, out float v1)
     {
         u0 = v0 = u1 = v1 = 0f;
-        if (texW <= 0 || texH <= 0 || !Sprites.TryGetValue(name, out AtlasRect? r)) return false;
+        if (texW <= 0 || texH <= 0 || !Sprites.TryGetValue(name, out AtlasRect? r) || r == null || r.Page != 0) return false;
         u0 = (float)r.X / texW; v0 = (float)r.Y / texH; u1 = (float)(r.X + r.W) / texW; v1 = (float)(r.Y + r.H) / texH;
         return true;
     }
@@ -33,12 +36,20 @@ public sealed class AtlasFile
     /// <summary>그림 안에 들어가지 않는 칸이나 크기 0 칸이 있으면 사유를 돌려준다.</summary>
     public string? Validate(int texW, int texH)
     {
-        if (string.IsNullOrEmpty(Image)) return "Image is empty";
-        foreach (KeyValuePair<string, AtlasRect> kv in Sprites)
+        if (AdditionalImages == null || AdditionalImages.Count != 0) return "Multi-page atlas requires a page-aware reader";
+        return ValidatePages(new[] { (texW, texH) });
+    }
+
+    public string? ValidatePages(IReadOnlyList<(int W, int H)> sizes)
+    {
+        if (string.IsNullOrWhiteSpace(Image) || AdditionalImages == null || Sprites == null) return "Invalid atlas metadata";
+        if (sizes.Count != 1 + AdditionalImages.Count) return "Atlas page count mismatch";
+        foreach (var kv in Sprites)
         {
             AtlasRect r = kv.Value;
-            if (r.W <= 0 || r.H <= 0) return "sprite '" + kv.Key + "' has no size";
-            if (r.X < 0 || r.Y < 0 || r.X + r.W > texW || r.Y + r.H > texH) return "sprite '" + kv.Key + "' is outside the image";
+            if (r == null || r.Page < 0 || r.Page >= sizes.Count) return "Invalid page: " + kv.Key;
+            var size = sizes[r.Page];
+            if (r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || (long)r.X + r.W > size.W || (long)r.Y + r.H > size.H) return "Invalid sprite bounds: " + kv.Key;
         }
         return null;
     }

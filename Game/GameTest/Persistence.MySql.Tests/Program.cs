@@ -1,4 +1,4 @@
-// MySqlPlayerStore 통합 시험(실제 MySQL 필요).
+﻿// MySqlPlayerStore 통합 시험(실제 MySQL 필요).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,7 +30,7 @@ public static class Program
         if (string.IsNullOrEmpty(cs))
         {
             Console.WriteLine("CORE_DATA_TEST_DB 가 없어 시험을 건너뜁니다.");
-            return 0;
+            return 2;
         }
         try { await Run(cs); }
         catch (Exception e) { ++s_fail; Console.WriteLine("  FAIL (exception): " + e); }
@@ -97,8 +97,8 @@ public static class Program
                 Console.WriteLine("  FAIL: refusing to run, database '" + name + "' does not look like a test database (name must contain 'test')");
                 return;
             }
-            foreach (string t in new[] { "player_ownership", "player_save_version", "player_items", "player_currency", "player_skill", "players", "schema_version" })
-                await Exec(c, "DROP TABLE IF EXISTS `" + t + "`");
+            if (await Scalar(c, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()") != 0)
+                throw new InvalidOperationException("Use a new, empty, dedicated test database. Existing objects will not be deleted.");
         }
 
         // Explicit retry contract: the injected transient error happens after a read.
@@ -134,6 +134,23 @@ public static class Program
         Check(await MigrationRunner.MigrateAsync(admin, schemaDir, CancellationToken.None) == 0, "real schema scripts are idempotent");
 
         using MySqlPlayerStore store = new MySqlPlayerStore(cs);
+        Guid producer = Guid.NewGuid(), instance = Guid.NewGuid();
+        var firstProducer = await store.AdvanceProducerAsync(producer, 0, instance, CancellationToken.None);
+        Check(firstProducer != null && firstProducer.InstanceEpoch == 1, "producer provision");
+        Check(firstProducer != null && await store.AdvanceProducerAsync(producer, 0, instance, CancellationToken.None) == firstProducer, "producer provision replay");
+        using (var registry = new MySqlPlayerStore(cs))
+        {
+            var rotations = await Task.WhenAll(
+                store.AdvanceProducerAsync(producer, 1, Guid.NewGuid(), CancellationToken.None),
+                registry.AdvanceProducerAsync(producer, 1, Guid.NewGuid(), CancellationToken.None));
+            Check(rotations.Count(x => x != null) == 1, "producer CAS race single winner");
+            var current = rotations.First(x => x != null)!;
+            Check(await registry.IsCurrentProducerAsync(current, CancellationToken.None), "producer survives store restart");
+            Check(firstProducer != null && !await registry.IsCurrentProducerAsync(firstProducer, CancellationToken.None), "old producer no longer current");
+            Check(await registry.AdvanceProducerAsync(producer, 1, current.InstanceId, CancellationToken.None) == current, "rotation replay");
+            Check(!await registry.IsCurrentProducerAsync(current with { InstanceId = Guid.NewGuid() }, CancellationToken.None), "wrong instance rejected");
+        }
+
         Check(await store.LoadAsync(424242, CancellationToken.None) == null, "unknown character loads as null");
 
         // 저장 -> 읽기
@@ -272,6 +289,8 @@ public static class Program
         Check(await other.ReserveAsync(9001, 0, 0, loser, CancellationToken.None) == null, "different reservation retry rejected");
         Check(!await store.TransitionAsync(9001, 1, 0, loser, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "wrong transfer rejected");
         Check(await store.TransitionAsync(9001, 1, 0, winner, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "reserved to restoring");
+        Check(await other.TransitionAsync(9001, 1, 0, winner, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "exact restoring retry");
+        Check(!await other.TransitionAsync(9001, 1, 0, loser, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, CancellationToken.None), "foreign restoring retry rejected");
         Check(await other.ReserveAsync(9001, 0, 0, winner, CancellationToken.None) == null, "exposed reservation cannot be retried");
         Check(await other.TryAcquireOwnershipAsync(9001, 1, 0, CancellationToken.None) == null, "legacy claim blocked");
         Check(await other.SaveWithResultAsync(Make(9001, 1), CancellationToken.None) == PlayerSaveResult.InvalidOwnership, "legacy save blocked");
@@ -283,20 +302,49 @@ public static class Program
         owned.Interim = true;
         Check(await store.SaveOwnedAsync(owned, loser, false, ct) == PlayerSaveResult.InvalidOwnership, "wrong transfer save rejected");
         Check(await store.SaveOwnedAsync(owned, winner, false, ct) == PlayerSaveResult.Applied, "owned interim saved");
+        Check(!await other.TransitionAsync(9001, 1, 0, winner, PlayerOwnershipPhase.Restoring, PlayerOwnershipPhase.Active, ct), "activation retry with stale revision rejected");
         Check(await store.TransitionAsync(9001, 1, 1, winner, PlayerOwnershipPhase.Active, PlayerOwnershipPhase.Releasing, ct), "begin release");
+        Check(await other.TransitionAsync(9001, 1, 1, winner, PlayerOwnershipPhase.Active, PlayerOwnershipPhase.Releasing, ct), "exact release transition retry");
         owned.Interim = false;
         Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.StaleVersion, "final must advance revision");
         owned.SaveRevision = 2;
         owned.Hp = 700;
         Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.Applied, "atomic final release");
         Check(await other.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.DuplicateVersion, "final retry");
+        using (var restarted = new MySqlPlayerStore(cs))
+        {
+            Check(await restarted.HasCommittedFinalAsync(owned, winner, ct), "receipt survives store restart");
+            Check(await restarted.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.DuplicateVersion, "restart exact retry");
+            PlayerState changed = PlayerStateCopy.Clone(owned);
+            changed.Hp++;
+            Check(!await restarted.HasCommittedFinalAsync(changed, winner, ct), "changed payload receipt rejected");
+            Check(await restarted.SaveOwnedAsync(changed, winner, true, ct) == PlayerSaveResult.InvalidOwnership, "changed payload retry rejected");
+            Check(!await restarted.HasCommittedFinalAsync(owned, loser, ct), "wrong transfer receipt rejected");
+        }
         PlayerState? finalState = await other.LoadAsync(9001, ct);
         Check(finalState != null && finalState.Hp == 700 && finalState.SaveRevision == 2, "final payload committed");
         Check(await other.ReserveAsync(9001, 1, 2, Guid.NewGuid(), ct) == 2UL, "released owner can reserve next epoch");
         Check(await store.SaveOwnedAsync(owned, winner, true, ct) == PlayerSaveResult.InvalidOwnership, "old final fenced");
+        Check(await other.HasCommittedFinalAsync(owned, winner, ct), "historical receipt remains after next epoch");
 
-        foreach (string t in new[] { "player_ownership", "player_save_version", "player_items", "player_currency", "player_skill", "players", "schema_version" })
-            await using (MySqlConnection c = await admin.OpenAsync(CancellationToken.None))
-                await Exec(c, "DROP TABLE IF EXISTS `" + t + "`");
+        await store.SaveAsync(Make(9002, 500), ct);
+        Check(await store.BootstrapReleasedAsync(9002, ct), "fenced bootstrap");
+        var producerA = (await store.AdvanceProducerAsync(Guid.NewGuid(), 0, Guid.NewGuid(), ct))!;
+        Guid fencedTransfer = Guid.NewGuid();
+        Check(await store.ReserveAsync(9002, 0, 0, fencedTransfer, producerA, ct) == 1UL, "fenced reserve");
+        Check(!await other.TransitionAsync(9002, 1, 0, fencedTransfer, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, ct), "legacy transition blocked");
+        Check(await store.TransitionAsync(9002, 1, 0, fencedTransfer, PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring, producerA, ct), "fenced restore");
+        Check(await store.TransitionAsync(9002, 1, 0, fencedTransfer, PlayerOwnershipPhase.Restoring, PlayerOwnershipPhase.Active, producerA, ct), "fenced activate");
+        var fenced = Make(9002, 600);
+        fenced.OwnershipEpoch = 1; fenced.SaveRevision = 1; fenced.Interim = true;
+        Check(await store.SaveOwnedAsync(fenced, fencedTransfer, false, ct) == PlayerSaveResult.InvalidOwnership, "legacy owned save blocked");
+        Check(await store.SaveOwnedAsync(fenced, fencedTransfer, false, producerA, ct) == PlayerSaveResult.Applied, "current producer save");
+        var producerB = (await other.AdvanceProducerAsync(producerA.ServerId, 1, Guid.NewGuid(), ct))!;
+        fenced.SaveRevision = 2; fenced.Hp = 999;
+        Check(await store.SaveOwnedAsync(fenced, fencedTransfer, false, producerA, ct) == PlayerSaveResult.InvalidOwnership, "stale producer blocked");
+        Check(await other.SaveOwnedAsync(fenced, fencedTransfer, false, producerB, ct) == PlayerSaveResult.InvalidOwnership, "new producer cannot inherit active ownership");
+        Check((await other.LoadAsync(9002, ct))?.Hp == 600, "fenced payload unchanged");
+
+        // Keep the dedicated database for inspection. A subsequent run requires a fresh database.
     }
 }

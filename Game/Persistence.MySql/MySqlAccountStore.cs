@@ -17,14 +17,16 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
+    private readonly bool _initializeOwnership;
 
-    public MySqlAccountStore(string connectionString) : this(new MySqlDb(connectionString, name: "game"), true) { }
+    public MySqlAccountStore(string connectionString, bool initializeOwnership = false) : this(new MySqlDb(connectionString, name: "game"), true, initializeOwnership) { }
 
     /// <summary>이미 만든 MySqlDb 를 쓴다(캐릭터 상태 저장소와 연결 풀을 나눠 쓸 때). ownsDb 가 true 면 Dispose 에서 DB 도 닫는다.</summary>
-    public MySqlAccountStore(MySqlDb db, bool ownsDb = false)
+    public MySqlAccountStore(MySqlDb db, bool ownsDb = false, bool initializeOwnership = false)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _ownsDb = ownsDb;
+        _initializeOwnership = initializeOwnership;
     }
 
     public void Dispose()
@@ -122,17 +124,28 @@ public sealed class MySqlAccountStore : IAccountStore, IDisposable
             long count = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
                 "SELECT COUNT(*) FROM characters WHERE account_id = @Id", new { Id = accountId }, tx, cancellationToken: t)).ConfigureAwait(false);
             if (count >= maxChars) { outcome = new CreateCharacterOutcome(AccountResult.CharLimit); return; }
+            ulong id;
             try
             {
-                ulong id = await conn.ExecuteScalarAsync<ulong>(new CommandDefinition(
+                id = await conn.ExecuteScalarAsync<ulong>(new CommandDefinition(
                     "INSERT INTO characters (account_id, name, hero_id) VALUES (@Acc, @Name, @Hero); SELECT LAST_INSERT_ID();",
                     new { Acc = accountId, Name = name, Hero = heroId }, tx, cancellationToken: t)).ConfigureAwait(false);
-                outcome = new CreateCharacterOutcome(AccountResult.Ok, new CharacterInfo { CharId = id, AccountId = accountId, Name = name, HeroId = heroId, Level = 1 });
             }
             catch (MySqlException e) when (e.Number == DbErrors.DuplicateEntry)
             {
                 outcome = new CreateCharacterOutcome(AccountResult.CharNameTaken);
+                return;
             }
+            if (id == 0) throw new InvalidOperationException("Invalid character identity.");
+            if (_initializeOwnership)
+            {
+                var initial = new { CharId = id, HeroId = heroId, TransferId = Guid.NewGuid().ToString("N") };
+                // Do not catch duplicate errors here: any initialization failure must roll back character creation.
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO players (char_id, hero_id, level) VALUES (@CharId, @HeroId, 1)", initial, tx, cancellationToken: t)).ConfigureAwait(false);
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id, ownership_epoch, save_revision) VALUES (@CharId, 0, 0)", initial, tx, cancellationToken: t)).ConfigureAwait(false);
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_ownership (char_id, ownership_epoch, transfer_id, phase) VALUES (@CharId, 0, @TransferId, 0)", initial, tx, cancellationToken: t)).ConfigureAwait(false);
+            }
+            outcome = new CreateCharacterOutcome(AccountResult.Ok, new CharacterInfo { CharId = id, AccountId = accountId, Name = name, HeroId = heroId, Level = 1 });
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
         return outcome;
     }

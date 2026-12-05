@@ -1,0 +1,3 @@
+# Offline ownership recovery manager
+
+Apply after Stage8A verification cumulative and postcommit fence patches. Use a dedicated MySqlPlayerStore only after stopping and fencing all producers, replaying journals and backing up the database. The confirmation string is an operator attestation, not a fence. No server startup or live recovery integration is enabled. RecoverOfflineAsync requires the exact Active/Releasing snapshot and OFFLINE_CHECKPOINT_LOSS_ACCEPTED. The transaction locks the save version before changing ownership phase; player data and version are unchanged. AlreadyReleased means the observed identity matches, not proof of which operation released it. Unsaved progress can be lost. Build and database tests have not been run.

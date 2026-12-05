@@ -1,0 +1,18 @@
+{
+    "Session":  {
+                    "Namespace":  null,
+                    "SingleAccountSession":  false
+                },
+    "World":  {
+                  "EnableAccountClaims":  false,
+                  "Endpoint":  null,
+                  "Id":  null,
+                  "Key":  null,
+                  "StagingZoneEndpoint":  null
+              },
+    "Account":  {
+                    "TicketOnly":  false,
+                    "GatewayKey":  "JoOu0BplcQ6R2UgY8S/a2DYoMO5TqraMwiYoLE/RnFI=",
+                    "Endpoint":  "https://localhost:7443"
+                }
+}

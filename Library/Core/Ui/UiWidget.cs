@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // UiWidget.cs : 위젯 기반 클래스, 창(UiWindow), 툴팁/끌어놓기 자료형.
 // 좌표 규칙: 위젯의 Bounds 는 부모 왼쪽 위 기준이고, 포인터/그리기는 화면 절대 좌표를 쓴다(AbsBounds).
 // 입력 이벤트는 가장 깊은 위젯부터 부모 쪽으로 올라가며 true 를 돌려준 위젯이 처리한 것으로 본다(누른 위젯이 놓을 때까지 포인터를 붙잡는다).
@@ -53,7 +53,8 @@ namespace Core.Ui
         public object Tag;
         private readonly List<UiWidget> _kids = new List<UiWidget>();
 
-        public IList<UiWidget> Children { get { return _kids.AsReadOnly(); } }
+        private IList<UiWidget> _children;
+        public IList<UiWidget> Children { get { return _children ??= _kids.AsReadOnly(); } }
 
         public T Add<T>(T w) where T : UiWidget
         {

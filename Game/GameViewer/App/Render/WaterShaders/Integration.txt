@@ -1,0 +1,7 @@
+Experimental opt-in: GAMEVIEWER_GPU_WATER=1. Embedded shaders in WaterGpuOverlay.cs; isolated WGL FBO, capped half-resolution readback, premultiplied bitmap composited before objects. CPU fallback on GL failure. No actual reflection/refraction. Windows build and GPU execution untested.
+
+EQ5: weather-dependent procedural normals, glints, tint and foam; CPU fallback weather response. No scene color/depth sampling or actual reflection/refraction.
+
+EQ5-2: reuse aligned overlay for 33 ms (High) or 50 ms (Medium); invalidate on viewport/world rect/quality changes or weather delta >= 0.02. Uniform locations cached per program. Readback remains on refresh. No shared FBO.
+
+EQ5-4: stylized Fresnel and procedural sky tint, shoreline tint proxy and wave-distorted foam. No scene texture, true depth, object reflection or refraction. Existing isolated context and readback remain.

@@ -104,7 +104,7 @@ internal static class GatewayTests
         Program.Check("틀린 비밀번호", a.Auth(AccountPacketType.LoginReq, () => Cred(AccountPacketType.LoginReq, "alice_01", "wrongpass")).Result == AccountResult.BadCredentials);
         GwAuthRes login = a.Auth(AccountPacketType.LoginReq, () => Cred(AccountPacketType.LoginReq, "alice_01", "password1"));
         Program.Check("로그인 성공 + 토큰", login.Result == AccountResult.Ok && login.AccountId == reg.AccountId && login.Token.Length > 20 && login.ExpiresInSec > 0);
-        Program.Check("이미 로그인한 연결에서 다른 계정 로그인은 거부", a.Auth(AccountPacketType.RegisterReq, () => Cred(AccountPacketType.RegisterReq, "bobby_1", "password1")).Result == AccountResult.Ok
+        Program.Check("이미 로그인한 연결에서 다른 계정 로그인은 거부", a.Auth(AccountPacketType.RegisterReq, () => Cred(AccountPacketType.RegisterReq, "bobby_1", "password1")).Result == AccountResult.AlreadyAuthenticated
             && a.Auth(AccountPacketType.LoginReq, () => Cred(AccountPacketType.LoginReq, "bobby_1", "password1")).Result == AccountResult.AlreadyAuthenticated);
 
         Program.Check("캐릭터 만들기 성공", Create(a, "용사", 1) is { Result: AccountResult.Ok } c1 && c1.Char.CharId >= InMemoryAccountStore.FirstCharId && c1.Char.Name == "용사" && c1.Char.HeroId == 1);
@@ -122,6 +122,7 @@ internal static class GatewayTests
 
         // 다른 계정(두 번째 연결)은 남의 캐릭터로 로그인할 수 없다
         TestClient b = Connect();
+        Program.Check("다른 계정 가입", b.Auth(AccountPacketType.RegisterReq, () => Cred(AccountPacketType.RegisterReq, "bobby_1", "password1")).Result == AccountResult.Ok);
         b.Auth(AccountPacketType.LoginReq, () => Cred(AccountPacketType.LoginReq, "bobby_1", "password1"));
         Program.Check("남의 캐릭터로 로그인 거부", Login(b, mine)?.Reason == (byte)GatewayResult.InvalidCharId);
         Program.Check("존재하지 않는 캐릭터/0 로그인 거부", Login(b, 10_000_099_999UL)?.Reason == (byte)GatewayResult.InvalidCharId && Login(b, 0)?.Reason == (byte)GatewayResult.InvalidCharId);

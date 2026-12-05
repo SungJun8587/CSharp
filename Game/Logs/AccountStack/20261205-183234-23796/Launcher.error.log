@@ -1,0 +1,10 @@
+﻿2026-12-05 18:32:34 WARNING: Zone 3 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 4 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 5 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 6 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 7 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 8 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 9 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: Zone 10 has no spawn rows in Spawn.json.
+2026-12-05 18:32:34 WARNING: AdminCommands enabled; local development only.
+2026-12-05 18:32:35 Launcher failed: Port already in use: localhost:7443. Stop existing stack before launching again.

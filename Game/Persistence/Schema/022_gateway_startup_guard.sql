@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS gateway_startup_guard (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    claimed_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB;

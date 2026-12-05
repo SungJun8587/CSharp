@@ -15,6 +15,7 @@ public sealed class ZonePlayer : ZoneEntity
     private readonly Dictionary<uint, ulong> _skillReadyMs = new Dictionary<uint, ulong>();
     private readonly Dictionary<ulong, ulong> _itemReadyMs = new Dictionary<ulong, ulong>();
     private bool _leaving;
+    internal Game.ZoneCommon.ZoneOwnedEnterAck? OwnedEntryReceipt { get; set; }
     internal ulong OwnershipEpoch { get; set; }
     internal System.Guid TransferId { get; set; }
     internal ulong SaveRevision { get; set; }

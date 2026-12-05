@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using GameViewer.Core.Data;
 using GameViewer.Core.World;
+using GameViewer.Core.Protocol;
 
 namespace GameViewer.Core.Logic
 {
@@ -56,6 +57,7 @@ namespace GameViewer.Core.Logic
             _path = null; _pi = 0; _goalX = float.NaN; _goalY = float.NaN; BossId = 0; BossName = "";
             Npc = null; Caption = ""; HasSpot = false; IsPlace = false; Distance = 0f; StartDistance = 0f; AtSpawn = false; LastEnd = RushStep.None;
             _seenCorrect = _s.World.LastCorrectMs;
+            _stuckN = 0; _detour = false; _lastCorrMs = -100000; _correctionCount = 0; _sentX = _sentY = float.NaN;
         }
 
         /// <summary>NPC 에게 간다(보스 돌진과 같은 이동/취소/위험 규칙). 길은 RoutePlanner 로 돌아가고 NpcLogic.TalkRange 안에 들면 Arrived.</summary>
@@ -74,7 +76,7 @@ namespace GameViewer.Core.Logic
 
         public const float SpotArrive = 3.0f;
 
-        private float _lastCorrX, _lastCorrY; private long _lastCorrMs; private int _stuckN; private bool _detour;      // 같은 자리에서 위치 보정이 되풀이되는지 세어 둔다
+        private float _lastCorrX, _lastCorrY; private long _lastCorrMs; private int _stuckN; private bool _detour; private int _correctionCount; private float _sentX, _sentY;      // 같은 자리에서 위치 보정이 되풀이되는지 세어 둔다
 
         public void Cancel() { if (Active) LastEnd = RushStep.Cancelled; Active = false; _path = null; }
 
@@ -159,7 +161,20 @@ namespace GameViewer.Core.Logic
             bool corrected = w.LastCorrectMs != _seenCorrect;     // 서버가 막아서 위치를 고쳤다 -> 경로를 다시 짠다
             if (corrected)
             {
-                _seenCorrect = w.LastCorrectMs; _path = null;
+                _seenCorrect = w.LastCorrectMs; _path = null; _pi = 0;
+                _replanAfter = now + 250; _nextSend = now + 250;
+                sx = w.LastCorrectX; sy = w.LastCorrectY;
+                if (w.LastCorrectReason == CorrectPosReason.Blocked || w.LastCorrectReason == CorrectPosReason.PositionMismatch)
+                {
+                    if (++_correctionCount >= 8) { End(RushStep.TimedOut); _s.StopMoving(now); return RushStep.TimedOut; }
+                }
+                if (w.LastCorrectReason == CorrectPosReason.Teleported)
+                {
+                    _correctionCount = 0; _stuckN = 0; _detour = false;
+                    _progressMs = now; _bestDist = float.MaxValue;
+                    _lastCorrMs = -100000; _sentX = _sentY = float.NaN;
+                    return RushStep.Moving;
+                }
                 float cdx = sx - _lastCorrX, cdy = sy - _lastCorrY;
                 _stuckN = (cdx * cdx + cdy * cdy < 2.25f && now - _lastCorrMs < 4000) ? _stuckN + 1 : 0;
                 _lastCorrX = sx; _lastCorrY = sy; _lastCorrMs = now;
@@ -170,16 +185,23 @@ namespace GameViewer.Core.Logic
             {
                 Plan(sx, sy, gx, gy);
                 _goalX = gx; _goalY = gy; _replanAfter = now + 400;
+                if (_path == null || _path.Count == 0) { End(RushStep.TimedOut); if (w.Self.Moving) _s.StopMoving(now); return RushStep.TimedOut; }
             }
 
-            float mx = gx, my = gy;                               // 경로가 없으면(길을 못 찾음) 그냥 곧장
+            if (_path == null || _path.Count == 0) return RushStep.Moving;
+            float mx = gx, my = gy;
             if (_path != null && _path.Count > 0)
             {
                 while (_pi < _path.Count - 1 && WaypointSkips(sx, sy, _path[_pi].X, _path[_pi].Y)) { ++_pi; _nextSend = 0; }
                 mx = _path[_pi].X; my = _path[_pi].Y;
                 if (_pi == _path.Count - 1) { mx = _path[_pi].X; my = _path[_pi].Y; }
             }
-            if (now >= _nextSend && _s.MoveTo(mx, my, now, true)) _nextSend = now + 300;
+            if (WaypointSkips(sx, sy, mx, my)) { End(RushStep.TimedOut); if (w.Self.Moving) _s.StopMoving(now); return RushStep.TimedOut; }
+            if (now < _nextSend) return RushStep.Moving;
+            if (w.Self.Moving && Dist(mx, my, _sentX, _sentY) < 0.05f) return RushStep.Moving;
+            if (!_planner.CanTraverse(sx, sy, mx, my)) { _path = null; _replanAfter = now + 400; if (w.Self.Moving) _s.StopMoving(now); return RushStep.Moving; }
+            _nextSend = now + 500;
+            if (_s.MoveTo(mx, my, now, true)) { _sentX = mx; _sentY = my; }
             return RushStep.Moving;
         }
 
@@ -202,14 +224,13 @@ namespace GameViewer.Core.Logic
                 GameData d = _s.Data;
                 _planner = new RoutePlanner(d.Blocks, d.WorldMinX, d.WorldMinY, d.WorldMaxX, d.WorldMaxY); _planData = d;
             }
-            _path = _planner.FindSafe(sx, sy, gx, gy); _pi = 0;
+            _path = _planner.FindVerified(sx, sy, gx, gy); _pi = 0;
             RoutePoint dp;
-            if (_detour && _path != null && _path.Count > 0 && _planner.Detour(sx, sy, gx, gy, _path[0].X, _path[0].Y, out dp))
+            if (_detour && _planner.Detour(sx, sy, gx, gy, _sentX, _sentY, out dp) && _planner.CanTraverse(sx, sy, dp.X, dp.Y))
             {
-                List<RoutePoint> rest = _planner.FindSafe(dp.X, dp.Y, gx, gy);
+                List<RoutePoint> rest = _planner.FindVerified(dp.X, dp.Y, gx, gy);
                 List<RoutePoint> np = new List<RoutePoint>(); np.Add(dp);
-                if (rest != null) np.AddRange(rest);
-                _path = np; _stuckN = 0;
+                if (rest != null) { np.AddRange(rest); _path = np; }
             }
             _detour = false;          // 모퉁이에서 넉넉히 떨어진 길(서버 격자로 다시 확인한다)
         }

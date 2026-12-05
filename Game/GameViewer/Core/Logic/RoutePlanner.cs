@@ -139,6 +139,26 @@ namespace GameViewer.Core.Logic
             return _tight.FindCore(sx, sy, tx, ty);          // 넉넉한 길이 없으면(빽빽한 숲) 좁은 길이라도 찾는다. 길이 아주 없을 때만 null
         }
 
+        public bool CanTraverse(float sx, float sy, float tx, float ty)
+        {
+            if (!float.IsFinite(sx) || !float.IsFinite(sy) || !float.IsFinite(tx) || !float.IsFinite(ty)) return false;
+            if (sx < _minX || sy < _minY || sx >= _maxX || sy >= _maxY || tx < _minX || ty < _minY || tx >= _maxX || ty >= _maxY) return false;
+            if (_fine == null) BuildFine();
+            return FineFree(FX(tx), FY(ty)) && FineClearR(sx, sy, tx, ty);
+        }
+
+        public List<RoutePoint> FindVerified(float sx, float sy, float tx, float ty)
+        {
+            var path = FindSafe(sx, sy, tx, ty);
+            if (path == null) return null;
+            foreach (var pt in path)
+            {
+                if (!CanTraverse(sx, sy, pt.X, pt.Y)) return null;
+                sx = pt.X; sy = pt.Y;
+            }
+            return path;
+        }
+
         private List<RoutePoint> FindCore(float sx, float sy, float tx, float ty)
         {
             List<RoutePoint> res = new List<RoutePoint>();

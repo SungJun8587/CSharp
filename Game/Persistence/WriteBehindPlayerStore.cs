@@ -472,6 +472,37 @@ public sealed class WriteBehindPlayerStore : IDisposable
         }
     }
 
+    /// <summary>Load a committed restore payload for the exact unexposed reservation. Caller must serialize ownership transitions and fence producers.</summary>
+    public async Task<PlayerState?> LoadReservedRestoreAsync(PlayerOwnershipSnapshot reserved, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reserved);
+        if (reserved.CharId == 0 || reserved.OwnershipEpoch == 0 || reserved.SaveRevision != 0 || reserved.TransferId == Guid.Empty || reserved.Phase != PlayerOwnershipPhase.Reserved) throw new ArgumentException("Invalid restore reservation.");
+        if (await LoadOwnershipAsync(reserved.CharId, ct).ConfigureAwait(false) != reserved) return null;
+        PlayerState? state = await LoadCommittedAsync(reserved.CharId, ct).ConfigureAwait(false);
+        if (state == null || state.OwnershipEpoch != reserved.OwnershipEpoch || state.SaveRevision != 0) return null;
+        if (await LoadOwnershipAsync(reserved.CharId, ct).ConfigureAwait(false) != reserved) return null;
+        PlayerState restored = PlayerStateCopy.Clone(state);
+        restored.Interim = false;
+        return restored;
+    }
+
+    // Prepare a wire payload before committing Restoring. No gameplay authorization is granted.
+    // Caller must serialize admission, dispatch and shutdown; ambiguous delivery requires reconciliation.
+    public async Task<ZoneOwnedRestore?> PrepareOwnedRestoreAsync(PlayerOwnershipSnapshot reserved, int drainTimeoutMs, CancellationToken ct)
+    {
+        RejectObserverReentry();
+        if (drainTimeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(drainTimeoutMs));
+        PlayerState? state = await LoadReservedRestoreAsync(reserved, ct).ConfigureAwait(false);
+        if (state == null) return null;
+        ZoneOwnedRestore packet = new ZoneOwnedRestore { State = state, TransferId = reserved.TransferId };
+        // Validate serialization before changing durable metadata.
+        byte[] buffer = new byte[ZoneOwnedRestore.PacketSize];
+        if (packet.Write(buffer) != buffer.Length) throw new InvalidOperationException("Invalid restore packet size.");
+        PlayerOwnershipSnapshot? restoring = await TransitionDurableOwnershipAsync(reserved, PlayerOwnershipPhase.Restoring, drainTimeoutMs, ct).ConfigureAwait(false);
+        if (restoring == null) return null;
+        return packet;
+    }
+
     // Caller must fence producers and serialize transitions with admission and disposal.
     // A successful transition is DB metadata only, not proof of zone delivery.
     public async Task<PlayerOwnershipSnapshot?> TransitionDurableOwnershipAsync(PlayerOwnershipSnapshot expected, PlayerOwnershipPhase next, int drainTimeoutMs, CancellationToken ct)
@@ -499,6 +530,80 @@ public sealed class WriteBehindPlayerStore : IDisposable
             Volatile.Write(ref _durableFault, 1);
             throw;
         }
+    }
+
+    // Only for a reservation whose restore packet has never been attempted.
+    public Task<bool> ReleaseUndispatchedOwnershipAsync(PlayerOwnershipSnapshot reserved, CancellationToken ct)
+        => ReleaseUnadmittedOwnershipAsync(reserved, false, ct);
+
+    // Caller must have received an exact cancellation ACK and never attempted entry.
+    public Task<bool> ReleaseCancelledOwnershipAsync(PlayerOwnershipSnapshot reserved, CancellationToken ct)
+        => ReleaseUnadmittedOwnershipAsync(reserved, true, ct);
+
+    private async Task<bool> ReleaseUnadmittedOwnershipAsync(PlayerOwnershipSnapshot reserved, bool cancellationConfirmed, CancellationToken ct)
+    {
+        RejectObserverReentry();
+        if (reserved.Phase != PlayerOwnershipPhase.Reserved || reserved.SaveRevision != 0 || reserved.OwnershipEpoch == 0 || reserved.CharId == 0 || reserved.TransferId == Guid.Empty)
+            throw new ArgumentException("Invalid undispatched reservation.");
+        if (!SupportsDurableOwnership || IsFaulted || _inner is not IDurablePlayerOwnershipStore owned) return false;
+        if (!FlushCharacter(reserved.CharId, 2000)) return false;
+        try
+        {
+            var current = await LoadOwnershipAsync(reserved.CharId, ct).ConfigureAwait(false);
+            if (current == null || current != (reserved with { Phase = current.Phase })) return false;
+            if (current.Phase == PlayerOwnershipPhase.Released) return true;
+            if (current.Phase is not (PlayerOwnershipPhase.Reserved or PlayerOwnershipPhase.Restoring) && !(cancellationConfirmed && current.Phase == PlayerOwnershipPhase.Active)) return false;
+            if (!await owned.TransitionAsync(current.CharId, current.OwnershipEpoch, 0, current.TransferId, current.Phase, PlayerOwnershipPhase.Released, ct).ConfigureAwait(false)) return false;
+            return await LoadOwnershipAsync(current.CharId, ct).ConfigureAwait(false) == (current with { Phase = PlayerOwnershipPhase.Released });
+        }
+        catch
+        {
+            Volatile.Write(ref _durableFault, 1);
+            throw;
+        }
+    }
+
+    public bool SupportsFinalSaveReceipts => _inner is IFinalSaveReceiptStore;
+
+    // Read-only evidence; never clears a fault or authorizes a new owner.
+    public async Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, CancellationToken ct)
+    {
+        if (_inner is not IFinalSaveReceiptStore receipts || Volatile.Read(ref _disposed) != 0) return false;
+        PlayerState snapshot = PlayerStateCopy.Clone(state);
+        ct.ThrowIfCancellationRequested();
+        bool committed = await receipts.HasCommittedFinalAsync(snapshot, transferId, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return committed && Volatile.Read(ref _disposed) == 0;
+    }
+
+    // Caller must stop interim producers and serialize finalization for this transfer.
+    // A failed or cancelled operation is not proof that ownership was released.
+    public async Task<bool> FinalizeOwnedAsync(PlayerState state, Guid transferId, int drainTimeoutMs, CancellationToken ct)
+    {
+        RejectObserverReentry();
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || state.Interim || transferId == Guid.Empty) throw new ArgumentException("Invalid final snapshot.");
+        if (drainTimeoutMs < 0) throw new ArgumentOutOfRangeException(nameof(drainTimeoutMs));
+        if (!SupportsDurableOwnership) throw new NotSupportedException();
+        state = PlayerStateCopy.Clone(state);
+        ct.ThrowIfCancellationRequested();
+        if (!FlushCharacter(state.CharId, drainTimeoutMs)) return false;
+        var current = await LoadOwnershipAsync(state.CharId, ct).ConfigureAwait(false);
+        if (current == null || current.OwnershipEpoch != state.OwnershipEpoch || current.TransferId != transferId) return false;
+        if (current.Phase == PlayerOwnershipPhase.Released)
+            return current.SaveRevision == state.SaveRevision && await HasCommittedFinalAsync(state, transferId, ct).ConfigureAwait(false);
+        if (current.SaveRevision >= state.SaveRevision) return false;
+        if (current.Phase == PlayerOwnershipPhase.Active)
+        {
+            current = await TransitionDurableOwnershipAsync(current, PlayerOwnershipPhase.Releasing, drainTimeoutMs, ct).ConfigureAwait(false);
+            if (current == null) return false;
+        }
+        if (current.Phase != PlayerOwnershipPhase.Releasing) return false;
+        if (!await EnqueueOwnedAsync(state, transferId, true, ct).ConfigureAwait(false)) return false;
+        // Once admitted, confirm the committed result even if the caller cancelled.
+        var released = await LoadOwnershipAsync(state.CharId, CancellationToken.None).ConfigureAwait(false);
+        return released == (current with { Phase = PlayerOwnershipPhase.Released, SaveRevision = state.SaveRevision })
+            && await HasCommittedFinalAsync(state, transferId, CancellationToken.None).ConfigureAwait(false);
     }
 
     public bool SupportsOwnership => _inner is IPlayerOwnershipStore && _inner is IPlayerSaveResultStore;

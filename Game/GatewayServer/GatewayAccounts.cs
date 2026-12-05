@@ -14,16 +14,44 @@ namespace Game.GatewayServer;
 
 public sealed partial class GatewayServerMain
 {
+    private readonly object _accountSessionLock = new object();
+    private readonly Dictionary<ulong, GatewayClientSession> _accountSessions = new Dictionary<ulong, GatewayClientSession>();
+    private bool _singleAccountSession;
+    private WorldAccountClaims? _worldAccountClaims;
+    private readonly Dictionary<GatewayClientSession, Guid> _worldClaimOwners = new();
     private IAccountStore? _accountStore;
+    private RemoteAccountClient? _remoteAccount;
     private CancellationTokenSource _accountCts = new CancellationTokenSource();
 
     /// <summary>계정 인증을 켰으면 서비스를 만든다. 비밀(AuthSecret)이 없거나 짧으면 시작하지 않는다(서명이 약한 토큰으로 열어 두는 것보다 낫다).</summary>
     private bool OpenAccounts(GatewayOptions options)
     {
         _accountCts = new CancellationTokenSource();
+        _singleAccountSession = options.ProductionMode || options.SingleAccountSession || global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Session.SingleAccountSession");
+        if (global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "World.EnableAccountClaims"))
+        {
+#if USE_MYSQL
+            if (!options.RequireAccountAuth || !options.ProductionMode || string.IsNullOrWhiteSpace(options.MySqlConnectionString)) return false;
+            _worldAccountClaims = new WorldAccountClaims(options.MySqlConnectionString);
+#else
+            return false;
+#endif
+        }
         if (!options.RequireAccountAuth)
-            return true;
-        if (options.AuthSecret.Length < 16)
+            return !global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly");
+        string endpoint = global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Account.Endpoint") ?? "";
+        string key = global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Account.GatewayKey") ?? "";
+        if (endpoint.Length != 0 || key.Length != 0)
+        {
+            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps || uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.UserInfo.Length != 0 || key.Length < 32 || string.IsNullOrWhiteSpace(options.MySqlConnectionString))
+            {
+                LogManager.Error("Invalid remote account configuration.");
+                return false;
+            }
+            _remoteAccount = new RemoteAccountClient(uri, key);
+        }
+        if (_remoteAccount == null && global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly")) return false;
+        if (_remoteAccount == null && options.AuthSecret.Length < 16)
         {
             LogManager.Error("[GatewayServerMain] RequireAccountAuth needs AuthSecret of at least 16 characters.");
             return false;
@@ -36,7 +64,7 @@ public sealed partial class GatewayServerMain
         }
         _accountStore = store;
         HashSet<uint>? heroes = LoadHeroIds(options.GameDataDir);
-        _accounts = new AccountService(store, new AuthTokenSigner(options.AuthSecret), new AccountOptions
+        _accounts = new AccountService(store, new AuthTokenSigner(_remoteAccount == null ? options.AuthSecret : Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))), new AccountOptions
         {
             PasswordIterations = options.PasswordIterations,
             MaxCharactersPerAccount = options.MaxCharactersPerAccount,
@@ -74,6 +102,7 @@ public sealed partial class GatewayServerMain
     private bool HandleAccountPacket(GatewayClientSession client, ushort type, ReadOnlySpan<byte> packet)
     {
         AccountService? svc = _accounts;
+        RemoteAccountClient? remoteAccount = _remoteAccount;
         switch (type)
         {
             case AccountPacketType.RegisterReq:
@@ -85,15 +114,20 @@ public sealed partial class GatewayServerMain
                     client.SendPacket(new GwAuthRes { Result = AccountResult.AlreadyAuthenticated });
                     return true;
                 }
+                if (remoteAccount != null && global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly"))
+                {
+                    client.SendPacket(new GwAuthRes { Result = AccountResult.Disabled });
+                    return true;
+                }
                 if (!BeginAccountOp(client, svc)) return true;
                 bool register = type == AccountPacketType.RegisterReq;
                 string remote = RemoteKey(client);
                 RunAccountOp(client, async op =>
                 {
-                    AuthOutcome r = register ? await svc!.RegisterAsync(cred.Name, cred.Password, remote, _accountCts.Token).ConfigureAwait(false)
+                    AuthOutcome r = remoteAccount != null ? await remoteAccount.AuthenticateAsync(register ? "register" : "login", new RemoteAuthRequest(cred.Name, cred.Password, null, remote), _accountCts.Token).ConfigureAwait(false) : register ? await svc!.RegisterAsync(cred.Name, cred.Password, remote, _accountCts.Token).ConfigureAwait(false)
                                              : await svc!.LoginAsync(cred.Name, cred.Password, remote, _accountCts.Token).ConfigureAwait(false);
                     // 가입은 로그인 상태를 바꾸지 않는다(가입 뒤 로그인 요청을 따로 보낸다): 비밀번호를 두 번 검증하는 일이 없고 규칙이 단순하다.
-                    CompleteAuth(op, r, !register);
+                    await CompleteAuth(op, r, !register).ConfigureAwait(false);
                 });
                 return true;
             }
@@ -105,9 +139,15 @@ public sealed partial class GatewayServerMain
                     client.SendPacket(new GwAuthRes { Result = AccountResult.AlreadyAuthenticated });
                     return true;
                 }
+                bool ticket = req.Token.StartsWith("ticket:", StringComparison.Ordinal);
+                if (global::Game.Configuration.FeatureJson.Flag("GatewayServer.Features.json", "Account.TicketOnly") && (!ticket || remoteAccount == null))
+                {
+                    client.SendPacket(new GwAuthRes { Result = AccountResult.Disabled });
+                    return true;
+                }
                 if (!BeginAccountOp(client, svc)) return true;
                 string remote = RemoteKey(client);
-                RunAccountOp(client, async op => CompleteAuth(op, await svc!.TokenLoginAsync(req.Token, remote, _accountCts.Token).ConfigureAwait(false), true));
+                RunAccountOp(client, async op => await CompleteAuth(op, (remoteAccount != null ? await remoteAccount.AuthenticateAsync(ticket ? "ticket" : "token", new RemoteAuthRequest(null, null, req.Token, remote), _accountCts.Token).ConfigureAwait(false) : await svc!.TokenLoginAsync(req.Token, remote, _accountCts.Token).ConfigureAwait(false)), true));
                 return true;
             }
             case AccountPacketType.CharListReq:
@@ -196,16 +236,57 @@ public sealed partial class GatewayServerMain
     }
 
     /// <summary>가입/로그인 응답을 보내고, 로그인 성공이면 세션에 계정을 묶는다.</summary>
-    private static void CompleteAuth(AccountOp op, AuthOutcome r, bool bindsSession)
+    private async Task CompleteAuth(AccountOp op, AuthOutcome r, bool bindsSession)
     {
         GatewayClientSession client = op.Client;
         AccountResult result = r.Result;
         if (result == AccountResult.Ok && bindsSession)
         {
-            if (client.AccountId != 0 && client.AccountId != r.AccountId) result = AccountResult.AlreadyAuthenticated;   // 한 연결에서 다른 계정으로 바꿔 로그인할 수 없다
-            else client.SetAccount(r.AccountId);
+            Guid claim = Guid.NewGuid();
+            WorldAccountClaims? claims = _worldAccountClaims;
+            bool acquired = false;
+            bool bound = false;
+            try
+            {
+                if (r.AccountId == 0) result = AccountResult.ServerError;
+                else if (client.AccountId != 0) result = AccountResult.AlreadyAuthenticated;
+                else if (claims != null && !(acquired = await claims.TryClaimAsync(r.AccountId, claim).ConfigureAwait(false))) result = AccountResult.Busy;
+                if (result == AccountResult.Ok)
+                {
+                    lock (_accountSessionLock)
+                    {
+                        if (Volatile.Read(ref _stopping) != 0 || !client.IsConnected || !_clients.TryGetValue(client.ClientSessionId, out GatewayClientSession? current) || !ReferenceEquals(current, client)) return;
+                        if (_singleAccountSession && _accountSessions.TryGetValue(r.AccountId, out GatewayClientSession? owner) && !ReferenceEquals(owner, client)) result = AccountResult.Busy;
+                        else
+                        {
+                            if (_singleAccountSession) _accountSessions[r.AccountId] = client;
+                            if (acquired) _worldClaimOwners.Add(client, claim);
+                            client.SetAccount(r.AccountId);
+                            bound = true;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (acquired && !bound) await claims!.ReleaseAsync(r.AccountId, claim).ConfigureAwait(false);
+            }
         }
         op.Reply(new GwAuthRes { Result = result, AccountId = result == AccountResult.Ok ? r.AccountId : 0, ExpiresInSec = result == AccountResult.Ok ? r.ExpiresInSec : 0, Token = result == AccountResult.Ok ? r.Token : "" });
+    }
+
+    private void ReleaseAccountSession(GatewayClientSession client)
+    {
+        ulong accountId;
+        Guid claim;
+        lock (_accountSessionLock)
+        {
+            accountId = client.AccountId;
+            if (_accountSessions.TryGetValue(accountId, out var owner) && ReferenceEquals(owner, client)) _accountSessions.Remove(accountId);
+            if (!_worldClaimOwners.Remove(client, out claim)) return;
+        }
+        WorldAccountClaims? claims = _worldAccountClaims;
+        if (claims != null) _ = Task.Run(() => claims.ReleaseAsync(accountId, claim));
     }
 
     /// <summary>자기 캐릭터인지 확인한 뒤 로그인을 마친다. 확인은 DB 를 읽으므로 패킷 처리 스레드를 막지 않게 작업 스레드에서 한다.</summary>

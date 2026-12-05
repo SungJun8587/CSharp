@@ -31,10 +31,12 @@ public sealed class GatewayClientSession : PacketSession
     public GatewayClientSession(GatewayServerMain server) : base(RecvUnitBytes)
     {
         _server = server;
+        _distributedSessionId = server.AllocateClientSessionId();
     }
 
     /// <summary>존 서버와 주고받는 클라이언트 식별자(Gateway 세션 ID).</summary>
-    public ulong ClientSessionId => (ulong)SessionId;
+    private readonly ulong _distributedSessionId;
+    public ulong ClientSessionId => _distributedSessionId != 0 ? _distributedSessionId : (ulong)SessionId;
 
     /// <summary>로그인을 마쳤는가(캐릭터 ID가 확정됨). 선점만 한 상태(2)는 아직 아니다.</summary>
     public bool IsLoggedIn => Volatile.Read(ref _loggedIn) == 1;

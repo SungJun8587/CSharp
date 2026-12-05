@@ -24,6 +24,10 @@ namespace Game.GatewayServer;
 public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 {
     private int _stopping;
+    private int _ownedSaveCompletions;
+    private readonly GatewaySessionIds _sessionIds = new GatewaySessionIds();
+
+    internal ulong AllocateClientSessionId() => _sessionIds.Next();
     private int _disconnectingClients;
     private const int MaintenanceTickMs = 500;      // 감시 스레드 틱 간격
 
@@ -95,6 +99,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>현재 접속 중인 클라이언트 수.</summary>
     public int ClientCount => _clients.Count;
 
+    private WorldPresenceClient? _worldPresence;
+
     public void Dispose() => Stop();
 
     // ------------------------------------------------------------------------------------------------
@@ -113,6 +119,20 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (options.ExperimentalOwnershipTransfer)
         {
             LogManager.Error("[GatewayServerMain] ExperimentalOwnershipTransfer is not supported for live admission.");
+            return false;
+        }
+        string? sessionNamespace = global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Session.Namespace");
+        if (sessionNamespace == "auto")
+        {
+            if (!options.ProductionMode || !GatewayNamespaceAllocator.TryAllocate(options.MySqlConnectionString, out sessionNamespace))
+            {
+                LogManager.Error("[GatewayServerMain] automatic namespace allocation failed.");
+                return false;
+            }
+        }
+        if (!_sessionIds.Configure(sessionNamespace))
+        {
+            LogManager.Error("[GatewayServerMain] invalid GAME_GATEWAY_SESSION_NAMESPACE or reused server instance.");
             return false;
         }
         _options = options;
@@ -136,6 +156,16 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             LogManager.Warning("[GatewayServerMain] reading ZoneRule.json failed: zone entry levels are enforced by the zone servers only.");
         if (_zoneAuthKey == null && !(IPAddress.TryParse(options.ZoneBindIp, out IPAddress? zb) && IPAddress.IsLoopback(zb)))
             LogManager.Warning("[GatewayServerMain] ZoneAuthSecret is empty while the zone port is bound to {0}: any host that can reach it may register as a zone server.", options.ZoneBindIp);
+
+        if (!WorldDirectoryCheck.Validate(options.MySqlConnectionString))
+        {
+            LogManager.Error("[GatewayServerMain] world directory validation failed.");
+            return false;
+        }
+
+        // Claim before opening persistence: journal replay can write player state.
+        if (options.ProductionMode && !GatewayStartupGuard.TryClaim(options.MySqlConnectionString))
+            return false;
 
         if (!OpenStore(options) || !OpenAccounts(options))
         {
@@ -173,6 +203,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             _maintenanceStop = false;
         _maintenanceThread = new Thread(MaintenanceLoop) { Name = "GwMaintenance", IsBackground = true };
         _maintenanceThread.Start();
+        _worldPresence = WorldPresenceClient.Start(() => ClientCount);
         return true;
     }
 
@@ -180,6 +211,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     public void Stop()
     {
         if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
+        _worldPresence?.Dispose();
+        _worldPresence = null;
         lock (_maintenanceLock)
         {
             _maintenanceStop = true;
@@ -203,7 +236,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                 CheckTravel();
                 int pending;
                 lock (_travelLock) pending = _savePending.Count;
-                if (pending == 0 && _clients.IsEmpty && _enterAttempts.IsEmpty && Volatile.Read(ref _disconnectingClients) == 0) break;
+                if (pending == 0 && _clients.IsEmpty && _enterAttempts.IsEmpty && Volatile.Read(ref _disconnectingClients) == 0 && Volatile.Read(ref _ownedSaveCompletions) == 0) break;
                 if (_store.IsFaulted || Environment.TickCount64 >= drainDeadline)
                 {
                     LogManager.Error("[GatewayServerMain] shutdown final-state drain incomplete. pending={0}, clients={1}, admissions={2}", pending, _clients.Count, _enterAttempts.Count);
@@ -218,6 +251,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         zone?.Close();
 
         _accountCts.Cancel();                       // 진행 중인 계정 요청(DB 읽기)을 멈춘다
+        _remoteAccount?.Dispose();
+        _remoteAccount = null;
         _accounts = null;
         _accountStore = null;
 
@@ -263,7 +298,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                         LogManager.Info("[GatewayServerMain] schema migration done. applied={0}", applied);
                     }
                     if (options.RequireAccountAuth)
-                        _accountStore = new Game.Persistence.MySql.MySqlAccountStore(gameDb, false);      // 연결 풀은 플레이어 저장소와 나눠 쓴다(닫는 것도 그쪽)
+                        _accountStore = new Game.Persistence.MySql.MySqlAccountStore(gameDb, false, options.ExperimentalOwnershipTransfer);      // 연결 풀은 플레이어 저장소와 나눠 쓴다(닫는 것도 그쪽)
                     inner = new Game.Persistence.MySql.MySqlPlayerStore(gameDb, true);
                 }
                 catch
@@ -331,6 +366,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         }
         finally
         {
+            ReleaseAccountSession(session);
             Interlocked.Decrement(ref _disconnectingClients);
         }
     }
@@ -339,7 +375,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <returns>프로토콜 위반(속도 제한 초과, 알 수 없는 패킷, 크기 부족)이면 false(연결 종료)</returns>
     internal bool OnClientPacket(GatewayClientSession client, ReadOnlySpan<byte> packet)
     {
-        if (!PacketIO.HasValidHeader(packet)) return false;
+        if (packet.Length < 4 || System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet) != packet.Length) return false;
         if (!client.AllowPacket(_options.ClientMaxPacketsPerSec))
         {
             LogThrottle.Warning("gw.rate-exceeded", 2000, "[GatewayServerMain] client packet rate exceeded. sessionId={0}", client.ClientSessionId);
@@ -374,7 +410,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// <summary>존 서버 패킷 하나를 처리한다. 등록 전에는 등록 요청만 허용한다.</summary>
     internal bool OnZonePacket(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
-        if (!PacketIO.HasValidHeader(packet)) return false;
+        if (packet.Length < 4 || System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet) != packet.Length) return false;
         ZoneServerPacketType type = (ZoneServerPacketType)PacketIO.ReadType(packet);
         if (_zoneAuthKey != null && !session.IsAuthenticated)
             return type == (ZoneServerPacketType)ZoneAuthPacketType.Auth && HandleZoneAuth(session, packet);
@@ -389,6 +425,10 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             case ZoneServerPacketType.ZoneEnterRes: return HandleZoneEnterRes(session, packet);
             case ZoneServerPacketType.ZoneKickNotify: return HandleZoneKick(session, packet);
             case (ZoneServerPacketType)PlayerStatePacketType.Save: return HandleStateSave(session, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedRestoreAck: return HandleOwnedRestoreAck(session, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedEnterAck: return HandleOwnedEnterAck(session, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedCancelAck: return HandleOwnedCancelAck(session, packet);
+            case (ZoneServerPacketType)PlayerStatePacketType.OwnedActivateAck: return HandleOwnedActivateAck(session, packet);
             case (ZoneServerPacketType)PlayerStatePacketType.OwnedSave: return HandleOwnedStateSave(session, packet);
             case ZoneServerPacketType.ZoneRelayToClient: return HandleRelayToClient(session, packet);
             case ZoneServerPacketType.ZoneRelayToClients: return HandleRelayToClients(session, packet);
@@ -415,6 +455,8 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
             LogManager.Warning("[GatewayServerMain] zone server lost. zoneId={0}", zoneId);
         else
             LogManager.Warning("[GatewayServerMain] replaced zone session closed. zoneId={0}", zoneId);
+        CancelOwnedExchanges(session);
+        _ownedBindings.RemoveSession(session);
 
         // 존 서버가 죽는 드문 이벤트라 전체 순회(O(N))를 허용한다.
         List<GatewayClientSession> affected = new List<GatewayClientSession>();
@@ -427,9 +469,12 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
         foreach (GatewayClientSession c in affected)
         {
-            if (!c.ClearZoneIf(zoneId))
-                continue;
-            SendZoneLost(c, zoneId);
+            lock (c.ZoneLock)
+            {
+                if (!ReferenceEquals(c.GetZoneSession(), session) || (seq != 0 && c.ZoneSeq != seq) || !c.ClearZoneIf(zoneId))
+                    continue;
+                SendZoneLost(c, zoneId);
+            }
         }
     }
 
@@ -596,6 +641,11 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         try
         {
             WriteBehindPlayerStore? store = _store;
+            if (_options.ExperimentalOwnershipTransfer)
+            {
+                await CompleteDurableEnterAsync(request, charId).ConfigureAwait(false);
+                return;
+            }
             if (store != null && store.HasDurableOwnershipBackend)
             {
                 using CancellationTokenSource guardCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
@@ -603,37 +653,7 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
                     throw new InvalidOperationException("Managed ownership requires the durable admission protocol; legacy admission is disabled.");
                 if (!IsCurrentEnterClient(client, charId) || !ReferenceEquals(store, _store)) return;
             }
-            if (_options.ExperimentalOwnershipTransfer && store != null)
-            {
-                using CancellationTokenSource ownershipCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
-                PlayerState? committed = await store.LoadCommittedAsync(charId, ownershipCts.Token).ConfigureAwait(false);
-                if (!IsCurrentEnterClient(client, charId) || client.ZoneId != 0) return;
-                if (committed != null && committed.OwnershipEpoch != 0)
-                {
-                    PlayerState restored;
-                    if (committed.SaveRevision == 0 && _unexposedEpochs.TryGetValue(charId, out ulong unusedEpoch) && unusedEpoch == committed.OwnershipEpoch)
-                    {
-                        restored = committed;
-                    }
-                    else
-                    {
-                        lock (_travelLock)
-                        {
-                            if (_savePending.ContainsKey(charId) || !_finalReceipts.TryGetValue(charId, out FinalReceipt? receipt) || receipt.Expires <= TimeUtil.MonotonicNowMillis() || receipt.Epoch != committed.OwnershipEpoch || receipt.Revision != committed.SaveRevision)
-                                throw new InvalidOperationException("Previous ownership termination is not confirmed.");
-                        }
-                        restored = await Task.Run(() => store.TryAcquireCommittedStateAsync(charId, committed.OwnershipEpoch, committed.SaveRevision, 3000, ownershipCts.Token), ownershipCts.Token).ConfigureAwait(false)
-                            ?? throw new InvalidOperationException("Ownership acquisition failed.");
-                        if (!ReferenceEquals(store, _store) || store.IsFaulted) return;
-                        _unexposedEpochs[charId] = restored.OwnershipEpoch;
-                    }
-                    if (!IsCurrentEnterClient(client, charId) || client.ZoneId != 0 || !ReferenceEquals(store, _store) || store.IsFaulted) return;
-                    _states[charId] = new StoredState(restored, TimeUtil.MonotonicNowMillis() + StateTtlMs);
-                }
-                else if (committed != null && !HasLiveState(charId))
-                    PutLoadedState(charId, new StoredState(committed, TimeUtil.MonotonicNowMillis() + StateTtlMs));
-            }
-            else if (store != null && !HasLiveState(charId))
+            if (store != null && !HasLiveState(charId))
             {
                 using CancellationTokenSource loadCts = new CancellationTokenSource(PlayerLoadTimeoutMs);
                 PlayerState? loaded = await store.LoadAsync(charId, loadCts.Token).ConfigureAwait(false);
@@ -869,6 +889,34 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
     /// 존 서버의 입장 응답을 클라이언트에 전달한다. 클라이언트가 이미 떠났거나 다른 존으로 옮겨 점유 존이 다르면 응답을 무시한다
     /// (떠나는 경우의 퇴장 통지는 이미 존 서버로 전달돼 있다).
     /// </summary>
+    private bool HandleOwnedEnterAck(GatewayZoneSession session, ReadOnlySpan<byte> packet)
+    {
+        if (!ZoneOwnedEnterAck.TryRead(packet, out var ack)) return false;
+        if (!_options.ExperimentalOwnershipTransfer || !IsOwnedExchangeLink(session)) return true;
+        var entry = ack.Entry;
+        var client = FindClient(entry.ClientSessionId);
+        if (client == null) return true;
+        lock (client.ZoneLock)
+        {
+            if (!IsOwnedExchangeLink(session) || !_ownedEntries.TryGetValue(entry.CharId, out var pending) || !ReferenceEquals(pending.Session, session) ||
+                !ack.Matches(pending.Entry) || pending.Result.Task.IsCompleted || !IsCurrentEnterClient(client, entry.CharId) ||
+                client.ZoneId != session.ZoneId || !ReferenceEquals(client.GetZoneSession(), session) ||
+                session.Node == null || client.ZoneSeq != session.Node.Seq) return true;
+            if (ack.Success != 0)
+            {
+                client.SetEnterConfirmed(true);
+                pending.Result.TrySetResult(true);
+                SendEnterZoneRes(client, GatewayResult.Ok, session.ZoneId, ack.SpawnX, ack.SpawnY);
+            }
+            else
+            {
+                // Keep the route until cancellation confirms that no player was exposed.
+                pending.Result.TrySetResult(false);
+            }
+        }
+        return true;
+    }
+
     private bool HandleZoneEnterRes(GatewayZoneSession session, ReadOnlySpan<byte> packet)
     {
         if (!ZoneEnterRes.TryRead(packet, out ZoneEnterRes res))
@@ -879,8 +927,11 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
 
         GatewayClientSession? client = FindClient(res.ClientSessionId);
         if (client == null || client.ZoneId != zoneId || client.CharId != res.CharId
+            || !ReferenceEquals(client.GetZoneSession(), session)
             || (enterNode != null && client.ZoneSeq != enterNode.Seq))
             return true;
+
+        if (_options.ExperimentalOwnershipTransfer || _ownedEntries.ContainsKey(res.CharId)) return true;
 
         if (res.Success != 0)
         {
@@ -987,8 +1038,13 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         if (!_options.ExperimentalOwnershipTransfer || _zoneAuthKey == null || !session.IsAuthenticated) return false;
         if (!ReferenceEquals(_router.Find(session.ZoneId)?.Session, session)) return false;
         if (!ZoneOwnedSave.TryRead(packet, out ZoneOwnedSave save)) return false;
+        if (_ownedBindings.MatchesCommittedFinal(session, save))
+        {
+            session.SendPacket(new ZoneOwnedSaveAck { CharId = save.State.CharId, OwnershipEpoch = save.State.OwnershipEpoch, SaveRevision = save.State.SaveRevision, TransferId = save.TransferId, Release = true });
+            return true;
+        }
         WriteBehindPlayerStore? store = _store;
-        if (store == null || store.IsFaulted || !store.SupportsDurableOwnership) return false;
+        if (store == null || !store.SupportsDurableOwnership || !store.SupportsFinalSaveReceipts || (store.IsFaulted && !save.Release)) return false;
         ulong charId = save.State.CharId;
         if (save.Release)
         {
@@ -999,9 +1055,65 @@ public sealed partial class GatewayServerMain : Game.ZoneCommon.IServerHost
         }
         else if (!_chars.TryGetValue(charId, out ulong clientId) || !_clients.TryGetValue(clientId, out GatewayClientSession? owner) || !ReferenceEquals(owner.GetZoneSession(), session)) return false;
 
-        // No durable transfer-to-session binding exists yet. Do not enqueue or ACK.
-        LogThrottle.Warning("gw.owned-save-unbound", 2000, "[GatewayServerMain] owned save rejected: durable session binding not enabled. charId={0}", charId);
-        return false;
+        if (!_ownedBindings.TryGetMatching(session, save, out OwnedSessionBinding? binding) || binding == null) return false;
+        Interlocked.Increment(ref _ownedSaveCompletions);
+        try
+        {
+            Task<bool> pending = binding.SubmitSave(store, save);
+            _ = CompleteOwnedSaveAsync(session, save, binding, pending);
+        }
+        catch
+        {
+            Interlocked.Decrement(ref _ownedSaveCompletions);
+            throw;
+        }
+        return true;
+    }
+
+    private async Task CompleteOwnedSaveAsync(GatewayZoneSession session, ZoneOwnedSave save, OwnedSessionBinding binding, Task<bool> pending)
+    {
+        try
+        {
+            if (!await pending.ConfigureAwait(false) || !IsOwnedSaveLink(session)) return;
+            var ack = new ZoneOwnedSaveAck { CharId = save.State.CharId, OwnershipEpoch = save.State.OwnershipEpoch, SaveRevision = save.State.SaveRevision, TransferId = save.TransferId, Release = save.Release };
+            if (!save.Release)
+            {
+                if (_ownedBindings.IsCurrent(binding)) session.SendPacket(ack);
+                return;
+            }
+
+            ParkedEnter? parked = null;
+            ulong charId = save.State.CharId;
+            lock (_travelLock)
+            {
+                // A delayed completion must never clear a newer transfer's travel barrier.
+                if (!_ownedBindings.IsCurrent(binding))
+                {
+                    if (_ownedBindings.MatchesCommittedFinal(session, save)) session.SendPacket(ack);
+                    return;
+                }
+                if (!IsOwnedSaveLink(session) || !_savePending.ContainsKey(charId) || !_finalSources.TryGetValue(charId, out var source) || !ReferenceEquals(source, session)) return;
+                // Install the exact-payload receipt before ACK. If receipt capacity is exhausted,
+                // retain the binding and barrier so the zone can retry.
+                if (!_ownedBindings.RetireCommitted(binding, save)) return;
+                _states.TryRemove(charId, out _);
+                _savePending.Remove(charId);
+                _finalSources.Remove(charId);
+                _parkedEnters.Remove(charId, out parked);
+            }
+            // Durable commit and local retirement are complete. A failed ACK is
+            // retried through the receipt on the same authenticated connection.
+            try { session.SendPacket(ack); }
+            finally { RunParkedEnter(parked); }
+        }
+        catch (Exception)
+        {
+            LogThrottle.Warning("gw.owned-save-failed", 2000, "[GatewayServerMain] owned save not confirmed. charId={0}", save.State.CharId);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _ownedSaveCompletions);
+        }
     }
 
     private bool HandleStateSave(GatewayZoneSession session, ReadOnlySpan<byte> packet)

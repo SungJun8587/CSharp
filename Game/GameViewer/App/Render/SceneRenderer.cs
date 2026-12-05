@@ -29,6 +29,11 @@ namespace GameViewer.App.Render
         public static readonly string[] PartNames = { "ground", "trees", "scene", "air", "weather+lights", "vignette", "tension", "hud" };
         public double[] SceneSubMs { get { return _world.SubMs; } }
         public double[] EffectKindMs { get { return _world.EffectKindMs; } }
+        public void ResetPerf() { System.Array.Clear(PartMs, 0, PartMs.Length); System.Array.Clear(_world.SubMs, 0, _world.SubMs.Length); }
+        public string PerfSummary(int frames)
+        {
+            return $"Ground {PartMs[0]/frames:0.0} · World {PartMs[2]/frames:0.0} · Weather {PartMs[4]/frames:0.0} · HUD {PartMs[7]/frames:0.0} ms | Atlas {(_mapScene?.AtlasPixelBytes ?? 0)/1048576.0:0.0} MiB · Sprites {(_mapScene?.CachedSpritePixelBytes ?? 0)/1048576.0:0.0} MiB ({_mapScene?.CachedSpriteCount ?? 0})";
+        }
         public int GroundRebuilds { get { return _ground.Rebuilds; } }
         private void Lap(int i) { PartMs[i] += _sw.Elapsed.TotalMilliseconds; _sw.Restart(); }
         private readonly WorldRenderer _world;

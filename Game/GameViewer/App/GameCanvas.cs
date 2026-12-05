@@ -7,6 +7,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using CancellationTokenSource = System.Threading.CancellationTokenSource;
+using System.Threading.Tasks;
 using GameViewer.App.Render;
 using GameViewer.Core;
 using GameViewer.Core.Audio;
@@ -22,6 +24,7 @@ namespace GameViewer.App
 {
     public sealed partial class GameCanvas : Control
     {
+        private bool _mapExplorerOpen;
         private readonly SceneRenderer _renderer = new SceneRenderer();
         private readonly ViewState _view = new ViewState();
         private readonly UiManager _ui = new UiManager();           // 가방/상점/우편/환경설정 같은 새 창(Core/Ui). 입력은 이쪽이 먼저 받는다.
@@ -46,6 +49,41 @@ namespace GameViewer.App
         private bool _itemResume;                   // 자동 전투 중에 아이템을 눌러 줍는 동안: 다 주우면 자동 전투를 다시 켠다
         private bool _clickResume;                  // 이번 클릭 직전에 '대기'(이동 후 자동 전투 복귀) 상태였는가
         private int _fpsFrames; private long _fpsLast;
+        private double _perfPaintSum, _perfPaintMax, _perfPresentSum;
+        private long _perfAlloc, _perfReadCalls, _perfReadBytes;
+        private double _perfReadMs;
+        private int _perfGc0, _perfGc1, _perfGc2;
+        private bool _perfStarted;
+        private static readonly bool PerfLog = GameViewer.Core.Config.EngineConfig.Current.Diagnostics.EnablePerformanceLog;
+        private void SamplePaint(double paint, double present, long allocated)
+        {
+            long now = Now;
+            if (!_perfStarted || now - _fpsLast > 5000)
+            {
+                _perfStarted = true; _fpsLast = now; _fpsFrames = 0;
+                _perfPaintSum = _perfPaintMax = _perfPresentSum = 0; _perfAlloc = 0;
+                _perfReadCalls = Forest.MonsterGl.ReadbackCalls; _perfReadBytes = Forest.MonsterGl.ReadbackBytes;
+                _perfReadMs = Forest.MonsterGl.ReadbackMilliseconds;
+                _perfGc0 = GC.CollectionCount(0); _perfGc1 = GC.CollectionCount(1); _perfGc2 = GC.CollectionCount(2);
+                _renderer.ResetPerf(); return;
+            }
+            ++_fpsFrames; _perfPaintSum += paint; _perfPaintMax = Math.Max(_perfPaintMax, paint);
+            _perfPresentSum += present; _perfAlloc += Math.Max(0, allocated);
+            if (now - _fpsLast < 1000) return;
+            int n = _fpsFrames;
+            _view.Fps = n * 1000.0 / (now - _fpsLast);
+            _view.PerfTiming = $"Paint {_perfPaintSum/n:0.0} / max {_perfPaintMax:0.0} ms · Present {_perfPresentSum/n:0.0} ms";
+            _view.PerfMemory = $"Alloc {_perfAlloc/1024.0/n:0.0} KiB/frame · GC {GC.CollectionCount(0)-_perfGc0}/{GC.CollectionCount(1)-_perfGc1}/{GC.CollectionCount(2)-_perfGc2}";
+            _view.PerfReadback = $"3D readback {(Forest.MonsterGl.ReadbackMilliseconds-_perfReadMs)/n:0.00} ms · {(Forest.MonsterGl.ReadbackBytes-_perfReadBytes)/1024.0/n:0.0} KiB/frame · {(Forest.MonsterGl.ReadbackCalls-_perfReadCalls)/(double)n:0.0} calls";
+            _view.PerfScene = _renderer.PerfSummary(n);
+            if (PerfLog) Console.WriteLine($"PERF {now} FPS {_view.Fps:0.0} | {_view.PerfTiming} | {_view.PerfMemory} | {_view.PerfReadback} | {_view.PerfScene}");
+            _fpsLast = now; _fpsFrames = 0;
+            _perfPaintSum = _perfPaintMax = _perfPresentSum = 0; _perfAlloc = 0;
+            _perfReadCalls = Forest.MonsterGl.ReadbackCalls; _perfReadBytes = Forest.MonsterGl.ReadbackBytes;
+            _perfReadMs = Forest.MonsterGl.ReadbackMilliseconds;
+            _perfGc0 = GC.CollectionCount(0); _perfGc1 = GC.CollectionCount(1); _perfGc2 = GC.CollectionCount(2);
+            _renderer.ResetPerf();
+        }
         private readonly ViewerConfig _cfg;
         private GameData _data;                        // 로딩이 끝나면 채운다
         private readonly StartupLoader _loader;
@@ -353,8 +391,11 @@ namespace GameViewer.App
                 if (_warmStep == 0)
                 {
                     _warmLabel = "3D 화면 준비"; Refresh();
+                    RenderDiagnostic("Forest warm begin");
                     Forest.ForestBackdrop.Warm(3000);
+                    RenderDiagnostic("Forest warm end; Monster warm begin");
                     Forest.MonsterGl.Warm();
+                    RenderDiagnostic("Monster warm end");
                 }
                 else
                 {
@@ -362,7 +403,7 @@ namespace GameViewer.App
                     if (!_prewarmed) PrewarmScene();
                 }
             }
-            catch (Exception ex) { Console.Error.WriteLine("warm: " + ex.Message); }
+            catch (Exception ex) { RenderDiagnostic("Warm failed", ex); Console.Error.WriteLine("warm: " + ex.Message); }
             finally { ++_warmStep; _warmBusy = false; }
         }
 
@@ -437,6 +478,7 @@ namespace GameViewer.App
         /// <summary>시작 화면에서 고른 영웅으로 시작한다.</summary>
         private void StartWithSelected()
         {
+            if (_zoneLoad != null) return;
             List<uint> ids = _data.HeroIds();
             if (ids.Count > 0) _cfg.HeroId = ids[Math.Max(0, Math.Min(ids.Count - 1, _selIndex))];
             BeginGame();
@@ -465,6 +507,7 @@ namespace GameViewer.App
         {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            if (_zoneLoad != null) { _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now); return; }
             if (_phase == Phase.Select)
             {
                 string target = _demoMode ? "데모 모드 - 서버 없이 로컬 시뮬레이션" : "서버 " + _cfg.Host + ":" + _cfg.Port + "   존 " + _cfg.ZoneId;
@@ -563,10 +606,88 @@ namespace GameViewer.App
         }
 
         /// <summary>시작 화면에서 맵(존)을 바꾼다. 존마다 스폰/장애물이 달라 GameData 를 그 존 기준으로 다시 읽는다.</summary>
+        // Only ordinary demo zones use the worker. TestZone mutates global theme state in GameData.Load.
+        private Task<GameData> _zoneLoad;
+        private CancellationTokenSource _zoneCancel;
+        private Action<GameData> _zoneCommit;
+        private bool _zoneDiscard;
+        private bool _zoneGateLoad;
+
+        private bool QueueZoneLoad(uint zoneId, uint terrain, bool gate, Action<GameData> commit)
+        {
+            if (!_demoMode || zoneId == ZoneTheme.TestZone) return false;
+            if (_zoneLoad != null) return true; // one worker at a time, including cancelled work
+            string dir = _loader.DataDir;
+            var cts = new CancellationTokenSource();
+            var token = cts.Token;
+            _zoneCancel = cts;
+            _zoneCommit = commit;
+            _zoneGateLoad = gate;
+            _zoneDiscard = false;
+            _rightDown = false; _mapDrag = false; _view.DragSlot = -1;
+            _zoneLoad = Task.Run(() => {
+                token.ThrowIfCancellationRequested();
+                GameData data = GameData.Load(dir, zoneId, terrain);
+                token.ThrowIfCancellationRequested();
+                if (data.Map == null && System.IO.File.Exists(GameData.MapPath(dir, data.Terrain)))
+                    throw new InvalidOperationException("Map data could not be loaded.");
+                return data;
+            }, token);
+            Invalidate();
+            return true;
+        }
+
+        private void CancelZoneLoad()
+        {
+            if (_zoneLoad == null) return;
+            _zoneDiscard = true;
+            _zoneCancel.Cancel();
+            if (_zoneGateLoad) _gate.Arrived(Now);
+        }
+
+        // Called only on the UI thread. Never wait synchronously for an unfinished task.
+        private bool PollZoneLoad()
+        {
+            var task = _zoneLoad;
+            if (task == null) return false;
+            if (!task.IsCompleted) return true;
+            var commit = _zoneCommit;
+            bool discard = _zoneDiscard;
+            bool gate = _zoneGateLoad;
+            _zoneLoad = null; _zoneCommit = null; _zoneGateLoad = false;
+            _zoneCancel.Dispose(); _zoneCancel = null;
+            try
+            {
+                GameData data = task.GetAwaiter().GetResult();
+                if (!discard)
+                {
+                    if (data.Heroes.Count == 0 && _data.Heroes.Count > 0)
+                        throw new InvalidOperationException("Hero data could not be loaded.");
+                    commit(data);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!discard)
+                {
+                    Console.Error.WriteLine(ex);
+                    if (_session != null) _session.World.AddLog(Now, 1, "존 로딩 실패: " + ex.Message);
+                    else MessageBox.Show(this, "존 로딩 실패: " + ex.Message);
+                }
+            }
+            finally { if (gate) _gate.Arrived(Now); Invalidate(); }
+            return false;
+        }
+
         private void SelectZone(uint zoneId)
         {
             if (zoneId == _cfg.ZoneId) return;
-            GameData d = GameData.Load(_loader.DataDir, zoneId);
+            if (QueueZoneLoad(zoneId, 0, false, d => CommitSelectZone(zoneId, d))) return;
+            CommitSelectZone(zoneId, GameData.Load(_loader.DataDir, zoneId));
+        }
+
+        private void CommitSelectZone(uint zoneId, GameData d)
+        {
             if (d.Heroes.Count == 0 && _data.Heroes.Count > 0) return;      // 읽기 실패: 그대로 둔다
             _cfg.ZoneId = zoneId;
             _data = d;
@@ -579,10 +700,12 @@ namespace GameViewer.App
         /// 첫 오류와 이후 10초(600틱)마다 한 번씩만 로그에 남긴다(그리기 오류 처리와 같은 방식).</summary>
         public void Tick()
         {
+            if (_disposingCanvas || IsDisposed) return;
             try { TickCore(); }
             catch (Exception ex)
             {
                 ++_tickErrors;
+                if (_tickErrors == 1) RenderDiagnostic("Tick failed", ex);
                 if (_tickErrors == 1 || _tickErrors % 600 == 0)
                 {
                     Console.Error.WriteLine(ex);
@@ -594,11 +717,13 @@ namespace GameViewer.App
 
         private void TickCore()
         {
+            if (PollZoneLoad()) { Invalidate(); return; }
             if (_phase != Phase.Playing) { TickStart(); return; }
             long now = Now;
             _ui.Resize(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), _view.Settings.UiScalePercent, _view.Settings.DockScalePercent, _view.Settings.TrackerScalePercent);
             _ui.Update(now);
             _session.Update(now);
+            if (_mapExplorerOpen) return; // keep session transport alive, suspend local gameplay automation
             _equipPrompt.Update();
             SyncAccountUi();
             if (_gl == null && !AccountBackdrop) TryEnableGl();
@@ -644,8 +769,6 @@ namespace GameViewer.App
             if (Math.Abs(_view.Scale - _targetScale) > 0.01) _view.Scale += (_targetScale - _view.Scale) * 0.25;     // 부드러운 확대/축소
             else _view.Scale = _targetScale;
 
-            ++_fpsFrames;
-            if (now - _fpsLast >= 500) { _view.Fps = _fpsFrames * 1000.0 / (now - _fpsLast); _fpsFrames = 0; _fpsLast = now; }
             Invalidate();
         }
 
@@ -741,6 +864,8 @@ namespace GameViewer.App
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (_disposingCanvas || IsDisposed) return;
+            if (!_firstPaintLogged) { _firstPaintLogged = true; RenderDiagnostic("First OnPaint; config=" + GameViewer.Core.Config.EngineConfig.ConfigPath + "; Enable3D=" + GameViewer.Core.Config.EngineConfig.Current.Graphics.Enable3D); }
             _view.Width = Math.Max(1, ClientSize.Width);
             _view.Height = Math.Max(1, ClientSize.Height);
             // 화면 밖 비트맵에 한 프레임을 다 그린 뒤 한 번에 복사한다. 컨트롤의 Graphics 는 프레임 사이에 상태(클리핑/변환)가
@@ -753,11 +878,14 @@ namespace GameViewer.App
             if (_phase != Phase.Playing || AccountBackdrop)
             {
                 try { using (GdiGfx g = GdiGfx.FromImage(_frame)) { if (_phase != Phase.Playing) DrawStart(g); else DrawAccountFrame(g); } }
-                catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine(ex); } }
+                catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("Start/account paint failed", ex); Console.Error.WriteLine(ex); } e.Graphics.Clear(Color.Black); e.Graphics.DrawString("Start render failed. See GameViewer/Logs/render-diagnostic.log", SystemFonts.DefaultFont, Brushes.White, 12, 12); return; }
                 _view.Cam3D = null;
                 if (!PresentGl(false)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
                 return;
             }
+            long perfStart = Stopwatch.GetTimestamp();
+            long perfAllocStart = GC.GetAllocatedBytesForCurrentThread();
+            bool perfOk = false;
             try
             {
                 _drawSw.Restart();
@@ -772,6 +900,7 @@ namespace GameViewer.App
 #endif
                 using (GdiGfx g = GdiGfx.FromImage(_frame)) DrawPlayingFrame(g);
                 _view.FrameMs = _view.FrameMs * 0.9 + _drawSw.Elapsed.TotalMilliseconds * 0.1;
+                perfOk = true;
             }
             catch (Exception ex)
             {
@@ -785,14 +914,32 @@ namespace GameViewer.App
                 }
 #endif
                 // 그리는 중 예외가 나도 창이 멈추거나 빈 화면으로 굳지 않도록 한 번만 로그에 남기고 계속 진행한다
-                if (!_paintFailed) { _paintFailed = true; _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
+                if (!_paintFailed) { _paintFailed = true; RenderDiagnostic("World paint failed", ex); _session.World.AddLog(Now, 2, "그리기 오류: " + ex.Message); Console.Error.WriteLine(ex); }
             }
+            long presentStart = Stopwatch.GetTimestamp();
             if (!PresentGl(true, MapZone)) e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+            long perfEnd = Stopwatch.GetTimestamp();
+            if (perfOk) SamplePaint((perfEnd-perfStart)*1000.0/Stopwatch.Frequency,
+                (perfEnd-presentStart)*1000.0/Stopwatch.Frequency, GC.GetAllocatedBytesForCurrentThread()-perfAllocStart);
+            else _perfStarted = false;
         }
         /// <summary>지금 존이 맵 파일(.map.json)로 그려지는가(3D 지면 대신 2D 프레임을 그대로 보여 준다).</summary>
         private bool MapZone { get { return _session != null && _session.Data != null && _session.Data.Map != null; } }
         private Bitmap _frame;
         private bool _paintFailed;
+        private static void RenderDiagnostic(string stage, Exception ex = null)
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "GameViewer", "Logs");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "render-diagnostic.log"),
+                    DateTime.Now.ToString("O") + " " + stage + (ex == null ? "" : " " + ex.ToString()) + System.Environment.NewLine);
+            }
+            catch { }
+        }
+        private bool _firstPaintLogged;
+
 #if SKIA
         private SkiaFrame _skia;            // --renderer skia 일 때만 만든다
 #endif
@@ -809,6 +956,7 @@ namespace GameViewer.App
                 try { _ui.Draw(_uic); } finally { _uic.End(); }
             }
             DrawGateFade(g);
+            if (_zoneLoad != null) _start.DrawLoading(g, _view.Width, _view.Height, 0f, _zoneDiscard ? "취소 처리 중" : "존 데이터 로딩 중 (ESC 취소)", Now);
         }
 
         protected override void OnPaintBackground(PaintEventArgs pevent) { /* 전체를 직접 그린다 */ }
@@ -818,6 +966,7 @@ namespace GameViewer.App
         protected override void OnMouseDown(MouseEventArgs e)
         {
             Focus();
+            if (_zoneLoad != null) return;
             if (_phase != Phase.Playing) { StartMouseDown(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseDown(e); return; }
             UpdateMouse(e.X, e.Y);
@@ -829,7 +978,7 @@ namespace GameViewer.App
             if (e.Button == MouseButtons.Left && _ui.Dock.QuickMenu && !_ui.Dock.Collapsed && !_ui.Dock.QuickContains(e.X / _ui.DockScale, e.Y / _ui.DockScale, _ui.DockWidth)) _ui.Dock.Toggle();
             long now = Now;
             if (e.Button == MouseButtons.Left && _npcGuide.Npc != null && NpcGuideHud.Rect(_view).Contains(e.X, e.Y)) { GoToGuideNpc(now); return; }      // 안내 배너를 누르면 NPC 에게 간다
-            if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_view).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 유저가 누를 때만 요청한다(이동을 멈추지 않고, 도착하면 이동이 스스로 끝난다)
+            if (e.Button == MouseButtons.Left && RushHud.TeleportShown(_session, _rush) && (RushHud.TeleportRect(_session, _view, Now).Contains(e.X, e.Y) || HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))) { TeleportScroll.Request(_session, _rush); return; }      // 순간이동 단추: 유저가 누를 때만 요청한다(이동을 멈추지 않고, 도착하면 이동이 스스로 끝난다)
             if (e.Button == MouseButtons.Left && !_view.MapOpen && HudRenderer.CapsuleSlotRect(_view, _session).Contains(e.X, e.Y))      // 이동 중이 아닐 때 캡슐 칸: 목적지를 먼저 고르게 안내한다
             {
                 _session.World.AddLog(now, _session.World.ItemCount(TeleportScroll.ItemId) == 0 ? 1 : 0, _session.World.ItemCount(TeleportScroll.ItemId) == 0 ? "순간이동 캡슐이 없습니다" : "NPC나 보스 위치를 눌러 이동하는 중에 캡슐 칸을 누르세요");
@@ -935,6 +1084,7 @@ namespace GameViewer.App
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (_zoneLoad != null || _disposingCanvas) return;
             if (_phase != Phase.Playing) { StartMouseMove(e); return; }
             if (_session.AccountUi && !_demoMode) { AccountMouseMove(e); return; }
             UpdateMouse(e.X, e.Y);
@@ -959,7 +1109,7 @@ namespace GameViewer.App
         private bool OnTeleportButton(int sx, int sy)
         {
             if (_session.State != SessionState.InZone || _session.World.Self == null) return false;
-            if (RushHud.TeleportShown(_session, _rush) && RushHud.TeleportRect(_view).Contains(sx, sy)) return true;
+            if (RushHud.TeleportShown(_session, _rush) && RushHud.TeleportRect(_session, _view, Now).Contains(sx, sy)) return true;
             return !_view.MapOpen && HudRenderer.CapsuleSlotRect(_view, _session).Contains(sx, sy);
         }
 
@@ -990,6 +1140,7 @@ namespace GameViewer.App
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (_zoneLoad != null || _disposingCanvas) { _rightDown = false; _mapDrag = false; _view.DragSlot = -1; return; }
             if (_start.HeroDragging) { _start.EndHeroDrag(); Capture = false; return; }
             if (_phase == Phase.Playing && _ui.PointerUp(e.X, e.Y, UiBtn(e.Button))) return;
             if (_view.DragSlot > 0 && e.Button == MouseButtons.Left)
@@ -1012,6 +1163,7 @@ namespace GameViewer.App
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
+            if (_zoneLoad != null || _disposingCanvas) return;
             if (_phase == Phase.Select) { if (StartScreen.HeroViewHit(_view.Width, _view.Height, e.X, e.Y)) _start.RotateHero(e.Delta); return; }
             if (_phase != Phase.Playing) return;
             if (_ui.Wheel(e.X, e.Y, e.Delta)) return;
@@ -1229,10 +1381,23 @@ namespace GameViewer.App
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
+            if (_zoneLoad != null) { if (e.KeyCode == Keys.Escape) CancelZoneLoad(); e.Handled = true; e.SuppressKeyPress = true; return; }
             if (_phase != Phase.Playing) { StartKey(e); e.Handled = true; return; }
             if (_session.AccountUi && !_demoMode) { AccountKey(e); e.Handled = true; return; }
             long now = Now;
             Keys k = e.KeyCode;
+            if (k == Keys.F8)
+            {
+                e.Handled = true; e.SuppressKeyPress = true;
+                if (_mapExplorerOpen || _gate.Pending != null) return;
+                _itemResume = false; _npcResumeAuto = false; _clickResume = false;
+                _npcWalkId = 0; _rightDown = false; _mapDrag = false;
+                _pilot.SetAuto(false); _picker.Cancel(); _rush.Cancel(); _session.StopMoving(now);
+                _mapExplorerOpen = true;
+                try { using (var explorer = new MapExplorerForm(_loader.DataDir, _session.ZoneId)) explorer.ShowDialog(this); }
+                finally { _mapExplorerOpen = false; Invalidate(); }
+                return;
+            }
             KeyBindings kb = _view.Settings.Keys;
             if (_rush.Active && !IsRushKey(k, e, kb)) CancelBossRush(now);              // 돌진 중 다른 키는 돌진을 멈춘다
             if (_ui.KeyDown((int)k)) { e.Handled = true; return; }
@@ -1559,7 +1724,13 @@ namespace GameViewer.App
         private void TravelThroughGate(long now)
         {
             ZoneGate g = _gate.Pending;
-            GameData d = GameData.Load(_loader.DataDir, g.TargetZone);
+            if (QueueZoneLoad(g.TargetZone, 0, true, d => CommitGate(g, d))) return;
+            CommitGate(g, GameData.Load(_loader.DataDir, g.TargetZone));
+        }
+
+        private void CommitGate(ZoneGate g, GameData d)
+        {
+            long now = Now;
             if (d.Heroes.Count == 0 && _data.Heroes.Count > 0) { _gate.Arrived(now); return; }       // 읽기 실패: 그대로 둔다
             bool auto = _pilot != null && _pilot.Mode == PilotMode.Auto;
             _cfg.ZoneId = g.TargetZone;
@@ -1666,7 +1837,12 @@ namespace GameViewer.App
         {
             _view.ZoneSelectOpen = false;
             if (zoneId == _cfg.ZoneId && _session.State == SessionState.InZone && terrain == 0) return;
-            GameData d = GameData.Load(_loader.DataDir, zoneId, terrain);
+            if (QueueZoneLoad(zoneId, terrain, false, d => CommitZone(zoneId, d))) return;
+            CommitZone(zoneId, GameData.Load(_loader.DataDir, zoneId, terrain));
+        }
+
+        private void CommitZone(uint zoneId, GameData d)
+        {
             if (d.Heroes.Count == 0 && _data.Heroes.Count > 0) { _session.World.AddLog(Now, 1, "존 " + zoneId + " 데이터를 읽지 못했습니다"); return; }
             bool auto = _pilot != null && _pilot.Mode == PilotMode.Auto;
             _cfg.ZoneId = zoneId;
@@ -1796,7 +1972,7 @@ namespace GameViewer.App
                     if (_rush.ResumeAuto) _pilot.SetAuto(true);
                     break;
                 case RushStep.TimedOut:
-                    _session.World.AddLog(now, 1, _rush.Npc != null ? "NPC 에게 닿지 못해 이동을 멈춥니다" : "보스에게 닿지 못해 돌진을 멈춥니다");
+                    _session.World.AddLog(now, 1, _rush.Npc != null ? "NPC 에게 닿지 못해 이동을 멈춥니다" : (_rush.IsPlace ? "목적지까지 이동할 수 없어 자동 이동을 멈춥니다" : "보스에게 닿지 못해 돌진을 멈춥니다"));
                     break;
             }
         }
@@ -2116,7 +2292,17 @@ namespace GameViewer.App
             if (_pilot.Mode == PilotMode.Chase) _pilot.ChaseTarget(_view.SelectedId);
         }
 
-        private bool _formHooked;
+        private Form _hookedForm;
+        private bool _disposingCanvas;
+        private void FormDeactivated(object sender, EventArgs e) { if (!_disposingCanvas) _bgm.Pause(); }
+        private void FormActivated(object sender, EventArgs e) { if (!_disposingCanvas) _bgm.Resume(); }
+        private void UnhookForm()
+        {
+            if (_hookedForm == null) return;
+            _hookedForm.Deactivate -= FormDeactivated;
+            _hookedForm.Activated -= FormActivated;
+            _hookedForm = null;
+        }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
@@ -2139,15 +2325,14 @@ namespace GameViewer.App
             if (z == null) { _glFailed = true; Console.Error.WriteLine("3D 존 화면을 쓸 수 없어 2D 로 진행합니다: " + err); return; }
             _gl = z;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false); DoubleBuffered = false;      // GL 이 직접 그리므로 WinForms 의 이중 버퍼 복사가 덮어쓰지 않게
-            string pitch = Environment.GetEnvironmentVariable("GAMEVIEWER_PITCH"), fov = Environment.GetEnvironmentVariable("GAMEVIEWER_FOV");
-            float pv, fv;
-            if (pitch != null && float.TryParse(pitch, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pv) && pv >= 25f && pv <= 85f) _zcam.ElevationRad = pv * (float)Math.PI / 180f;
-            if (fov != null && float.TryParse(fov, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fv) && fv >= 15f && fv <= 70f) _zcam.FovYRad = fv * (float)Math.PI / 180f;
+            var camera = GameViewer.Core.Config.EngineConfig.Current.Camera;
+            if (camera.Pitch is float pv) _zcam.ElevationRad = pv * (float)Math.PI / 180f;
+            if (camera.Fov is float fv) _zcam.FovYRad = fv * (float)Math.PI / 180f;
             Console.Error.WriteLine("존 화면: OpenGL 직접 출력 (" + z.Info + ")");
         }
 
         /// <summary>GDI+ 로 그린 프레임을 GL 창에 올린다(3D 이면 지면을 원근으로 먼저 그린다). GL 을 쓰지 않으면 false.</summary>
-        private static readonly bool GlUiAllowed = Environment.GetEnvironmentVariable("GAMEVIEWER_NOGLUI") == null;
+        private static readonly bool GlUiAllowed = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableGlUi;
         /// <summary>새 UI 창(가방/상점/우편/환경설정/도크/툴팁)을 OpenGL 캔버스로 그리는가. GL 을 못 쓰거나 GL UI 가 실패하면 false(GDI 로 그린다).</summary>
         private bool UiViaGl { get { return _gl != null && GlUiAllowed && !_gl.UiFailed && _phase == Phase.Playing; } }
 
@@ -2156,8 +2341,17 @@ namespace GameViewer.App
             if (_gl == null) return false;
             Color c = world ? _renderer.LastClear : Color.Black;
             bool ground3d = world && !flat;          // flat: 2D 프레임을 그대로(지면 3D 없이) 올리고 UI 만 GL 로 그린다
-            try { return _gl.Present(_view.Width, _view.Height, ground3d ? _zcam : null, ground3d ? _renderer.GroundTex : null, _frame, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)_ui.Draw : null); }
-            catch (Exception ex) { if (!_paintFailed) { _paintFailed = true; Console.Error.WriteLine("GL 표시 오류: " + ex); } return true; }
+            try { return _gl.Present(_view.Width, _view.Height, ground3d ? _zcam : null, ground3d ? _renderer.GroundTex : null, _frame, c.R / 255f, c.G / 255f, c.B / 255f, world && UiViaGl ? (Action<IUiCanvas>)_ui.Draw : null, _view.Settings.Quality == GfxQuality.High ? 2 : _view.Settings.Quality == GfxQuality.Medium ? 1 : 0); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("GL 표시 오류: " + ex);
+                _glFailed = true;
+                var failed = _gl; _gl = null;
+                try { failed?.Dispose(); } catch (Exception cleanup) { Console.Error.WriteLine(cleanup); }
+                _view.Cam3D = null;
+                Invalidate(); // next frame rebuilds the full GDI scene and UI
+                return false;
+            }
         }
 
         /// <summary>창이 비활성(다른 창으로 전환)이 되면 배경음악을 멈추고, 돌아오면 이어서 튼다.</summary>
@@ -2168,18 +2362,28 @@ namespace GameViewer.App
             _glFailed = false;
             if (_phase == Phase.Playing && !AccountBackdrop) TryEnableGl();               // 로딩/영웅 선택 중이면 존에 들어갈 때(BeginGame) 연다. 계정 화면은 입장 후에 연다
             Form f = FindForm();
-            if (f != null && !_formHooked)
+            if (!_disposingCanvas && f != _hookedForm)
             {
-                _formHooked = true;
-                f.Deactivate += delegate { _bgm.Pause(); };
-                f.Activated += delegate { _bgm.Resume(); };
+                UnhookForm();
+                _hookedForm = f;
+                if (f != null) { f.Deactivate += FormDeactivated; f.Activated += FormActivated; }
             }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !_disposingCanvas)
             {
+                _disposingCanvas = true;
+                UnhookForm();
+                if (_zoneLoad != null)
+                {
+                    CancelZoneLoad();
+                    var pending = _zoneLoad;
+                    var cancellation = _zoneCancel;
+                    _zoneLoad = null; _zoneCancel = null; _zoneCommit = null;
+                    _ = pending.ContinueWith(t => { _ = t.Exception; cancellation.Dispose(); }, TaskScheduler.Default);
+                }
                 if (_probe != null) _probe.Stop();
                 _bgm.Dispose();
                 if (_session != null) { _session.Leave(); _session.Dispose(); }

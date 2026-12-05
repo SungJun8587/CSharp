@@ -28,7 +28,7 @@ namespace GameViewer.App.Forest
         private const float TurnRate = 14f;                  // 돌아보는 속도(rad/s)
 
         // Opt-in until texture maps and visual regression tests are complete.
-        public static bool PbrEnabled = Environment.GetEnvironmentVariable("GAMEVIEWER_PBR") == "1";
+        public static bool PbrEnabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePbr;
         private static int _enhance, _weaponTier;
         private static int _pbr, _base, _hasBase, _metal, _rough, _emissive, _cutoff;
         private static int _normalMap, _mrMap, _aoMap, _emissiveMap;
@@ -54,7 +54,7 @@ namespace GameViewer.App.Forest
         }
 
         /// <summary>false 로 두면 몬스터 3D 를 쓰지 않는다(--no-3d, 환경변수 GAMEVIEWER_NO3D / GAMEVIEWER_NO3DMONSTER).</summary>
-        public static bool Enabled = Environment.GetEnvironmentVariable("GAMEVIEWER_NO3DMONSTER") == null && Environment.GetEnvironmentVariable("GAMEVIEWER_NO3D") == null;
+        public static bool Enabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.Enable3DMonster && GameViewer.Core.Config.EngineConfig.Current.Graphics.Enable3D;
 
         /// <summary>로딩 화면에서 부른다: 첫 그리기 때 일어나는 GL 초기화(컨텍스트, 셰이더, 프레임버퍼)를 미리 해 둔다.</summary>
         public static void Warm()

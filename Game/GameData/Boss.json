@@ -27,6 +27,13 @@
       "Name": "설인 왕",
       "EnrageAfterMs": 150000,
       "EnrageStatusId": 5
+    },
+    {
+      "Id": 5,
+      "MonsterId": 123,
+      "Name": "고대 버섯왕",
+      "EnrageAfterMs": 0,
+      "EnrageStatusId": 0
     }
   ]
 }

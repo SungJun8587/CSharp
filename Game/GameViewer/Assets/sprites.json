@@ -1,4 +1,4 @@
-﻿{
+{
   "sprites": [
     {
       "kind": "monster",
@@ -515,6 +515,15 @@
       "template": 4,
       "model3d": "models/Monk.gltf",
       "height": 3.24
+    },
+    {
+      "kind": "monster",
+      "template": 123,
+      "model3d": "models/Big_MushroomKing.gltf",
+      "height": 5.0,
+      "attack": "slam",
+      "fx": "slam",
+      "idleAnim": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Core.Util;
 using Game.ZoneCommon;
 
@@ -12,7 +12,7 @@ public static class ProductionSecurity
         if (!SecurityPolicy.IsLoopback(o.ClientBindIp) || !SecurityPolicy.IsLoopback(o.ZoneBindIp)) error = "Both listeners must bind to loopback until secure transport is deployed.";
         else if (!o.RequireAccountAuth) error = "Account authentication is required.";
         else if (o.AdminCommands) error = "Development administrator commands must be disabled.";
-        else if (!SecurityPolicy.IsStrongSecret(o.AuthSecret) || !SecurityPolicy.IsStrongSecret(o.ZoneAuthSecret) || string.Equals(o.AuthSecret, o.ZoneAuthSecret, StringComparison.Ordinal)) error = "Separate account and zone secrets of at least 32 characters are required.";
+        else if (!SecurityPolicy.IsStrongSecret(o.ZoneAuthSecret) || (string.IsNullOrEmpty(global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Account.Endpoint")) ? !SecurityPolicy.IsStrongSecret(o.AuthSecret) || string.Equals(o.AuthSecret, o.ZoneAuthSecret, StringComparison.Ordinal) : !SecurityPolicy.IsStrongSecret(global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Account.GatewayKey") ?? "") || string.Equals(global::Game.Configuration.FeatureJson.Text("GatewayServer.Features.json", "Account.GatewayKey"), o.ZoneAuthSecret, StringComparison.Ordinal))) error = "Separate account and zone secrets of at least 32 characters are required.";
         else if (string.IsNullOrWhiteSpace(o.MySqlConnectionString) || o.PlayerStore != null || o.AccountStore != null) error = "MySQL is required; test store overrides are forbidden.";
         else if (string.IsNullOrWhiteSpace(o.PlayerJournalPath)) error = "Player journal is required.";
         else if (o.PasswordIterations < PasswordHasher.DefaultIterations) error = "Password hash iterations are below the default.";

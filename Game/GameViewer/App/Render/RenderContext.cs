@@ -1,4 +1,4 @@
-//***************************************************************************
+﻿//***************************************************************************
 // RenderContext.cs : 한 프레임을 그리는 데 쓰는 공용 상태(카메라/좌표 변환/폰트/브러시 캐시).
 // 렌더러는 System.Drawing 만 쓰고 폼/컨트롤을 모른다 — 그래서 PNG 로 찍는 테스트도 가능하다.
 //***************************************************************************
@@ -53,6 +53,7 @@ namespace GameViewer.App.Render
         public int ZoneSelectIndex;             // 존 변경 창에서 가리키는 줄
         public int HeroSelectIndex;             // 영웅 선택 창에서 가리키는 줄
         public double Fps;
+        public string PerfTiming, PerfMemory, PerfReadback, PerfScene;
         public readonly long[] PotionDeniedMs = { -100000, -100000 };   // 물약 칸(체력, 마나)을 못 쓰는 상태에서 누른 시각 - 칸이 좌우로 떤다
         public System.Collections.Generic.IList<GameViewer.Core.Ui.QuestSpot> QuestSpots;      // 월드맵에 표시할 퀘스트 안내 지점(GameCanvas 가 퀘스트 현황이 바뀔 때 채운다)
         public GameViewer.Core.Logic.NpcGuide NpcGuide;   // 판다를 받으러 가라는 안내(NpcGuideHud 가 그린다)
@@ -241,7 +242,7 @@ namespace GameViewer.App.Render
         }
 
         // ------------------------------------------------------------------ 외곽선 글자 캐시
-        public bool TextCacheOn = Environment.GetEnvironmentVariable("GV_NOTEXTCACHE") != "1";        // 비교/문제 확인용으로 끌 수 있다
+        public bool TextCacheOn = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableTextCache;        // 비교/문제 확인용으로 끌 수 있다
         private const int TextPad = 3, TextCacheMax = 600;
         private sealed class TextEntry { public Bitmap Bmp; public long Used; }
         private readonly Dictionary<string, TextEntry> _text = new Dictionary<string, TextEntry>();

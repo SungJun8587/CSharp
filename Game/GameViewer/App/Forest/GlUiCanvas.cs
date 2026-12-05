@@ -122,6 +122,9 @@ void main()
         private readonly List<KeyValuePair<string, Tex>> _evict = new List<KeyValuePair<string, Tex>>();
         private const long CacheLimitBytes = 64L * 1024 * 1024;
         private const int CacheLimitCount = 900;
+        public int MaxTextureSize { get; }
+        public long RasterCacheEvictions { get; private set; }
+        private bool _disposed;
         public long RasterCacheBytes { get; private set; }
         public int RasterCacheCount => _cache.Count;
         public int RasterCacheHits { get; private set; }
@@ -149,6 +152,10 @@ void main()
 
         public GlUiCanvas()
         {
+            Gl.GetIntegerv(0x0D33u, out int maxTextureSize); // GL_MAX_TEXTURE_SIZE
+            if (maxTextureSize <= 0)
+                throw new InvalidOperationException("OpenGL texture limit unavailable; a current context is required.");
+            MaxTextureSize = maxTextureSize;
             _pPrim = ZoneGl.LinkProgram(VsBatch, FsPrim, "ui prim");
             _pTex = ZoneGl.LinkProgram(Vs, FsTex, "ui tex");
             _lScreenP = Gl.GetUniformLocation(_pPrim, "uScreen"); _lXfP = Gl.GetUniformLocation(_pPrim, "uXf");
@@ -208,6 +215,7 @@ void main()
                 Gl.DeleteTex(kv.Value.Id);
                 RasterCacheBytes -= (long)kv.Value.W * kv.Value.H * 4;
                 _cache.Remove(kv.Key);
+                ++RasterCacheEvictions;
             }
             _evict.Clear();
             _boundTexture = 0;
@@ -215,6 +223,8 @@ void main()
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             _sprites?.Dispose(); _sprites = null;
             foreach (Tex t in _cache.Values) Gl.DeleteTex(t.Id);
             _cache.Clear(); _evict.Clear(); RasterCacheBytes = 0;
@@ -358,7 +368,10 @@ void main()
 
         private uint Upload(Bitmap b)
         {
+            if (b.Width > MaxTextureSize || b.Height > MaxTextureSize)
+                throw new ArgumentOutOfRangeException(nameof(b), "Bitmap exceeds GL_MAX_TEXTURE_SIZE.");
             uint t = Gl.GenTexture();
+            if (t == 0) throw new InvalidOperationException("OpenGL texture allocation failed.");
             try
             {
             Gl.BindTexture(Gl.TEXTURE_2D, t); _boundTexture = t;
@@ -381,7 +394,8 @@ void main()
             Tex t;
             if (_cache.TryGetValue(key, out t)) { t.Used = _frame; ++RasterCacheHits; return t; }
             ++RasterCacheMisses;
-            w = Math.Max(1, Math.Min(2048, w)); h = Math.Max(1, Math.Min(2048, h));
+            int limit = Math.Min(2048, MaxTextureSize);
+            w = Math.Max(1, Math.Min(limit, w)); h = Math.Max(1, Math.Min(limit, h));
             using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
             {
                 using (GdiGfx g = GdiGfx.FromImage(bmp))
@@ -393,7 +407,8 @@ void main()
                 }
                 t = new Tex { Id = Upload(bmp), W = w, H = h, Used = _frame };
             }
-            _cache[key] = t;
+            try { _cache.Add(key, t); }
+            catch { Gl.DeleteTex(t.Id); _boundTexture = 0; throw; }
             RasterCacheBytes += (long)t.W * t.H * 4;
             return t;
         }

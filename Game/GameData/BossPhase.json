@@ -71,6 +71,22 @@
       "EnterStatusId": 5,
       "EnterHealPercent": 0,
       "TransitionMs": 1500
+    },
+    {
+      "BossId": 5,
+      "Phase": 1,
+      "HpBelowPercent": 100,
+      "EnterStatusId": 0,
+      "EnterHealPercent": 0,
+      "TransitionMs": 0
+    },
+    {
+      "BossId": 5,
+      "Phase": 2,
+      "HpBelowPercent": 50,
+      "EnterStatusId": 0,
+      "EnterHealPercent": 10,
+      "TransitionMs": 1000
     }
   ]
 }

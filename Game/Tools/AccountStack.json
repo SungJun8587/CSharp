@@ -1,0 +1,10 @@
+{
+  "Logging": {
+    "Mode": "ErrorOnly",
+    "Directory": "Logs/AccountStack",
+    "ShowWarnings": true,
+    "ShowServerOutput": false,
+    "BufferLinesPerServer": 500,
+    "RetentionDays": 7
+  }
+}

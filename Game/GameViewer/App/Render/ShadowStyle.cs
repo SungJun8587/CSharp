@@ -51,19 +51,24 @@ namespace GameViewer.App.Render
             Lit(out int r, out int gg, out int b, out float mul, out _);
             alpha *= mul;
             if (detail)
-                Ellipse(g, res, x, y, rx, ry, alpha * 0.22f, r, gg, b);
-            Ellipse(g, res, x, y, rx * 0.78f, ry * 0.75f, alpha * 0.42f, r, gg, b);
+                Ellipse(g, res, x, y, rx * 1.22f, ry * 1.08f, alpha * 0.08f, r, gg, b);
             if (detail)
-                Ellipse(g, res, x, y, rx * 0.49f, ry * 0.48f, alpha * 0.65f, r, gg, b);
+                Ellipse(g, res, x, y, rx, ry * 0.84f, alpha * 0.14f, r, gg, b);
+            Ellipse(g, res, x, y, rx * 0.76f, ry * 0.65f, alpha * 0.36f, r, gg, b);
+            if (detail)
+                Ellipse(g, res, x, y, rx * 0.42f, ry * 0.36f, alpha * 0.62f, r, gg, b);
         }
 
         public static void Canopy(IGfx g, Resources res, float x, float y, float rx, float ry, float cast, float alpha, bool detail)
         {
             Lit(out int r, out int gg, out int b, out float mul, out float len);
             cast *= len;
-            Ellipse(g, res, x + cast * 0.65f, y + cast * 0.16f, rx + cast * 0.25f, ry, alpha * mul * 0.30f, r, gg, b);
+            Ellipse(g, res, x + cast * 0.76f, y + cast * 0.24f, rx + cast * 0.30f, ry * 0.92f, alpha * mul * 0.25f, r, gg, b);
             if (detail)
-                Ellipse(g, res, x + cast * 0.55f, y + cast * 0.12f, rx * 0.73f + cast * 0.18f, ry * 0.72f, alpha * mul * 0.34f, r, gg, b);
+            {
+                Ellipse(g, res, x + cast * 0.48f, y + cast * 0.13f, rx * 0.80f + cast * 0.18f, ry * 0.74f, alpha * mul * 0.23f, r, gg, b);
+                Ellipse(g, res, x + cast * 0.98f, y + cast * 0.32f, rx * 0.57f, ry * 0.58f, alpha * mul * 0.19f, r, gg, b);
+            }
         }
 
         private static void Ellipse(IGfx g, Resources res, float x, float y, float rx, float ry, float a, int r, int gg, int b)

@@ -23,3 +23,9 @@ public interface IDurablePlayerOwnershipStore
     Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, CancellationToken ct);
     Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, CancellationToken ct);
 }
+
+// Historical commit evidence, not a producer or connection authorization.
+public interface IFinalSaveReceiptStore
+{
+    Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, CancellationToken ct);
+}

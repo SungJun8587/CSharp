@@ -1,4 +1,4 @@
-﻿// 존 이동 상태 유지 통합 테스트.
+// 존 이동 상태 유지 통합 테스트.
 //  1) 관문 안쪽에서 떠나면 이어지는 존의 도착 지점에서 시작하고, 체력/가방이 이어진다.
 //  2) 연결을 끊고 같은 캐릭터가 바로 다시 들어와도(상태가 늦게 도착하는 경주 상황 포함) 체력/가방이 이어진다.
 //  3) 새 캐릭터는 가득 찬 체력으로 기본 위치에서 시작한다.
@@ -7,6 +7,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.Data;
@@ -112,51 +115,293 @@ public static class Program
         public void Tx<T>(T p) where T : struct, IPacket { byte[] b = new byte[T.PacketSize]; p.Write(b); Send(b); }
     }
 
-    // 부하 측정: 존 1(몬스터 528마리)에 봇 N명을 한곳에 몰아 넣고 이동 요청을 보내 틱 처리 시간 분포를 본다. 실행: Game.TravelTests.dll load [봇수] [초]
-    static int Load(int bots, int seconds)
+    // load [bots] [seconds] [zones]: one gateway, multiple local zone servers.
+    static int Load(int bots, int seconds, int zones = 1)
     {
+        if (bots < 1 || bots > 10000 || seconds < 1 || seconds > 3600 || zones < 1 || zones > 3 || zones > bots)
+        {
+            Console.Error.WriteLine("load: bots 1..10000, seconds 1..3600, zones 1..3 (<= bots)");
+            return 2;
+        }
         string data = FindData();
         using GatewayServerMain gw = new GatewayServerMain();
-        using ZoneServerMain z1 = new ZoneServerMain();
-        gw.Start(new GatewayOptions { ClientBindIp = "127.0.0.1", ClientPort = 0, ZoneBindIp = "127.0.0.1", ZonePort = 0, ClientMaxPacketsPerSec = 0 });
-        z1.Start(new ZoneServerOptions { ZoneId = 1, Capacity = (uint)bots + 10, TickIntervalMs = 50, GatewayIp = "127.0.0.1", GatewayPort = (ushort)gw.ZoneEndPoint!.Port, GameDataDir = data, SpawnX = 500, SpawnY = 500, MetricsIntervalMs = 0 });
-        for (int i = 0; i < 200 && !z1.IsRegistered; ++i) Thread.Sleep(25);
-        ClientService svc = new ClientService(gw.ClientEndPoint!, () => new Bot(), new NetServiceOptions { MaxSessionCount = bots + 8 });
-        List<Bot> list = new List<Bot>();
-        for (int i = 0; i < bots; ++i)
+        List<ZoneServerMain> servers = new List<ZoneServerMain>();
+        List<LoadBot>[] groups = Enumerable.Range(0, zones).Select(_ => new List<LoadBot>()).ToArray();
+        try
         {
-            Bot b = (Bot)svc.ConnectAsync().GetAwaiter().GetResult();
-            b.Tx(new GwLoginReq { CharId = (ulong)(9000 + i) });
-            Thread.Sleep(5);
-            b.Tx(new GwEnterZoneReq { ZoneId = 1, HeroId = (uint)(i % 4 + 1) });
-            list.Add(b);
+            if (!gw.Start(new GatewayOptions { ClientBindIp = "127.0.0.1", ClientPort = 0, ZoneBindIp = "127.0.0.1", ZonePort = 0, ClientMaxPacketsPerSec = 0, MaxClientSessions = bots + 8 }))
+                return 1;
+            for (int i = 0; i < zones; ++i)
+            {
+                ZoneServerMain z = new ZoneServerMain();
+                servers.Add(z);
+                uint capacity = (uint)(bots / zones + (i < bots % zones ? 1 : 0) + 10);
+                if (!z.Start(new ZoneServerOptions { ZoneId = (uint)(i + 1), Capacity = capacity, TickIntervalMs = 50, GatewayIp = "127.0.0.1", GatewayPort = (ushort)gw.ZoneEndPoint!.Port, GameDataDir = data, SpawnX = 500, SpawnY = 500, MetricsIntervalMs = 0 }))
+                    return 1;
+            }
+            for (int i = 0; i < 400 && servers.Any(z => !z.IsRegistered); ++i)
+                Thread.Sleep(25);
+            if (servers.Any(z => !z.IsRegistered || z.Zone == null))
+                return 1;
+            using ClientService svc = new ClientService(gw.ClientEndPoint!, () => new LoadBot(), new NetServiceOptions { MaxSessionCount = bots + 8 });
+            long admissionStart = Environment.TickCount64;
+            for (int i = 0; i < bots; ++i)
+            {
+                int group = i % zones;
+                using CancellationTokenSource timeout = new CancellationTokenSource(6000);
+                LoadBot bot = (LoadBot)svc.ConnectAsync(timeout.Token).GetAwaiter().GetResult();
+                bot.ExpectedZone = (uint)(group + 1);
+                bot.Tx(new GwLoginReq { CharId = (ulong)(9000 + i) });
+                if (!bot.Login.Task.Wait(6000) || !bot.Login.Task.Result)
+                    throw new InvalidOperationException($"login failed: bot={i}");
+                bot.Tx(new GwEnterZoneReq { ZoneId = bot.ExpectedZone, HeroId = (uint)(i % 4 + 1) });
+                if (!bot.Enter.Task.Wait(6000) || !bot.Enter.Task.Result)
+                    throw new InvalidOperationException($"enter failed: bot={i}, zone={bot.ExpectedZone}");
+                groups[group].Add(bot);
+            }
+            Console.WriteLine($"requested={bots} admitted={groups.Sum(g => g.Count)} zones={zones} admissionMs={Environment.TickCount64 - admissionStart}");
+            ZoneStats[] before = servers.Select(z => z.Zone!.GetStats()).ToArray();
+            long[] rx0 = groups.Select(g => g.Sum(b => Interlocked.Read(ref b.Rx))).ToArray();
+            long[] bytes0 = groups.Select(g => g.Sum(b => Interlocked.Read(ref b.RxBytes))).ToArray();
+            long[] moves = new long[zones];
+            int[] peakPending = new int[zones];
+            long mem0 = GC.GetTotalAllocatedBytes();
+            int gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2);
+            Random rnd = new Random(1);
+            long start = Environment.TickCount64;
+            long end = start + seconds * 1000L;
+            bool idle = Environment.GetEnvironmentVariable("IDLE") != null;
+            while (Environment.TickCount64 < end)
+            {
+                for (int i = 0; i < zones; ++i)
+                {
+                    if (!servers[i].IsRegistered || groups[i].Any(b => !b.IsConnected))
+                        throw new InvalidOperationException($"connection lost: zone={i + 1}");
+                    if (!idle)
+                    {
+                        foreach (LoadBot bot in groups[i])
+                        {
+                            bot.Tx(new ZcMoveReq { PosX = 500, PosY = 500, DestX = 350 + (float)rnd.NextDouble() * 300, DestY = 350 + (float)rnd.NextDouble() * 300 });
+                            ++moves[i];
+                        }
+                    }
+                    peakPending[i] = Math.Max(peakPending[i], servers[i].Zone!.GetStats().PendingJobs);
+                }
+                Thread.Sleep(300);
+            }
+            ZoneStats[] after = servers.Select(z => z.Zone!.GetStats()).ToArray();
+            long elapsed = Math.Max(1, Environment.TickCount64 - start);
+            bool healthy = true;
+            long totalRx = 0, totalBytes = 0;
+            for (int i = 0; i < zones; ++i)
+            {
+                ZoneStats s0 = before[i], s1 = after[i];
+                ulong ticks = s1.TickCount - s0.TickCount;
+                ulong[] buckets = s1.TickBuckets!.Select((v, j) => v - s0.TickBuckets![j]).ToArray();
+                ulong rejected = s1.RejectedJobs - s0.RejectedJobs;
+                ulong failed = s1.FailedJobs - s0.FailedJobs;
+                ulong skipped = s1.SkippedTicks - s0.SkippedTicks;
+                ulong overrun = s1.OverrunTicks - s0.OverrunTicks;
+                long rx = groups[i].Sum(b => Interlocked.Read(ref b.Rx)) - rx0[i];
+                long bytes = groups[i].Sum(b => Interlocked.Read(ref b.RxBytes)) - bytes0[i];
+                totalRx += rx;
+                totalBytes += bytes;
+                bool ok = ticks > 0 && rejected == 0 && failed == 0 && skipped == 0 && overrun == 0 && servers[i].IsRegistered && groups[i].All(b => b.IsConnected);
+                healthy &= ok;
+                Console.WriteLine($"zone={i + 1} admitted={groups[i].Count} ticks={ticks} avgTickUs={(s1.TotalTickUs - s0.TotalTickUs) / Math.Max(1UL, ticks)} p95={BucketPercentile(buckets, 0.95)} p99={BucketPercentile(buckets, 0.99)} buckets={string.Join(",", buckets)}");
+                Console.WriteLine($"zone={i + 1} overrun={overrun} skipped={skipped} rejected={rejected} failed={failed} sampledPeakPending={peakPending[i]} pendingEnd={s1.PendingJobs} allocatedBytes={s1.TickAllocatedBytes - s0.TickAllocatedBytes} moveAttempts={moves[i]} rx={rx} rxBytes={bytes} pass={ok}");
+            }
+            Console.WriteLine($"elapsedMs={elapsed} moveAttempts={moves.Sum()} clientRx={totalRx} clientRxBytes={totalBytes} clientRxPerSec={totalRx * 1000.0 / elapsed:F1} gc0={GC.CollectionCount(0) - gc0} gc2={GC.CollectionCount(2) - gc2} processAllocatedBytes={GC.GetTotalAllocatedBytes() - mem0}");
+            Console.WriteLine(healthy ? "PASS: distributed smoke load criteria" : "FAIL: distributed smoke load criteria");
+            return healthy ? 0 : 1;
         }
-        Thread.Sleep(1500);
-        using AllocListener al = new AllocListener();
-        Random rnd = new Random(1);
-        ZoneStats s0 = z1.Zone!.GetStats();
-        long end = Environment.TickCount64 + seconds * 1000L;
-        long zoneA0 = 0, zoneA1 = 0; using (ManualResetEventSlim m = new ManualResetEventSlim()) { z1.Zone!.Post(zz => { zoneA0 = GC.GetAllocatedBytesForCurrentThread(); m.Set(); }); m.Wait(); }
-        long gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2); long mem0 = GC.GetTotalAllocatedBytes();
-        while (Environment.TickCount64 < end)
+        catch (Exception ex)
         {
-            if (Environment.GetEnvironmentVariable("IDLE") == null)
-            foreach (Bot b in list)
-                b.Tx(new ZcMoveReq { PosX = 500, PosY = 500, DestX = 350 + (float)rnd.NextDouble() * 300, DestY = 350 + (float)rnd.NextDouble() * 300 });
-            Thread.Sleep(300);
+            Console.Error.WriteLine($"load failed: {ex.Message}; admitted={groups.Sum(g => g.Count)}");
+            return 1;
         }
-        using (ManualResetEventSlim m = new ManualResetEventSlim()) { z1.Zone!.Post(zz => { zoneA1 = GC.GetAllocatedBytesForCurrentThread(); m.Set(); }); m.Wait(); }
-        Console.WriteLine($"zone thread alloc = {(zoneA1 - zoneA0) / 1048576} MB");
-        ZoneStats s1 = z1.Zone!.GetStats();
-        ulong ticks = s1.TickCount - s0.TickCount;
-        Console.WriteLine($"bots={bots} sec={seconds} ticks={ticks} avgTick={(s1.TotalTickUs - s0.TotalTickUs) / Math.Max(1UL, ticks)}us maxTick={s1.MaxTickUs}us overrun={s1.OverrunTicks - s0.OverrunTicks} skipped={s1.SkippedTicks - s0.SkippedTicks}");
-        Console.Write("buckets(<1,2,5,10,25,50ms,>=50): ");
-        for (int i = 0; i < s1.TickBuckets!.Length; ++i) Console.Write((s1.TickBuckets[i] - s0.TickBuckets![i]) + " ");
-        Console.WriteLine();
-        Console.WriteLine($"rx pkts={list.Sum(b => b.Rx)} bytes={list.Sum(b => b.RxBytes)} gc0={GC.CollectionCount(0) - gc0} gc2={GC.CollectionCount(2) - gc2} allocMB={(GC.GetTotalAllocatedBytes() - mem0) / 1048576}");
-        foreach (var kv in al.Types.OrderByDescending(k => k.Value).Take(8)) Console.WriteLine($"  alloc {kv.Key}: {kv.Value} ticks(~100KB)");
-        svc.Close();
-        return 0;
+        finally
+        {
+            for (int i = servers.Count - 1; i >= 0; --i)
+                servers[i].Dispose();
+        }
+    }
+
+    // External staging-only load generator. No server processes are started here.
+    static int ExternalLoad(string[] args)
+    {
+        bool authenticated = args[0] == "authenticated-load";
+        string[][]? accounts = null;
+        Uri? origin = null;
+        if (authenticated)
+        {
+            if (args.Length != 11 || !Uri.TryCreate(args[9], UriKind.Absolute, out origin) || origin.Scheme != "https" || origin.AbsolutePath != "/" || origin.UserInfo.Length != 0 || origin.Query.Length != 0 || origin.Fragment.Length != 0)
+                return 2;
+            try
+            {
+                accounts = File.ReadAllLines(args[10]).Select(line => line.Split('\t')).ToArray();
+                if (accounts.Any(a => a.Length != 3 || string.IsNullOrWhiteSpace(a[0]) || string.IsNullOrEmpty(a[1]) || !ulong.TryParse(a[2], out ulong id) || id == 0) || accounts.Select(a => a[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count() != accounts.Length || accounts.Select(a => ulong.Parse(a[2])).Distinct().Count() != accounts.Length)
+                    return 2;
+            }
+            catch (Exception) { Console.Error.WriteLine("Invalid staging account manifest"); return 2; }
+        }
+        if (args.Length != (authenticated ? 11 : 9) || args[8] != "--confirm-staging" || !IPAddress.TryParse(args[1], out IPAddress? ip) || !int.TryParse(args[2], out int port) || port < 1 || port > 65535 || !int.TryParse(args[3], out int bots) || bots < 1 || bots > 10000 || !int.TryParse(args[4], out int seconds) || seconds < 1 || seconds > 3600 || !ulong.TryParse(args[5], out ulong first) || first == 0 || first > ulong.MaxValue - (ulong)bots)
+        {
+            Console.Error.WriteLine("external-load IP port bots seconds firstCharId zoneIds csvPath --confirm-staging");
+            return 2;
+        }
+        string[] zoneParts = args[6].Split(',');
+        uint[] zones = new uint[zoneParts.Length];
+        for (int i = 0; i < zones.Length; ++i)
+        {
+            if (!uint.TryParse(zoneParts[i], out zones[i]) || zones[i] == 0 || zones.Take(i).Contains(zones[i]))
+                return 2;
+        }
+        if (authenticated && accounts!.Length != bots)
+            return 2;
+        List<LoadBot> clients = new List<LoadBot>();
+        try
+        {
+            using HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(10) };
+            using StreamWriter csv = new StreamWriter(new FileStream(args[7], FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+            csv.WriteLine("elapsed_ms,zone_id,connected,move_attempts,rx_packets,rx_bytes");
+            using ClientService svc = new ClientService(new IPEndPoint(ip, port), () => new LoadBot(), new NetServiceOptions { MaxSessionCount = bots + 8 });
+            long admissionStart = Environment.TickCount64;
+            for (int i = 0; i < bots; ++i)
+            {
+                using CancellationTokenSource timeout = new CancellationTokenSource(6000);
+                LoadBot bot = (LoadBot)svc.ConnectAsync(timeout.Token).GetAwaiter().GetResult();
+                clients.Add(bot);
+                bot.ExpectedZone = zones[i % zones.Length];
+                ulong charId = first + (ulong)i;
+                if (authenticated)
+                {
+                    string[] account = accounts![i];
+                    charId = ulong.Parse(account[2]);
+                    using HttpResponseMessage response = http.PostAsJsonAsync(new Uri(origin!, "auth/login"), new { Name = account[0], Password = account[1], Token = "", RemoteKey = "" }).GetAwaiter().GetResult();
+                    response.EnsureSuccessStatusCode();
+                    using JsonDocument doc = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                    JsonElement root = doc.RootElement;
+                    string? ticket = root.GetProperty("ticket").GetString();
+                    ulong accountId = root.GetProperty("accountId").GetUInt64();
+                    if (root.GetProperty("result").GetInt32() != 0 || accountId == 0 || ticket == null || ticket.Length != 71 || !ticket.StartsWith("ticket:", StringComparison.Ordinal))
+                        throw new InvalidOperationException($"ticket issuance failed: {i}");
+                    bot.ExpectedAccount = accountId;
+                    bot.Tx(new GwTokenLoginReq { Token = ticket });
+                    if (!bot.Auth.Task.Wait(6000) || !bot.Auth.Task.Result)
+                        throw new InvalidOperationException($"ticket authentication failed: {i}");
+                }
+                bot.Tx(new GwLoginReq { CharId = charId });
+                if (!bot.Login.Task.Wait(6000) || !bot.Login.Task.Result)
+                    throw new InvalidOperationException($"login failed: {i}");
+                bot.Tx(new GwEnterZoneReq { ZoneId = bot.ExpectedZone, HeroId = (uint)(i % 4 + 1) });
+                if (!bot.Enter.Task.Wait(6000) || !bot.Enter.Task.Result)
+                    throw new InvalidOperationException($"enter failed: {i}");
+            }
+            Console.WriteLine($"admitted={clients.Count} admissionMs={Environment.TickCount64 - admissionStart}");
+            LoadBot[][] groups = zones.Select(z => clients.Where(b => b.ExpectedZone == z).ToArray()).ToArray();
+            long[] rx0 = groups.Select(g => g.Sum(b => Interlocked.Read(ref b.Rx))).ToArray();
+            long[] bytes0 = groups.Select(g => g.Sum(b => Interlocked.Read(ref b.RxBytes))).ToArray();
+            long[] moves = new long[zones.Length];
+            long start = Environment.TickCount64;
+            long nextSample = start + 1000;
+            Random random = new Random(1);
+            bool idle = Environment.GetEnvironmentVariable("IDLE") != null;
+            while (true)
+            {
+                long now = Environment.TickCount64;
+                bool lost = clients.Any(b => !b.IsConnected);
+                bool finished = now - start >= seconds * 1000L;
+                if (now >= nextSample || finished || lost)
+                {
+                    for (int i = 0; i < groups.Length; ++i)
+                    {
+                        long rx = groups[i].Sum(b => Interlocked.Read(ref b.Rx)) - rx0[i];
+                        long bytes = groups[i].Sum(b => Interlocked.Read(ref b.RxBytes)) - bytes0[i];
+                        csv.WriteLine(FormattableString.Invariant($"{now - start},{zones[i]},{groups[i].Count(b => b.IsConnected)},{moves[i]},{rx},{bytes}"));
+                    }
+                    csv.Flush();
+                    nextSample = now + 1000;
+                }
+                if (lost)
+                    throw new InvalidOperationException("client connection lost");
+                if (finished)
+                    break;
+                if (!idle)
+                {
+                    for (int i = 0; i < groups.Length; ++i)
+                    {
+                        foreach (LoadBot bot in groups[i])
+                        {
+                            bot.Tx(new ZcMoveReq { PosX = 500, PosY = 500, DestX = 350 + (float)random.NextDouble() * 300, DestY = 350 + (float)random.NextDouble() * 300 });
+                            ++moves[i];
+                        }
+                    }
+                }
+                Thread.Sleep(300);
+            }
+            Console.WriteLine("PASS: external client connectivity criteria only");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"external-load failed: {(authenticated ? ex.GetType().Name : ex.Message)}");
+            return 1;
+        }
+    }
+
+    static string BucketPercentile(ulong[] buckets, double percentile)
+    {
+        ulong total = 0;
+        foreach (ulong count in buckets)
+            total += count;
+        if (total == 0)
+            return "n/a";
+        ulong target = (ulong)Math.Ceiling(total * percentile);
+        ulong seen = 0;
+        for (int i = 0; i < buckets.Length; ++i)
+        {
+            seen += buckets[i];
+            if (seen >= target)
+                return i < Zone.TickBucketEdgesUs.Length ? $"<{Zone.TickBucketEdgesUs[i]}us" : ">=50000us";
+        }
+        return "n/a";
+    }
+
+    public sealed class LoadBot : PacketSession
+    {
+        public LoadBot() : base(1024) { }
+        protected override int MaxRecvPacketSize => ProtocolConst.MaxClientPacketBytes;
+        public uint ExpectedZone;
+        public ulong ExpectedAccount;
+        public readonly TaskCompletionSource<bool> Auth = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<bool> Login = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<bool> Enter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public long Rx, RxBytes;
+        protected override void OnDisconnected(CloseReason reason)
+        {
+            Auth.TrySetResult(false);
+            Login.TrySetResult(false);
+            Enter.TrySetResult(false);
+        }
+        protected override void OnRecvPacket(ReadOnlySpan<byte> packet)
+        {
+            Interlocked.Increment(ref Rx);
+            Interlocked.Add(ref RxBytes, packet.Length);
+            ushort type = PacketIO.ReadType(packet);
+            if (type == AccountPacketType.AuthRes)
+                Auth.TrySetResult(GwAuthRes.TryRead(packet, out GwAuthRes auth) && auth.Result == AccountResult.Ok && auth.AccountId == ExpectedAccount);
+            else if (type == (ushort)GatewayPacketType.GwLoginRes)
+                Login.TrySetResult(GwLoginRes.TryRead(packet, out GwLoginRes login) && login.Success == 1);
+            else if (type == (ushort)GatewayPacketType.GwEnterZoneRes)
+                Enter.TrySetResult(GwEnterZoneRes.TryRead(packet, out GwEnterZoneRes enter) && enter.Success == 1 && enter.ZoneId == ExpectedZone);
+        }
+        public void Tx<T>(T p) where T : struct, IPacket
+        {
+            byte[] b = new byte[T.PacketSize];
+            p.Write(b);
+            Send(b);
+        }
     }
 
     static ZcDuelNotify? DuelRx(Client c, DuelState want, int timeoutMs = 6000)
@@ -876,7 +1121,7 @@ public static class Program
             return Task.FromResult<ulong?>(++Epoch);
         }
 
-        public Task<PlayerState?> LoadAsync(ulong id, CancellationToken ct) => Task.FromResult<PlayerState?>(null);
+        public virtual Task<PlayerState?> LoadAsync(ulong id, CancellationToken ct) => Task.FromResult<PlayerState?>(null);
         public Task SaveAsync(PlayerState state, CancellationToken ct) => throw new InvalidOperationException("Legacy API must not be called.");
         public Task SaveBatchAsync(IReadOnlyList<PlayerState> states, CancellationToken ct) => throw new InvalidOperationException("Legacy API must not be called.");
         public Task<Game.Persistence.PlayerSaveResult> SaveWithResultAsync(PlayerState state, CancellationToken ct)
@@ -906,10 +1151,24 @@ public static class Program
         public Task<bool> TransitionAsync(ulong id, ulong epoch, ulong revision, Guid transferId, Game.Persistence.PlayerOwnershipPhase from, Game.Persistence.PlayerOwnershipPhase to, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    sealed class TransitionStore : ResultStore, IDurablePlayerOwnershipStore
+    sealed class TransitionStore : ResultStore, IDurablePlayerOwnershipStore, IFinalSaveReceiptStore
     {
         public PlayerOwnershipSnapshot Current = new(9050, 0, 0, Guid.NewGuid(), PlayerOwnershipPhase.Released);
         public bool CorruptRead;
+        public byte[]? ReceiptHash;
+        public Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(ReceiptHash != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(ReceiptHash, FinalSaveReceiptHash.Compute(state, transferId)));
+        }
+        public override Task<PlayerState?> LoadAsync(ulong id, CancellationToken ct)
+        {
+            PlayerState state = PS(id, 10);
+            state.OwnershipEpoch = Current.OwnershipEpoch;
+            state.SaveRevision = Current.SaveRevision;
+            return Task.FromResult<PlayerState?>(state);
+        }
+
         public Task<PlayerOwnershipSnapshot?> LoadOwnershipAsync(ulong id, CancellationToken ct) => Task.FromResult<PlayerOwnershipSnapshot?>(id == Current.CharId ? (CorruptRead ? Current with { TransferId = Guid.Empty } : Current) : null);
         public Task<bool> BootstrapReleasedAsync(ulong id, CancellationToken ct) => throw new NotSupportedException();
         public Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct) => throw new NotSupportedException();
@@ -963,14 +1222,26 @@ public static class Program
             Check(reserved != null && reserved.OwnershipEpoch == 1 && reserved.Phase == PlayerOwnershipPhase.Reserved, "durable reserve verified");
             if (reserved == null) return;
             var stale = reserved with { TransferId = Guid.NewGuid() };
+            var restore = wb.LoadReservedRestoreAsync(reserved, CancellationToken.None).GetAwaiter().GetResult();
+            Check(restore != null && restore.CharId == reserved.CharId && restore.OwnershipEpoch == reserved.OwnershipEpoch && restore.SaveRevision == 0 && !restore.Interim, "reserved restore payload verified");
+            Check(wb.LoadReservedRestoreAsync(stale, CancellationToken.None).GetAwaiter().GetResult() == null, "foreign reservation cannot load restore");
             Check(wb.TransitionDurableOwnershipAsync(stale, PlayerOwnershipPhase.Restoring, 3000, CancellationToken.None).GetAwaiter().GetResult() == null && !wb.IsFaulted, "stale transition rejected without fault");
             bool rejected = false;
             try { wb.TransitionDurableOwnershipAsync(reserved, PlayerOwnershipPhase.Active, 3000, CancellationToken.None).GetAwaiter().GetResult(); }
             catch (ArgumentException) { rejected = true; }
             Check(rejected, "phase skip rejected");
-            var restoring = wb.TransitionDurableOwnershipAsync(reserved, PlayerOwnershipPhase.Restoring, 3000, CancellationToken.None).GetAwaiter().GetResult();
+            Check(wb.PrepareOwnedRestoreAsync(stale, 3000, CancellationToken.None).GetAwaiter().GetResult() == null, "foreign reservation cannot prepare packet");
+            var prepared = wb.PrepareOwnedRestoreAsync(reserved, 3000, CancellationToken.None).GetAwaiter().GetResult();
+            Check(prepared.HasValue, "owned restore packet prepared");
+            if (!prepared.HasValue) return;
+            byte[] wire = new byte[ZoneOwnedRestore.PacketSize];
+            prepared.Value.Write(wire);
+            Check(ZoneOwnedRestore.TryRead(wire, out var decoded) && decoded.TransferId == reserved.TransferId && decoded.State.CharId == reserved.CharId, "prepared restore wire identity");
+            Check(wb.PrepareOwnedRestoreAsync(reserved, 3000, CancellationToken.None).GetAwaiter().GetResult() == null, "reservation cannot prepare twice");
+            var restoring = wb.LoadOwnershipAsync(reserved.CharId, CancellationToken.None).GetAwaiter().GetResult();
             Check(restoring?.Phase == PlayerOwnershipPhase.Restoring, "restoring verified");
             if (restoring == null) return;
+            Check(wb.LoadReservedRestoreAsync(reserved, CancellationToken.None).GetAwaiter().GetResult() == null, "exposed reservation cannot load restore");
             var active = wb.TransitionDurableOwnershipAsync(restoring, PlayerOwnershipPhase.Active, 3000, CancellationToken.None).GetAwaiter().GetResult();
             Check(active?.Phase == PlayerOwnershipPhase.Active, "active verified");
             if (active == null) return;
@@ -983,6 +1254,27 @@ public static class Program
             try { wb.TransitionDurableOwnershipAsync(active, PlayerOwnershipPhase.Releasing, 3000, CancellationToken.None).GetAwaiter().GetResult(); }
             catch (InvalidOperationException) { rejected = true; }
             Check(rejected && wb.IsFaulted && inner.Current.Phase == PlayerOwnershipPhase.Releasing, "unverified committed transition faults store");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void TestCancelledActiveOwnership()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+        try
+        {
+            TransitionStore inner = new();
+            using WriteBehindPlayerStore wb = new(inner, journalPath: path);
+            var reserved = wb.ReserveDurableOwnershipAsync(inner.Current, Guid.NewGuid(), 3000, CancellationToken.None).GetAwaiter().GetResult();
+            if (reserved == null) throw new InvalidOperationException("reservation failed");
+            inner.Current = reserved with { Phase = PlayerOwnershipPhase.Active };
+            Check(!wb.ReleaseUndispatchedOwnershipAsync(reserved, CancellationToken.None).GetAwaiter().GetResult(), "active cannot use undispatched release");
+            Check(!wb.ReleaseCancelledOwnershipAsync(reserved with { TransferId = Guid.NewGuid() }, CancellationToken.None).GetAwaiter().GetResult(), "foreign cancellation rejected");
+            inner.Current = inner.Current with { SaveRevision = 1 };
+            Check(!wb.ReleaseCancelledOwnershipAsync(reserved, CancellationToken.None).GetAwaiter().GetResult(), "saved active cannot cancel");
+            inner.Current = reserved with { Phase = PlayerOwnershipPhase.Active };
+            Check(wb.ReleaseCancelledOwnershipAsync(reserved, CancellationToken.None).GetAwaiter().GetResult(), "confirmed active cancellation released");
+            Check(inner.Current.Phase == PlayerOwnershipPhase.Released, "released verified");
         }
         finally { File.Delete(path); }
     }
@@ -1013,6 +1305,54 @@ public static class Program
         state.OwnershipEpoch = 1;
         Check(!bindings.TryRemove(new OwnedSessionBinding(first, ownership)), "owned binding rejects unrelated removal");
         Check(bindings.TryRemove(binding) && !bindings.Matches(first, save), "owned binding exact removal");
+        var replacement = new OwnedSessionBinding(first, ownership);
+        Check(bindings.TryAdd(replacement), "replacement binding added");
+        Check(!bindings.IsCurrent(binding) && bindings.IsCurrent(replacement), "late completion cannot authorize replacement binding");
+        Check(bindings.TryRemove(replacement), "replacement removed");
+        Check(bindings.TryAdd(binding), "owned binding re-added");
+        var other = new OwnedSessionBinding(second, ownership with { CharId = 9041 });
+        Check(bindings.TryAdd(other), "other session binding added");
+        Check(bindings.RemoveSession(first) == 1 && !bindings.Matches(first, save), "closed session binding removed");
+        Check(bindings.RemoveSession(first) == 0, "duplicate cleanup harmless");
+        Check(bindings.TryRemove(other), "other session binding preserved");
+    }
+
+    static void TestOwnedFinalPayloadIdentity()
+    {
+        using GatewayServerMain gateway = new GatewayServerMain();
+        var session = new GatewayZoneSession(gateway);
+        Guid transfer = Guid.NewGuid();
+        var reserved = new PlayerOwnershipSnapshot(9050, 1, 0, transfer, PlayerOwnershipPhase.Reserved);
+        var inner = new TransitionStore { Current = reserved with { Phase = PlayerOwnershipPhase.Released, SaveRevision = 2 } };
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".journal");
+        try
+        {
+            using var store = new WriteBehindPlayerStore(inner, journalPath: path);
+            var binding = new OwnedSessionBinding(session, reserved);
+            PlayerState state = PS(9050, 10);
+            state.OwnershipEpoch = 1;
+            state.SaveRevision = 2;
+            var save = new ZoneOwnedSave { State = state, TransferId = transfer, Release = true };
+            Check(!binding.SubmitSave(store, save).GetAwaiter().GetResult(), "released revision alone is not commit evidence");
+            inner.ReceiptHash = FinalSaveReceiptHash.Compute(state, transfer);
+            Check(binding.SubmitSave(store, save).GetAwaiter().GetResult(), "committed final acknowledged");
+            state.Hp = 11;
+            Check(!binding.SubmitSave(store, save).GetAwaiter().GetResult(), "changed final payload rejected");
+            state.Hp = 10;
+            Check(binding.SubmitSave(store, save).GetAwaiter().GetResult(), "identical final retry acknowledged");
+            var bindings = new OwnedSessionBindings();
+            Check(bindings.TryAdd(binding), "final binding registered");
+            Check(bindings.RetireCommitted(binding, save), "committed binding retired");
+            Check(!bindings.IsCurrent(binding), "retired binding no longer active");
+            Check(bindings.MatchesCommittedFinal(session, save), "exact committed receipt retained");
+            Check(!bindings.MatchesCommittedFinal(new GatewayZoneSession(gateway), save), "receipt rejects another connection");
+            state.Hp = 11;
+            Check(!bindings.MatchesCommittedFinal(session, save), "receipt rejects changed payload");
+            state.Hp = 10;
+            bindings.RemoveSession(session);
+            Check(!bindings.MatchesCommittedFinal(session, save), "receipt removed on disconnect");
+        }
+        finally { File.Delete(path); }
     }
 
     static void TestOwnedQueueDrain()
@@ -1122,6 +1462,49 @@ public static class Program
         Check(staging.TryStage(request, out ack) && request.MatchesAck(ack), "stage original retained");
     }
 
+    static void TestOwnedEntryAckWire()
+    {
+        var entry = new ZoneOwnedEnter { CharId = 9059, OwnershipEpoch = 4, TransferId = Guid.NewGuid(), ClientSessionId = 55, HeroId = 2 };
+        var ack = new ZoneOwnedEnterAck { Entry = entry, Success = 1, SpawnX = 12.5f, SpawnY = -3f };
+        byte[] bytes = new byte[ZoneOwnedEnterAck.PacketSize];
+        Check(ack.Write(bytes) == bytes.Length, "owned entry ack size");
+        Check(ZoneOwnedEnterAck.TryRead(bytes, out var decoded) && decoded.Matches(entry) && decoded.SpawnX == 12.5f && decoded.SpawnY == -3f, "owned entry ack roundtrip");
+        entry.OwnershipEpoch++;
+        Check(!decoded.Matches(entry), "stale epoch rejected");
+        entry.OwnershipEpoch--;
+        entry.TransferId = Guid.NewGuid();
+        Check(!decoded.Matches(entry), "stale transfer rejected");
+        bytes[48] = 2;
+        Check(!ZoneOwnedEnterAck.TryRead(bytes, out _), "invalid result rejected");
+        Check(!ZoneOwnedEnterAck.TryRead(bytes.AsSpan(0, 57), out _), "truncated ack rejected");
+    }
+
+    static void TestOwnedEntryCancellationFence()
+    {
+        var staging = new OwnedRestoreStaging();
+        var source = new object();
+        var state = PS(9059, 100);
+        state.OwnershipEpoch = 4;
+        var transfer = Guid.NewGuid();
+        var restore = new ZoneOwnedRestore { State = state, TransferId = transfer };
+        var activate = new ZoneOwnedActivate { CharId = state.CharId, OwnershipEpoch = 4, TransferId = transfer, ClientSessionId = 55 };
+        var cancel = new ZoneOwnedCancel { CharId = state.CharId, OwnershipEpoch = 4, TransferId = transfer, ClientSessionId = 55 };
+        Check(staging.TryStage(restore, out _, source), "entry cancel stage");
+        Check(staging.TryAuthorize(activate, out _, source), "entry cancel authorize");
+        Check(staging.TryGetAuthorized(activate, out var candidate, source), "construction can inspect staged restore");
+        Check(candidate.State.CharId == state.CharId, "construction snapshot identity");
+        Check(staging.TryGetAuthorized(activate, out _, source), "failed construction leaves authorization available");
+        Check(staging.TryCancel(cancel, source), "unconsumed entry cancellation");
+        Check(staging.TryCancel(cancel, source), "duplicate cancellation");
+        Check(!staging.TryConsumeAuthorized(activate, out _, source), "late entry fenced");
+        Check(!staging.TryStage(restore, out _, source), "late restore fenced");
+        var consumed = new OwnedRestoreStaging();
+        Check(consumed.TryStage(restore, out _, source), "consumed stage");
+        Check(consumed.TryAuthorize(activate, out _, source), "consumed authorize");
+        Check(consumed.TryConsumeAuthorized(activate, out _, source), "entry consumed");
+        Check(!consumed.TryCancel(cancel, source), "consumed entry cannot cancel");
+    }
+
     static void TestOwnedActivation()
     {
         OwnedRestoreStaging staging = new(1);
@@ -1149,6 +1532,33 @@ public static class Program
         Check(staging.TryGetAuthorized(request, out ZoneOwnedRestore restored) && restored.State.Hp == 100, "activation snapshot retained");
         restored.State.Hp++;
         Check(staging.TryGetAuthorized(request, out restored) && restored.State.Hp == 100, "activation snapshot immutable");
+        var bound = new OwnedRestoreStaging();
+        object source = new object();
+        object replacement = new object();
+        var restoreRequest = new ZoneOwnedRestore { State = state, TransferId = transfer };
+        Check(bound.TryStage(restoreRequest, out _, source), "source-bound restore");
+        Check(!bound.TryStage(restoreRequest, out _, replacement), "replacement restore rejected");
+        Check(!bound.TryAuthorize(request, out _, replacement), "replacement activation rejected");
+        Check(bound.TryAuthorize(request, out _, source), "original activation accepted");
+        Check(!bound.TryGetAuthorized(request, out _, replacement), "replacement read rejected");
+        Check(bound.TryGetAuthorized(request, out _, source), "original read accepted");
+        PlayerState other = PS(9051, 100);
+        other.OwnershipEpoch = 4;
+        Check(bound.TryStage(new ZoneOwnedRestore { State = other, TransferId = Guid.NewGuid() }, out _, replacement), "other source staged");
+        Check(bound.RemoveSource(new object()) == 0, "unknown source reset ignored");
+        Check(bound.RemoveSource(source) == 1 && bound.Count == 1, "scoped restore cleanup");
+        Check(bound.Contains(other.CharId) && !bound.Contains(state.CharId), "other source preserved");
+        Check(!bound.TryGetAuthorized(request, out _, source), "disconnected authorization removed");
+        Check(bound.RemoveSource(source) == 0, "duplicate reset harmless");
+        Check(bound.TryStage(restoreRequest, out _, replacement), "new connection can stage after cleanup");
+        Check(!bound.TryGetAuthorized(request, out _, replacement), "old authorization not inherited");
+        Check(bound.TryAuthorize(request, out _, replacement), "new authorization required");
+        Check(bound.RemoveSource(source) == 0 && bound.Contains(state.CharId), "late reset preserves replacement");
+        Check(!bound.TryConsumeAuthorized(request, out _, source), "wrong source cannot consume");
+        Check(!bound.TryConsumeAuthorized(wrong, out _, replacement), "wrong transfer cannot consume");
+        Check(bound.TryConsumeAuthorized(request, out var consumed, replacement) && consumed.State.CharId == state.CharId && consumed.TransferId == transfer, "exact authorization consumed");
+        Check(!bound.TryConsumeAuthorized(request, out _, replacement), "authorization cannot be consumed twice");
+        Check(bound.Contains(other.CharId) && !bound.Contains(state.CharId), "consume preserves unrelated restore");
         Check(staging.Contains(state.CharId), "activation does not consume stage");
         Check(!ZoneOwnedActivate.TryRead(bytes.AsSpan(0, bytes.Length - 1), out _), "activation truncated");
     }
@@ -1210,6 +1620,18 @@ public static class Program
             Check(decoded.State.CharId == state.CharId && decoded.State.Hp == state.Hp && decoded.State.OwnershipEpoch == 2 && decoded.State.SaveRevision == 3 && decoded.State.Interim == !release && decoded.TransferId == transfer && decoded.Release == release, "owned save roundtrip");
             ZoneOwnedSaveAck ack = new() { CharId = state.CharId, OwnershipEpoch = 2, SaveRevision = 3, TransferId = transfer, Release = release };
             Check(decoded.MatchesAck(ack), "owned save matching ack");
+            ack.CharId = state.CharId + 1;
+            Check(!decoded.MatchesAck(ack), "owned save wrong character ack");
+            ack.CharId = state.CharId;
+            ack.OwnershipEpoch = 1;
+            Check(!decoded.MatchesAck(ack), "owned save stale epoch ack");
+            ack.OwnershipEpoch = 2;
+            ack.SaveRevision = 2;
+            Check(!decoded.MatchesAck(ack), "owned save stale revision ack");
+            ack.SaveRevision = 4;
+            Check(!decoded.MatchesAck(ack), "owned save future revision ack");
+            ack.SaveRevision = 3;
+            Check(decoded.MatchesAck(ack), "owned save exact retry ack");
             ack.TransferId = Guid.Empty;
             Check(!decoded.MatchesAck(ack), "owned save wrong transfer ack");
             ack.TransferId = transfer;
@@ -1748,6 +2170,8 @@ public static class Program
 
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && (args[0] == "external-load" || args[0] == "authenticated-load")) return ExternalLoad(args);
+        if (args.Length > 0 && args[0] == "load") return Load(args.Length > 1 ? int.Parse(args[1]) : 100, args.Length > 2 ? int.Parse(args[2]) : 10, args.Length > 3 ? int.Parse(args[3]) : 1);
         TestScratchListPool();
         Check(ZoneMetrics.CounterDelta(15, 10) == 5, "metrics counter delta");
         Check(ZoneMetrics.CounterDelta(1, 10) == 0, "metrics counter reset does not underflow");
@@ -1773,10 +2197,14 @@ public static class Program
         TestOwnedRestorePacket();
         TestOwnedRestoreStaging();
         TestOwnedActivation();
+        TestOwnedEntryAckWire();
+        TestOwnedEntryCancellationFence();
         TestOwnedSessionBinding();
+        TestOwnedFinalPayloadIdentity();
         TestStablePersistenceGuards();
         TestManagedAdmissionGuard();
         TestDurableOwnershipTransitions();
+        TestCancelledActiveOwnership();
         byte[] ackBytes = new byte[ZoneStateSaveAck.PacketSize];
         new ZoneStateSaveAck { CharId = 7, OwnershipEpoch = 8, SaveRevision = 9 }.Write(ackBytes);
         Check(ZoneStateSaveAck.TryRead(ackBytes, out ZoneStateSaveAck ack) && ack.CharId == 7 && ack.OwnershipEpoch == 8 && ack.SaveRevision == 9, "save ack round trip");
@@ -1790,7 +2218,6 @@ public static class Program
         TestLevel();
         TestEntryLevel();
         if (args.Length > 0 && args[0] == "chaos") return Chaos(args.Length > 1 ? int.Parse(args[1]) : 60, args.Length > 2 ? int.Parse(args[2]) : 20);
-        if (args.Length > 0 && args[0] == "load") return Load(args.Length > 1 ? int.Parse(args[1]) : 100, args.Length > 2 ? int.Parse(args[2]) : 10);
         string realData = FindData();
         string data = Path.Combine(Path.GetTempPath(), "travel_tests_data_" + Environment.ProcessId);
         Directory.CreateDirectory(data);

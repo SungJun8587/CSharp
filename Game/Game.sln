@@ -28,12 +28,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.Persistence.MySql", "P
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core.Data", "..\Library\Core\Data\Core.Data.csproj", "{3C5E7A19-4D2B-4F60-8A91-5B7C9D1E2F34}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Game.AccountServer", "AccountServer\Game.AccountServer.csproj", "{B94133B4-8B31-4C53-AC88-BA75AB10A987}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B94133B4-8B31-4C53-AC88-BA75AB10A987}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B94133B4-8B31-4C53-AC88-BA75AB10A987}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B94133B4-8B31-4C53-AC88-BA75AB10A987}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B94133B4-8B31-4C53-AC88-BA75AB10A987}.Release|Any CPU.Build.0 = Release|Any CPU
 		{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4E81CB2B-80D8-11BD-20F7-15D8C8724B6C}.Release|Any CPU.ActiveCfg = Release|Any CPU

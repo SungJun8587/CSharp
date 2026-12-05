@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // SettingsWindow.cs : 환경설정 창. 소리 / 화면 / 조작(키 설정) / 물약(자동 사용) 탭. ViewSettings 를 직접 고치고 바뀔 때마다 Changed 를 부른다(적용+저장).
 // 키 설정: 줄을 누르면 "키를 누르세요" 상태가 되어 다음 키를 그 동작에 묶는다(Esc 취소, Backspace/Delete 기본값, 이미 쓰는 키는 서로 맞바꿈).
 //***************************************************************************
@@ -12,10 +12,10 @@ namespace GameViewer.Core.Ui
     public sealed class SettingsWindow : UiWindow
     {
         public const string WindowId = "settings2";
-        private static readonly string[] TabNames = { "소리", "화면", "조작", "아이템", "HUD" };
+        private static readonly string[] TabNames = { "소리", "화면", "조작", "아이템", "HUD", "고급" };
         private readonly ViewSettings _s;
         private readonly Action _changed;
-        private readonly UiPanel[] _pages = new UiPanel[5];
+        private readonly UiPanel[] _pages = new UiPanel[6];
         private readonly UiScrollList _keys;
         private readonly UiLabel _keyMsg;
         private readonly UiTabBar _tabs;
@@ -123,6 +123,28 @@ namespace GameViewer.Core.Ui
             UiButton hud3 = p.Add(new UiButton(Pct(_s.TrackerScalePercent), new UiRect(204, 186, 100, 32), null));
             hud3.Click = delegate { int cur = _s.TrackerScalePercent; _s.TrackerScalePercent = cur < 110 ? 110 : cur < 115 ? 115 : cur < 125 ? 125 : cur < 150 ? 150 : 100; hud3.Text = Pct(_s.TrackerScalePercent); Apply(); };
             p.Add(new UiButton("기본값", new UiRect(312, 186, 88, 32), delegate { _s.TrackerScalePercent = 100; hud3.Text = Pct(_s.TrackerScalePercent); Apply(); }));
+
+            p = _pages[5];
+            var engine = GameViewer.Core.Config.EngineConfig.Pending;
+            var graphics = engine.Graphics;
+            var status = p.Add(new UiLabel("저장 후 게임을 재시작하세요.", new UiRect(8, 244, 392, 20), new UiTextStyle(12, UiTheme.TextDim)));
+            p.Add(new UiCheckbox("3D 렌더링", new UiRect(8, 8, 192, 28), graphics.Enable3D, v => graphics.Enable3D = v));
+            p.Add(new UiCheckbox("3D 존", new UiRect(208, 8, 192, 28), graphics.Enable3DZone, v => graphics.Enable3DZone = v));
+            p.Add(new UiCheckbox("Scene FBO", new UiRect(8, 40, 192, 28), graphics.EnableSceneFramebuffer, v => graphics.EnableSceneFramebuffer = v));
+            p.Add(new UiCheckbox("GPU 수면", new UiRect(208, 40, 192, 28), graphics.EnableGpuWater, v => graphics.EnableGpuWater = v));
+            p.Add(new UiCheckbox("후처리", new UiRect(8, 72, 192, 28), graphics.EnablePostProcessing, v => graphics.EnablePostProcessing = v));
+            p.Add(new UiCheckbox("3D 몬스터", new UiRect(208, 72, 192, 28), graphics.Enable3DMonster, v => graphics.Enable3DMonster = v));
+            p.Add(new UiCheckbox("PBR", new UiRect(8, 104, 192, 28), graphics.EnablePbr, v => graphics.EnablePbr = v));
+            p.Add(new UiCheckbox("GL UI", new UiRect(208, 104, 192, 28), graphics.EnableGlUi, v => graphics.EnableGlUi = v));
+            p.Add(new UiCheckbox("Direct Atlas", new UiRect(8, 136, 192, 28), graphics.EnableDirectAtlas, v => graphics.EnableDirectAtlas = v));
+            p.Add(new UiCheckbox("텍스트 캐시", new UiRect(208, 136, 192, 28), graphics.EnableTextCache, v => graphics.EnableTextCache = v));
+            p.Add(new UiCheckbox("판다 3D", new UiRect(8, 168, 192, 28), graphics.EnablePanda, v => graphics.EnablePanda = v));
+            p.Add(new UiCheckbox("성능 로그", new UiRect(208, 168, 192, 28), engine.Diagnostics.EnablePerformanceLog, v => engine.Diagnostics.EnablePerformanceLog = v));
+            p.Add(new UiCheckbox("3D 시작 숲", new UiRect(208, 208, 192, 28), graphics.EnableForestBackdrop, v => graphics.EnableForestBackdrop = v));
+            p.Add(new UiButton("엔진 설정 저장", new UiRect(8, 208, 180, 30), delegate {
+                string error;
+                status.Text = GameViewer.Core.Config.EngineConfig.TrySave(out error) ? "저장 완료: 게임을 재시작하세요." : "저장 실패: " + error;
+            }));
 
             Add(new UiButton("닫기", new UiRect(170, 384, 100, 30), Close));
         }

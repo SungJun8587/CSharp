@@ -424,6 +424,7 @@ namespace GameViewer.Core
             float px, py; World.Self.PosAt(now, out px, out py);
             if (!Send(Build.ZcMoveReq(px, py, destX, destY))) return false;
             _lastMoveSentMs = now;
+            World.LastRequestedMoveX = destX; World.LastRequestedMoveY = destY;
             return true;
         }
 

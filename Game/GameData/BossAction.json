@@ -311,6 +311,71 @@
       "Count": 0,
       "SpreadRadius": 0.0,
       "DelayMs": 3000
+    },
+    {
+      "BossId": 5,
+      "Phase": 1,
+      "Seq": 1,
+      "Trigger": "Loop",
+      "Type": "Summon",
+      "Target": "Self",
+      "SkillId": 0,
+      "MonsterId": 5,
+      "Count": 2,
+      "SpreadRadius": 4.0,
+      "DelayMs": 6000
+    },
+    {
+      "BossId": 5,
+      "Phase": 1,
+      "Seq": 2,
+      "Trigger": "Loop",
+      "Type": "Cast",
+      "Target": "Current",
+      "SkillId": 11,
+      "MonsterId": 0,
+      "Count": 0,
+      "SpreadRadius": 0.0,
+      "DelayMs": 3000
+    },
+    {
+      "BossId": 5,
+      "Phase": 2,
+      "Seq": 1,
+      "Trigger": "OnEnter",
+      "Type": "Summon",
+      "Target": "Self",
+      "SkillId": 0,
+      "MonsterId": 5,
+      "Count": 4,
+      "SpreadRadius": 6.0,
+      "DelayMs": 1000
+    },
+    {
+      "BossId": 5,
+      "Phase": 2,
+      "Seq": 1,
+      "Trigger": "Loop",
+      "Type": "Cast",
+      "Target": "Random",
+      "SkillId": 11,
+      "MonsterId": 0,
+      "Count": 0,
+      "SpreadRadius": 0.0,
+      "DelayMs": 2500
+    },
+    {
+      "BossId": 5,
+      "Phase": 2,
+      "Seq": 2,
+      "Trigger": "Loop",
+      "Type": "Summon",
+      "Target": "Self",
+      "SkillId": 0,
+      "MonsterId": 5,
+      "Count": 2,
+      "SpreadRadius": 5.0,
+      "DelayMs": 7000
     }
   ]
 }

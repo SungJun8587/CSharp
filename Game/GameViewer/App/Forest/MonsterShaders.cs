@@ -153,7 +153,7 @@ vec3 pbr(vec3 n, vec3 base, float metal, float rough, float ao, vec3 emission)
     vec3 diffuse = (1.0-F)*(1.0-metal)*base/3.14159265;
     vec3 spec = D*G*F/max(4.0*nv*nl,0.001);
     float sky = clamp(n.y*0.5+0.5,0.0,1.0);
-    vec3 ambient = mix(vec3(0.17,0.15,0.13),vec3(0.36,0.42,0.50),sky);
+    vec3 ambient = mix(vec3(0.23,0.21,0.19),vec3(0.40,0.46,0.53),sky);
     float fill = max(dot(n,normalize(vec3(0.65,0.25,0.70))),0.0);
     return (diffuse+spec)*nl*vec3(2.4,2.2,1.9)
         + (base*(1.0-metal)*(ambient+0.10*fill)+f0*ambient*0.45)*ao + emission;

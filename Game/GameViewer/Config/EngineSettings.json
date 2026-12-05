@@ -1,0 +1,28 @@
+{
+  "Version": 1,
+  "Graphics": {
+    "Enable3D": true,
+    "Enable3DZone": false,
+    "EnableSceneFramebuffer": false,
+    "EnableGpuWater": false,
+    "EnablePostProcessing": false,
+    "Enable3DMonster": true,
+    "EnablePbr": false,
+    "EnableGlUi": false,
+    "EnableDirectAtlas": false,
+    "EnableTextCache": true,
+    "EnablePanda": true,
+    "EnableForestBackdrop": false
+  },
+  "Camera": {
+    "Pitch": null,
+    "Fov": null
+  },
+  "PostProcessing": {
+    "MediumBloomStrength": 0.12,
+    "HighBloomStrength": 0.22
+  },
+  "Diagnostics": {
+    "EnablePerformanceLog": false
+  }
+}

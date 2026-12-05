@@ -1,4 +1,4 @@
-﻿// PlayerStatePackets.cs : 존 이동/재접속 때 플레이어 상태를 존 서버와 Gateway 사이에서 주고받는 서버 간 패킷.
+// PlayerStatePackets.cs : 존 이동/재접속 때 플레이어 상태를 존 서버와 Gateway 사이에서 주고받는 서버 간 패킷.
 // Packet.xlsx(생성 코드)가 아니라 손으로 쓴 파일이다. 타입 번호는 생성된 ZoneServerPacketType(1001~1010)과 겹치지 않게 1100번대를 쓴다.
 using System;
 using System.Buffers.Binary;
@@ -22,6 +22,10 @@ public static class PlayerStatePacketType
     public const ushort OwnedRestoreAck = 1107;
     public const ushort OwnedActivate = 1108;
     public const ushort OwnedActivateAck = 1109;
+    public const ushort OwnedEnter = 1120;
+    public const ushort OwnedCancel = 1121;
+    public const ushort OwnedCancelAck = 1122;
+    public const ushort OwnedEnterAck = 1123;
 }
 
 /// <summary>존을 넘어 가져가는 플레이어 상태. 체력/MP, 레벨/경험치, 재화, 가방, 관문 도착 지점이다.</summary>
@@ -797,6 +801,145 @@ public struct ZoneOwnedActivateAck : IPacket
         if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedActivateAck)) return false;
         var decoded = new ZoneOwnedActivateAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
         if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
+        return true;
+    }
+}
+
+public struct ZoneOwnedEnter : IPacket
+{
+    public static int PacketSize => 48;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+    public ulong ClientSessionId;
+    public uint HeroId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty || ClientSessionId == 0) throw new InvalidOperationException("Invalid activation identity.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedEnter);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(36), ClientSessionId);
+        BinaryPrimitives.WriteUInt32LittleEndian(p.Slice(44), HeroId);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedEnter value)
+    {
+        value = default;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedEnter)) return false;
+        var decoded = new ZoneOwnedEnter { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)), HeroId = BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(44)) };
+        if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
+        return true;
+    }
+
+}
+
+public struct ZoneOwnedCancel : IPacket
+{
+    public static int PacketSize => 44;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+    public ulong ClientSessionId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty || ClientSessionId == 0) throw new InvalidOperationException("Invalid activation identity.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedCancel);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(36), ClientSessionId);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedCancel value)
+    {
+        value = default;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedCancel)) return false;
+        var decoded = new ZoneOwnedCancel { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
+        if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
+        return true;
+    }
+}
+
+public struct ZoneOwnedCancelAck : IPacket
+{
+    public static int PacketSize => 44;
+    public ulong CharId;
+    public ulong OwnershipEpoch;
+    public Guid TransferId;
+    public ulong ClientSessionId;
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (CharId == 0 || OwnershipEpoch == 0 || TransferId == Guid.Empty || ClientSessionId == 0) throw new InvalidOperationException("Invalid activation identity.");
+        if (p.Length < PacketSize) throw new ArgumentException("Insufficient packet buffer.", nameof(p));
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedCancelAck);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(4), CharId);
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(12), OwnershipEpoch);
+        TransferId.TryWriteBytes(p.Slice(20, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(p.Slice(36), ClientSessionId);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedCancelAck value)
+    {
+        value = default;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedCancelAck)) return false;
+        var decoded = new ZoneOwnedCancelAck { CharId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(4)), OwnershipEpoch = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(12)), TransferId = new Guid(p.Slice(20, 16)), ClientSessionId = BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(36)) };
+        if (decoded.CharId == 0 || decoded.OwnershipEpoch == 0 || decoded.TransferId == Guid.Empty || decoded.ClientSessionId == 0) return false;
+        value = decoded;
+        return true;
+    }
+}
+
+public struct ZoneOwnedEnterAck : IPacket
+{
+    public static int PacketSize => 58;
+    public ZoneOwnedEnter Entry;
+    public byte Success;
+    public byte Reason;
+    public float SpawnX;
+    public float SpawnY;
+
+    public readonly bool Matches(ZoneOwnedEnter entry) => Entry.CharId == entry.CharId &&
+        Entry.OwnershipEpoch == entry.OwnershipEpoch && Entry.TransferId == entry.TransferId &&
+        Entry.ClientSessionId == entry.ClientSessionId && Entry.HeroId == entry.HeroId;
+
+    private readonly bool ValidResult() => Success <= 1 && Reason <= (byte)ZoneEnterResult.LevelTooLow &&
+        (Success == 1) == (Reason == (byte)ZoneEnterResult.Ok) && float.IsFinite(SpawnX) && float.IsFinite(SpawnY);
+
+    public readonly int Write(Span<byte> p)
+    {
+        if (p.Length < PacketSize || !ValidResult()) throw new ArgumentException("Invalid owned entry result.");
+        Entry.Write(p);
+        PacketIO.WriteHeader(p, PacketSize, PlayerStatePacketType.OwnedEnterAck);
+        p[48] = Success;
+        p[49] = Reason;
+        BinaryPrimitives.WriteSingleLittleEndian(p.Slice(50), SpawnX);
+        BinaryPrimitives.WriteSingleLittleEndian(p.Slice(54), SpawnY);
+        return PacketSize;
+    }
+
+    public static bool TryRead(ReadOnlySpan<byte> p, out ZoneOwnedEnterAck value)
+    {
+        value = default;
+        if (p.Length != PacketSize || !PacketIO.HasValidHeader(p, PlayerStatePacketType.OwnedEnterAck)) return false;
+        Span<byte> entryBytes = stackalloc byte[48];
+        p.Slice(0, 48).CopyTo(entryBytes);
+        PacketIO.WriteHeader(entryBytes, ZoneOwnedEnter.PacketSize, PlayerStatePacketType.OwnedEnter);
+        if (!ZoneOwnedEnter.TryRead(entryBytes, out var entry)) return false;
+        var decoded = new ZoneOwnedEnterAck { Entry = entry, Success = p[48], Reason = p[49], SpawnX = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(50)), SpawnY = BinaryPrimitives.ReadSingleLittleEndian(p.Slice(54)) };
+        if (!decoded.ValidResult()) return false;
         value = decoded;
         return true;
     }

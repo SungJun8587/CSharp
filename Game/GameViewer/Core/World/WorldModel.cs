@@ -130,9 +130,12 @@ namespace GameViewer.Core.World
         private readonly HashSet<ulong> _bossWarned = new HashSet<ulong>();      // 이미 경고를 낸 보스(죽으면 빠져서 다시 나오면 또 경고)
         public long TotalDeaths, TotalRespawns, TotalDamageEvents;
         public float LastCorrectX, LastCorrectY;
+        public float LastRequestedMoveX, LastRequestedMoveY;
         public long LastCorrectMs = -100000;
         public long ShakeStartMs = -100000; public int ShakeMs; public float ShakeAmp;      // 화면 흔들림 (px)
         public CorrectPosReason LastCorrectReason;
+        private long _lastCorrectionLogMs = -100000;
+        private CorrectPosReason _lastCorrectionLogReason;
 
         /// <summary>내가 스킬을 쓴 것이 확인되면 호출된다(쿨다운 표시용). 인자: skillId, castStartedNow(시전 시작이면 true), now.</summary>
         public event Action<uint, bool, long> SelfSkillUsed;
@@ -776,7 +779,11 @@ namespace GameViewer.Core.World
         {
             LastCorrectX = p.PosX; LastCorrectY = p.PosY; LastCorrectMs = now; LastCorrectReason = p.Reason;
             if (Self != null) { Self.StopAt(p.PosX, p.PosY); Self.MoveStartMs = now; }
-            AddLog(now, 1, "위치 보정: " + p.Reason);
+            if (p.Reason != _lastCorrectionLogReason || now - _lastCorrectionLogMs >= 2000)
+            {
+                _lastCorrectionLogMs = now; _lastCorrectionLogReason = p.Reason;
+                AddLog(now, 1, $"위치 보정: {p.Reason} ({p.PosX:F2}, {p.PosY:F2}) → ({LastRequestedMoveX:F2}, {LastRequestedMoveY:F2})");
+            }
         }
 
         private void OnDamage(ZcDamageNotify p, long now)

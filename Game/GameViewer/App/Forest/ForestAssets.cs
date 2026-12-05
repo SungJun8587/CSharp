@@ -45,7 +45,7 @@ namespace GameViewer.App.Forest
             a.GrassTex = ForestTextures.GrassTuft(128, 256);
             a.GroundTex = ForestTextures.GroundMap(a.World, 1024);
             a.DetailTex = ForestTextures.GroundDetail(256);
-            if (Environment.GetEnvironmentVariable("GAMEVIEWER_NOPANDA") == null)
+            if (GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePanda)
                 a.Pandas = PandaAssets.Load(Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets"), "pandas"), out a.PandaError);
             return a;
         }

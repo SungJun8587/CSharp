@@ -836,6 +836,20 @@
       "LeashRange": 70.0,
       "RespawnMs": 180000,
       "DropGroupId": 12
+    },
+    {
+      "Id": 123,
+      "Name": "고대 버섯왕",
+      "MaxHp": 8500,
+      "Attack": 55,
+      "Defense": 100,
+      "AttackRange": 4.0,
+      "AttackIntervalMs": 1800,
+      "Speed": 4.0,
+      "AggroRange": 10.0,
+      "LeashRange": 35.0,
+      "RespawnMs": 120000,
+      "DropGroupId": 9
     }
   ]
 }

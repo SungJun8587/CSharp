@@ -1,5 +1,6 @@
 ﻿// IZoneLink.cs : 전투 존이 Gateway로 패킷을 내보내는 경로.
 using System;
+using Game.ZoneCommon;
 
 namespace Game.ZoneServer;
 
@@ -18,6 +19,36 @@ public interface IZoneLink
         SendToGateway(packet);
         return true;
     }
+
+    // Active player saves must use the same route as client control traffic.
+    bool TrySendClientState(ulong clientSessionId, ReadOnlySpan<byte> packet) => TrySendToGateway(packet);
+
+    bool TrySendState(ulong clientSessionId, in ZoneStateSave save)
+    {
+        Span<byte> packet = stackalloc byte[ZoneStateSave.PacketSize];
+        save.Write(packet);
+        return TrySendClientState(clientSessionId, packet);
+    }
+
+    // Recovery is currently restricted to the single configured Gateway endpoint.
+    bool TryRetryState(in ZoneStateSave save)
+    {
+        Span<byte> packet = stackalloc byte[ZoneStateSave.PacketSize];
+        save.Write(packet);
+        return TrySendToGateway(packet);
+    }
+
+    // Owned final saves must stay bound to the original authenticated Gateway.
+    // Implementations without ownership-aware routing must fail closed.
+    bool TrySendOwnedFinal(ulong sessionId, in ZoneOwnedSave save) => false;
+
+    bool TryRetryOwnedFinal(in ZoneOwnedSave save) => false;
+
+    // Server-to-server response addressed to the gateway owning this client.
+    void SendClientControl(ulong clientSessionId, ReadOnlySpan<byte> packet) => SendToGateway(packet);
+
+    // Called on the zone thread after a client leaves.
+    void ReleaseClientRoute(ulong clientSessionId) { }
 
     /// <summary>클라이언트 한 명에게 패킷(헤더 포함)을 중계한다.</summary>
     void SendToClient(ulong clientSessionId, ReadOnlySpan<byte> packet);

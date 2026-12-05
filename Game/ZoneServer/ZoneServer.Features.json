@@ -1,0 +1,15 @@
+{
+  "MultiGateway": {
+    "SecondaryGateways": "",
+    "EnableGameplay": false,
+    "EnableDiscovery": false
+  },
+  "World": {
+    "Endpoint": null,
+    "Id": null,
+    "Key": null
+  },
+  "Diagnostics": {
+    "ProbeSecret": ""
+  }
+}

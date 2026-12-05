@@ -342,6 +342,10 @@ namespace GameViewer.App.Render
             {
                 if (v.MapPerfActive)
                     lines.Add("맵 후보 " + v.MapCandidateCount + " / 표시 " + v.MapVisibleCount + "  검색 " + v.MapCollectMs.ToString("0.000") + "ms");
+                if (v.PerfTiming != null) lines.Add(v.PerfTiming);
+                if (v.PerfMemory != null) lines.Add(v.PerfMemory);
+                if (v.PerfReadback != null) lines.Add(v.PerfReadback);
+                if (v.PerfScene != null) lines.Add(v.PerfScene);
                 PingMeter pm = w.Ping;
                 string[] qn = { "좋음", "보통", "나쁨" };
                 lines.Add(pm.HasSample

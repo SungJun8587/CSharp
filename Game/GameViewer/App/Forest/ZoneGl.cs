@@ -63,14 +63,138 @@ void main()
 
         /// <summary>존 화면을 3D 지면(GL 직접 출력)으로 그릴지. 기본은 2D 지면이고, 환경변수 GAMEVIEWER_3DZONE 을 주면 켠다(GAMEVIEWER_NO3DZONE / GAMEVIEWER_NO3D 가 있으면 항상 끈다).
         /// 3D 영웅/몬스터(MonsterGl)는 이 값과 상관없이 켜져 있다.</summary>
-        public static bool Enabled = Environment.GetEnvironmentVariable("GAMEVIEWER_3DZONE") != null && Environment.GetEnvironmentVariable("GAMEVIEWER_NO3DZONE") == null && Environment.GetEnvironmentVariable("GAMEVIEWER_NO3D") == null;
+        public static bool Enabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.Enable3DZone && GameViewer.Core.Config.EngineConfig.Current.Graphics.Enable3D;
 
+        // FBO textures use bottom-left UVs, unlike uploaded GDI bitmaps.
+        private const string PostFs = @"#version 330 core
+uniform sampler2D uTex;
+uniform vec2 uStep;
+uniform float uBloom;
+in vec2 vUv;
+out vec4 oColor;
+vec3 bright(vec2 uv) {
+    vec3 c = texture(uTex, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+    return c * smoothstep(0.72, 0.98, max(c.r, max(c.g, c.b)));
+}
+void main() {
+    vec2 uv = vec2(vUv.x, 1.0-vUv.y);
+    vec3 c = texture(uTex, uv).rgb;
+    vec3 b = bright(uv)*0.25;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+        if(x==0 && y==0) continue;
+        b += bright(uv+vec2(float(x),float(y))*uStep)*0.09375;
+    }
+    float l = dot(c, vec3(0.2126,0.7152,0.0722));
+    c = mix(vec3(l), c, 1.035);
+    oColor = vec4(clamp(c + b*uBloom*(1.0-c),0.0,1.0),1.0);
+}";
+        private readonly bool _postEnabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePostProcessing;
+        private bool _postFailed;
+        private uint _postProgram;
+        private int _postTex, _postStep, _postBloom;
         private GlContext _ctx;
         private uint _progGround, _progOverlay, _vao, _texGround, _texOverlay;
         private int _groundVersion = -1, _overlayW, _overlayH;
         private int _locVP, _locRect, _locGroundTex, _locOverlayTex, _locTarget, _locFogColor, _locFogRange;
         private int _errors;
         private bool _swapSet;
+        // Opt-in presentation FBO; owned by this display context only.
+        private readonly bool _sceneEnabled = GameViewer.Core.Config.EngineConfig.Current.Graphics.EnableSceneFramebuffer;
+        private uint _sceneFbo, _sceneColor;
+        private int _sceneW, _sceneH;
+        private bool _sceneFailed;
+
+        private void ReleaseScene()
+        {
+            Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+            Gl.DeleteFbo(_sceneFbo); _sceneFbo = 0;
+            Gl.DeleteTex(_sceneColor); _sceneColor = 0;
+            _sceneW = _sceneH = 0;
+        }
+
+        private bool BeginScene(int w, int h, int quality)
+        {
+            if ((!_sceneEnabled && (!_postEnabled || _postFailed || quality == 0)) || _sceneFailed || w <= 0 || h <= 0)
+            {
+                if (_sceneFbo != 0) ReleaseScene();
+                return false;
+            }
+            try
+            {
+                if (_sceneFbo == 0 || _sceneW != w || _sceneH != h)
+                {
+                    Gl.GetIntegerv(0x0D33u, out int limit); // GL_MAX_TEXTURE_SIZE
+                    if (w > limit || h > limit) throw new InvalidOperationException("Scene texture exceeds GPU limit");
+                    ReleaseScene();
+                    _sceneFbo = Gl.GenFbo(); _sceneColor = Gl.GenTexture();
+                    if (_sceneFbo == 0 || _sceneColor == 0) throw new InvalidOperationException("Scene allocation failed");
+                    Gl.ActiveTexture(Gl.TEXTURE0);
+                    Gl.BindTexture(Gl.TEXTURE_2D, _sceneColor);
+                    Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MIN_FILTER, Gl.NEAREST);
+                    Gl.TexParameteri(Gl.TEXTURE_2D, Gl.TEXTURE_MAG_FILTER, Gl.NEAREST);
+                    Gl.TexImage2D(Gl.TEXTURE_2D, 0, (int)Gl.RGBA8, w, h, 0, Gl.RGBA, Gl.UNSIGNED_BYTE, IntPtr.Zero);
+                    Gl.BindFramebuffer(Gl.FRAMEBUFFER, _sceneFbo);
+                    Gl.FramebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT0, Gl.TEXTURE_2D, _sceneColor, 0);
+                    if (Gl.CheckFramebufferStatus(Gl.FRAMEBUFFER) != Gl.FRAMEBUFFER_COMPLETE || Gl.GetError() != 0)
+                        throw new InvalidOperationException("Scene framebuffer incomplete");
+                    _sceneW = w; _sceneH = h;
+                }
+                Gl.BindFramebuffer(Gl.FRAMEBUFFER, _sceneFbo);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _sceneFailed = true;
+                ReleaseScene();
+                Console.Error.WriteLine("Scene FBO fallback: " + ex.Message);
+                return false;
+            }
+        }
+
+        private bool TryPost(int w, int h, int quality)
+        {
+            if (!_postEnabled || _postFailed || quality == 0) return false;
+            try
+            {
+                if (_postProgram == 0)
+                {
+                    _postProgram = Link(OverlayVs, PostFs, "scene post");
+                    _postTex = Gl.GetUniformLocation(_postProgram, "uTex");
+                    _postStep = Gl.GetUniformLocation(_postProgram, "uStep");
+                    _postBloom = Gl.GetUniformLocation(_postProgram, "uBloom");
+                }
+                Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+                Gl.Disable(Gl.BLEND); Gl.Disable(Gl.SCISSOR_TEST);
+                Gl.ActiveTexture(Gl.TEXTURE0);
+                Gl.BindTexture(Gl.TEXTURE_2D, _sceneColor);
+                Gl.UseProgram(_postProgram);
+                Gl.Uniform1i(_postTex, 0);
+                Gl.Uniform2f(_postStep, 3f / w, 3f / h);
+                Gl.Uniform1f(_postBloom, quality == 2 ? GameViewer.Core.Config.EngineConfig.Current.PostProcessing.HighBloomStrength : GameViewer.Core.Config.EngineConfig.Current.PostProcessing.MediumBloomStrength);
+                Gl.BindVertexArray(_vao);
+                Gl.DrawArrays(Gl.TRIANGLES, 0, 3);
+                if (Gl.GetError() != 0) throw new InvalidOperationException("Post FX draw failed");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _postFailed = true;
+                if (_postProgram != 0) { Gl.UseProgram(0); Gl.DeleteProgram(_postProgram); _postProgram = 0; }
+                Console.Error.WriteLine("Post FX fallback: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void PresentScene(int w, int h)
+        {
+            // Same orientation and size; no CPU readback or texture feedback.
+            Gl.Disable(Gl.SCISSOR_TEST);
+            Gl.BindFramebuffer(0x8CA8u, _sceneFbo); // GL_READ_FRAMEBUFFER
+            Gl.BindFramebuffer(0x8CA9u, 0); // GL_DRAW_FRAMEBUFFER
+            Gl.ReadBuffer(Gl.COLOR_ATTACHMENT0);
+            Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, Gl.COLOR_BUFFER_BIT, Gl.NEAREST);
+            Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+        }
         private GlUiCanvas _ui;
         /// <summary>GL UI 그리기가 한 번이라도 실패하면 true(이후로는 GDI 가 UI 를 그린다).</summary>
         public bool UiFailed { get; private set; }
@@ -126,16 +250,31 @@ void main()
 
         private static uint Link(string vs, string fs, string name)
         {
-            uint v = Compile(Gl.VERTEX_SHADER, vs, name + ".vs"), f = Compile(Gl.FRAGMENT_SHADER, fs, name + ".fs");
-            uint p = Gl.CreateProgram(); Gl.AttachShader(p, v); Gl.AttachShader(p, f); Gl.LinkProgram(p);
-            int ok; Gl.GetProgramiv(p, Gl.LINK_STATUS, out ok);
-            if (ok == 0)
+            uint v = 0, f = 0, p = 0;
+            bool linked = false;
+            try
             {
-                int len; StringBuilder log = new StringBuilder(2048); Gl.GetProgramInfoLog(p, log.Capacity, out len, log);
-                throw new InvalidOperationException(name + " 프로그램 링크 실패: " + log);
+                v = Compile(Gl.VERTEX_SHADER, vs, name + ".vs");
+                f = Compile(Gl.FRAGMENT_SHADER, fs, name + ".fs");
+                p = Gl.CreateProgram();
+                if (p == 0) throw new InvalidOperationException(name + " program allocation failed");
+                Gl.AttachShader(p, v); Gl.AttachShader(p, f); Gl.LinkProgram(p);
+                Gl.GetProgramiv(p, Gl.LINK_STATUS, out int ok);
+                if (ok == 0)
+                {
+                    StringBuilder log = new StringBuilder(2048);
+                    Gl.GetProgramInfoLog(p, log.Capacity, out int len, log);
+                    throw new InvalidOperationException(name + " program link failed: " + log);
+                }
+                linked = true;
+                return p;
             }
-            Gl.DeleteShader(v); Gl.DeleteShader(f);
-            return p;
+            finally
+            {
+                if (!linked && p != 0) Gl.DeleteProgram(p);
+                if (v != 0) Gl.DeleteShader(v);
+                if (f != 0) Gl.DeleteShader(f);
+            }
         }
 
         private static IntPtr Lock(Bitmap bmp, PixelFormat pf, out BitmapData bd)
@@ -185,13 +324,15 @@ void main()
         /// 한 프레임을 창에 올린다. cam/ground 가 있으면 지면을 원근으로 그리고(없으면 검은 바탕), 그 위에 overlay(PArgb 프레임)를 합성한다.
         /// 이미 그린 프레임이 있고 clear 색은 지면 밖(멀리)이 비칠 때의 색이다.
         /// </summary>
-        public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null)
+        public bool Present(int w, int h, ZoneCamera cam, ZoneGroundTex ground, Bitmap overlay, float clearR, float clearG, float clearB, Action<IUiCanvas> uiDraw = null, int quality = 2)
         {
-            if (_ctx == null || !_ctx.BeginDisplay()) return false;
+            if (w <= 0 || h <= 0 || _ctx == null || !_ctx.BeginDisplay()) return false;
             try
             {
                 if (!_swapSet) { _swapSet = true; _ctx.SetSwapInterval(1); }                     // 수직 동기화(확장이 없으면 무시)
+                bool scene = BeginScene(w, h, quality);
                 Gl.Viewport(0, 0, w, h);
+                Gl.Disable(Gl.SCISSOR_TEST);
                 Gl.Disable(Gl.DEPTH_TEST); Gl.Disable(Gl.CULL_FACE); Gl.Disable(Gl.BLEND);
                 Gl.ClearColor(clearR, clearG, clearB, 1f); Gl.Clear(Gl.COLOR_BUFFER_BIT);
                 if (cam != null && ground != null && ground.Bmp != null)
@@ -215,6 +356,17 @@ void main()
                     Gl.BindVertexArray(_vao); Gl.DrawArrays(Gl.TRIANGLES, 0, 3);
                     Gl.Disable(Gl.BLEND);
                 }
+                if (scene)
+                {
+                    if (uiDraw == null || UiFailed || !TryPost(w, h, quality)) PresentScene(w, h);
+                    if (Gl.GetError() != 0)
+                    {
+                        _sceneFailed = true;
+                        ReleaseScene();
+                        // Caller can display the CPU frame this time; next frame uses direct GL.
+                        return false;
+                    }
+                }
                 if (uiDraw != null && !UiFailed)           // 새 UI 창은 GDI 프레임 위에 GL 로 직접 그린다(창/툴팁/도크/토스트)
                 {
                     try
@@ -225,9 +377,14 @@ void main()
                     }
                     catch (Exception ex) { UiFailed = true; LastError = "GL UI: " + ex.Message; Console.Error.WriteLine("GL UI 를 쓸 수 없어 GDI 로 전환합니다: " + ex); }
                 }
-                uint e; while ((e = Gl.GetError()) != 0) if (_errors++ < 5) LastError = "GL 오류 0x" + e.ToString("X");
+                for (int i = 0; i < 32; i++)
+                {
+                    uint e = Gl.GetError();
+                    if (e == 0) break;
+                    if (_errors < 5) { _errors++; LastError = "GL 오류 0x" + e.ToString("X"); }
+                }
             }
-            finally { _ctx.EndDisplay(); }
+            finally { Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0); _ctx.EndDisplay(); }
             return true;
         }
 
@@ -238,6 +395,8 @@ void main()
             {
                 _ctx.EnsureCurrent();
                 if (_ui != null) { _ui.Dispose(); _ui = null; }
+                ReleaseScene();
+                if (_postProgram != 0) { Gl.DeleteProgram(_postProgram); _postProgram = 0; }
                 Gl.DeleteTex(_texGround); Gl.DeleteTex(_texOverlay); Gl.DeleteVao(_vao);
                 if (_progGround != 0) Gl.DeleteProgram(_progGround); if (_progOverlay != 0) Gl.DeleteProgram(_progOverlay);
             }

@@ -101,6 +101,7 @@ namespace GameViewer.Tests
             T.Run("ping session", PingTests.Session);
             T.Run("config", DataTests.Config);
             T.Run("world: move/spawn", WorldTests.MoveAndSpawn);
+            T.Run("world: AOI reset and replay", AoiResetTests.Replay);
             T.Run("exp and level", WorldTests.ExpAndLevel);
             T.Run("level up effect", WorldTests.LevelUpEffect);
             T.Run("sprites match monster table", DataTests.SpritesMatchMonsters);

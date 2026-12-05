@@ -1,0 +1,1 @@
+WorldCoordinator is removed. Configure World.Endpoint, World.Id and World.Key in GatewayServer.Features.json and ZoneServer.Features.json. AccountServer hosts RedisWorldDirectory when World:Enabled is true. Retain existing AccountServer security configuration. Static routing remains unchanged.

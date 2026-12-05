@@ -42,7 +42,7 @@ namespace GameViewer.App.Forest
             if (!Enabled || _stage == Stage.Failed || Pet.State == PState.Failed) return null;
             try
             {
-                if (Environment.GetEnvironmentVariable("GAMEVIEWER_NOPANDA") != null) { Pet.State = PState.Failed; return null; }
+                if (!GameViewer.Core.Config.EngineConfig.Current.Graphics.EnablePanda) { Pet.State = PState.Failed; return null; }
                 if (_stage == Stage.Idle) Init();
                 if (Pet.State == PState.Idle) { Pet.State = PState.Loading; LoadPetAsync(); return null; }
                 if (Pet.State == PState.Parsed) UploadPet();

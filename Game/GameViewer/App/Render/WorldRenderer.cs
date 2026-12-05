@@ -662,7 +662,7 @@ namespace GameViewer.App.Render
                 float mx, my; me.PosAt(now, out mx, out my);
                 bool loc = v.BeginLocal(mx, my);
                 float sx = v.ToScreenX(mx), sy = v.ToScreenY(my) - v.Px(0.8f);
-                _fx.Glow(g, Color.FromArgb(255, 214, 150), sx, sy, v.Px(7.5f), v.Px(5.5f), 0.5f * night);
+                _fx.Glow(g, Color.FromArgb(255, 214, 150), sx, sy, v.Px(4.5f), v.Px(2.8f), 0.22f * night);
                 if (loc) v.EndLocal();
             }
         }
@@ -677,33 +677,46 @@ namespace GameViewer.App.Render
             wx0 -= 10f; wx1 += 10f; wy0 -= 10f; wy1 += 10f + 100f / (float)Math.Max(1.0, v.Scale);
             _lightIdx.Clear();
             Map.CollectLights(wx0, wy0, wx1, wy1, _lightIdx);
-            for (int k = 0; k < _lightIdx.Count; ++k)
+            float cx = (wx0 + wx1) * .5f, cy = (wy0 + wy1) * .5f;
+            _lightIdx.Sort((a, b) =>
+            {
+                MapObject aa = Map.ObjectAt(a), bb = Map.ObjectAt(b);
+                float ax = aa.X - cx, ay = aa.Y - cy, bx = bb.X - cx, by = bb.Y - cy;
+                int order = (ax * ax + ay * ay).CompareTo(bx * bx + by * by);
+                return order != 0 ? order : a.CompareTo(b);
+            });
+            int budget = v.Settings.Quality == GfxQuality.High ? 48 : v.Settings.Quality == GfxQuality.Medium ? 24 : 8;
+            var weather = Map.EnvironmentWeather;
+            float rain = Math.Clamp(weather.Rain, 0f, 1f), storm = Math.Clamp(weather.Storm, 0f, 1f);
+            for (int k = 0; k < _lightIdx.Count && budget > 0; ++k)
             {
                 MapObject o = Map.ObjectAt(_lightIdx[k]);
                 Map.Map.Templates.TryGetValue(o.Template, out var lightTemplate);
                 string sprite = lightTemplate?.Sprite ?? o.Template;
-                bool house = sprite.StartsWith("house_", StringComparison.Ordinal);
+                bool house = MapScene.IsBuildingLight(sprite);
                 bool fire = sprite == "campfire" || o.Template == "campfire";
                 if (house && (night < .08f || v.Settings.Quality == GfxQuality.Low)) continue;
                 float flick = fire ? 0.82f + 0.18f * (float)Math.Sin(now / 95.0 + o.X * 1.7f) * (float)Math.Sin(now / 230.0 + o.Y) : 0.96f + 0.04f * (float)Math.Sin(now / 400.0 + o.X);
                 float strength = Math.Min(1f, (fire ? Math.Max(0.28f, night * 0.95f) : night * 0.9f) * flick);
+                strength *= fire ? 1f - .35f * rain - .25f * storm : 1f - .15f * rain - .15f * storm;
                 if (strength <= 0.03f) continue;
+                budget--;
                 bool loc = v.BeginLocal(o.X, o.Y);
                 float sx = v.ToScreenX(o.X), sy = v.ToScreenY(o.Y);
                 if (house && lightTemplate != null)
                 {
                     float width = v.Px(lightTemplate.Width * o.Scale), height = v.Px(lightTemplate.Height * o.Scale);
-                    _fx.Glow(g, Color.FromArgb(255, 198, 118), sx, sy - height * .25f, width * .30f, height * .18f, strength * .28f);
+                    _fx.Glow(g, Color.FromArgb(255, 198, 118), sx, sy - height * .25f, width * .24f, height * .13f, strength * .24f);
                 }
                 else if (fire)
                 {
-                    _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(7.5f), v.Px(5.2f), strength);
-                    if (v.Settings.Quality == GfxQuality.High) _fx.Glow(g, Color.FromArgb(255, 211, 120), sx, sy - v.Px(0.9f), v.Px(2.2f), v.Px(1.6f), strength * .38f);
+                    _fx.Glow(g, Color.FromArgb(255, 150, 60), sx, sy - v.Px(0.9f), v.Px(6.0f), v.Px(3.8f), strength * .78f);
+                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; _fx.Glow(g, Color.FromArgb(255, 211, 120), sx, sy - v.Px(0.9f), v.Px(2.2f), v.Px(1.6f), strength * .38f); }
                 }
                 else
                 {
-                    _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(5.6f), v.Px(4.4f), strength);
-                    if (v.Settings.Quality == GfxQuality.High) _fx.Glow(g, Color.FromArgb(255, 198, 120), sx, sy, v.Px(3.6f), v.Px(1.5f), strength * .25f);
+                    _fx.Glow(g, Color.FromArgb(255, 216, 140), sx, sy - v.Px(3.6f), v.Px(4.6f), v.Px(3.2f), strength * .78f);
+                    if (v.Settings.Quality == GfxQuality.High && budget > 0) { budget--; _fx.Glow(g, Color.FromArgb(255, 198, 120), sx, sy, v.Px(3.6f), v.Px(1.5f), strength * .25f); }
                 }
                 if (loc) v.EndLocal();
             }
@@ -712,21 +725,15 @@ namespace GameViewer.App.Render
         /// <summary>발 밑 접지 그림자 + 키가 큰 몸이 빛 반대쪽(오른쪽 아래)으로 드리우는 긴 그림자. 스프라이트의 림 라이트(왼쪽 위)와 같은 방향이다.</summary>
         private void DrawGroundShadow(IGfx g, float x, float y, float half, float lift, ViewState v, float height)
         {
-            float k = 1f / (1f + lift * 0.9f);               // 높이 뜰수록 작아짐
-            float a = 0.55f + 0.45f * k;                      // 옅어짐
+            float k = 1f / (1f + Math.Max(0f, lift) * 0.9f);
             float sw = v.Px(half) * k;
-            y -= sw * 0.06f;                                  // 발 밑이 타원 한가운데 오도록(발이 그림자 위에 얹힘)
-            int r, gg, b; float mul, lm; ShadowStyle.Lit(out r, out gg, out b, out mul, out lm);
-            a *= mul;
-            float cast = v.Px(Math.Min(3.4f, 0.25f + height * 0.2f)) * k * lm;                // 드리운 그림자 길이(키에 비례)
+            y -= sw * 0.06f;
+            bool detail = v.Settings.Quality != GfxQuality.Low && sw >= 4f;
+            float alpha = 128f * k;
+            float cast = v.Px(Math.Min(3.4f, 0.25f + height * 0.32f)) * k;
             if (cast > 2f)
-            {
-                g.FillEllipse(_res.Brush((int)(Math.Min(255f, 26f * a)), r, gg, b), x - sw * 0.9f + cast * 0.15f, y - sw * 0.34f + cast * 0.04f, sw * 1.9f + cast, sw * 0.68f);
-                g.FillEllipse(_res.Brush((int)(Math.Min(255f, 38f * a)), r, gg, b), x - sw * 0.7f + cast * 0.1f, y - sw * 0.26f, sw * 1.4f + cast * 0.6f, sw * 0.52f);
-            }
-            g.FillEllipse(_res.Brush((int)(Math.Min(255f, 34f * a)), r, gg, b), x - sw * 1.45f, y - sw * 0.5f, sw * 2.9f, sw * 1.0f);
-            g.FillEllipse(_res.Brush((int)(Math.Min(255f, 54f * a)), r, gg, b), x - sw * 1.1f, y - sw * 0.37f, sw * 2.2f, sw * 0.74f);
-            g.FillEllipse(_res.Brush((int)(Math.Min(255f, 112f * a)), 0, 0, 0), x - sw * 0.72f, y - sw * 0.24f, sw * 1.44f, sw * 0.48f);
+                ShadowStyle.Canopy(g, _res, x, y, sw * 0.82f, sw * 0.32f, cast, alpha * 0.55f, false);
+            ShadowStyle.Contact(g, _res, x, y, sw * 1.16f, sw * 0.40f, alpha, detail);
         }
 
         /// <summary>

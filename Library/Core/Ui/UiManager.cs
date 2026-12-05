@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // UiManager.cs : 창 목록, 포커스/앞뒤 순서, 입력 전달, 창 끌기, 아이템 끌어 놓기, 툴팁, 알림(토스트)을 맡는다.
 // 게임 입력(GameCanvas)은 먼저 이 관리자에게 넘기고, true 를 돌려받으면 게임은 그 입력을 쓰지 않는다.
 //   PointerDown/Up/Wheel: 창 위에서 일어났으면 true.   PointerMove: 포인터가 창 위에 있으면 true.
@@ -46,7 +46,9 @@ namespace Core.Ui
         public UiDragPayload Drag { get { return _drag; } }
         public bool AnyOpen { get { return _wins.Count > 0; } }
         public int OpenCount { get { return _wins.Count; } }
-        public IList<UiWindow> Windows { get { return _wins.AsReadOnly(); } }
+        private readonly IList<UiWindow> _windows;
+        public UiManager() { _windows = _wins.AsReadOnly(); }
+        public IList<UiWindow> Windows { get { return _windows; } }
 
         public void Resize(float w, float h, int uiScalePercent = 100, int dockPercent = 115, int trackerPercent = 100)
         {
@@ -135,8 +137,8 @@ namespace Core.Ui
             if (_drag != null && IsInside(_drag.Source, w)) _drag = null;
             if (Ctx.Hover != null && IsInside(Ctx.Hover, w)) Ctx.Hover = null;
             if (!w.Modal) WindowPositions[w.Id] = new UiPoint(w.Bounds.X, w.Bounds.Y);
-            w.OnClose();
-            w.SetManager(null);
+            try { w.OnClose(); }
+            finally { if (!_wins.Contains(w)) w.SetManager(null); }
             if (WindowToggled != null) WindowToggled(w, false);
         }
 
@@ -148,7 +150,7 @@ namespace Core.Ui
             return Open(id) != null;
         }
 
-        public void CloseAll() { for (int i = _wins.Count - 1; i >= 0; --i) Close(_wins[i]); }
+        public void CloseAll() { var snapshot = _wins.ToArray(); for (int i = snapshot.Length - 1; i >= 0; --i) Close(snapshot[i]); }
 
         public void BringToFront(UiWindow w)
         {

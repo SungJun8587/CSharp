@@ -1,0 +1,142 @@
+# Stage 8A final source candidate (not production certified)
+
+Merged Stage 7D + Finalization 1–4 + Core_stage2F_hotfix. Retained game-specific UI files, merged child-list caching, used newer UiManager and GltfModel. Removed standalone Core demos, benchmarks, standalone CI/scripts and historical stage reports. Kept game tests, data conversion, viewer tools, migration SQL and operational recovery scripts. No runtime methods removed solely by textual usage; indirect usage cannot be proven without build/runtime analysis.
+
+## Remaining blockers
+- No .NET SDK / PowerShell / MySQL execution verification. Release build and all runtime tests pending.
+- BattleZone.HandleLeave removal exception may lose final snapshot; not fixed in this package. Do not deploy as production-certified.
+- Gateway replacement/restart recovery and in-memory pending reset limitations remain; Stage 8B deferred.
+- Original source archives do not include production GameData or GameViewer Assets; supply existing external resources. Test fixtures are not production data.
+- Core UI/server merge is not compiler verified. Producer fencing remains inactive in normal Gateway paths.
+
+## Verification
+Run from Game on Windows with .NET 8: `./Tools/Verify-Stage8A.ps1 -Configuration Release`. For MySQL use `-IncludeMySql` with CORE_DATA_TEST_DB pointing to a new empty dedicated test DB. Never use production DB.
+
+Static counts: {'xml': 33, 'references': 73, 'solution': 52}
+Errors: []
+
+## Excluded files
+- Game/STAGE3B.md
+- Game/STAGE3C.md
+- Game/STAGE4A.md
+- Game/STAGE4B.md
+- Game/STAGE4C.md
+- Game/STAGE4D.md
+- Game/STAGE5A.md
+- Game/STAGE5B.md
+- Game/STAGE5C.md
+- Game/STAGE5D.md
+- Game/STAGE6A.md
+- Game/STAGE6B.md
+- Game/STAGE6C.md
+- Game/STAGE6D.md
+- Game/STAGE7A.md
+- Game/STAGE7B.md
+- Game/STAGE7D.md
+- Game/STAGE7D_ACCOUNT_SESSION.md
+- Game/STAGE7D_CLIENT_ROUTE.md
+- Game/STAGE7D_FENCE_RETRY.md
+- Game/STAGE7D_GATEWAY_GUARD.md
+- Game/STAGE7D_LINK_STATE.md
+- Game/STAGE7D_LIVE_SECONDARY.md
+- Game/STAGE7D_MULTICAST_ROUTE.md
+- Game/STAGE7D_MULTI_GATEWAY_PROBE.md
+- Game/STAGE7D_NAMESPACE_ALLOCATION.md
+- Game/STAGE7D_RETRY_ENDPOINT.md
+- Game/STAGE7D_SAVE_RECEIPTS.md
+- Game/STAGE7D_SAVE_ROUTE.md
+- Game/STAGE7D_SCOPED_RESET.md
+- Game/STAGE7D_SESSION_NAMESPACE.md
+- Game/STAGE7D_STAGING_GAMEPLAY.md
+- Game/STAGE7D_WORLD_ACCOUNT_CLAIMS.md
+- Game/STAGE7D_WORLD_DIRECTORY.md
+- Game/STAGE7D_WORLD_PRESENCE.md
+- Game/STAGE7D_ZONE_LINK_SOURCE.md
+- Game/STAGE7E_EXTERNAL_LOAD.md
+- Game/STAGE7E_GAME_LOAD.md
+- Game/STAGE7E_MULTI_ZONE_LOAD.md
+- Game/STAGE7F_AUTHENTICATED_LOAD.md
+- Game/STAGE7G_DISCOVERY.md
+- Game/STAGE7G_LIVE_DISCOVERY.md
+- Game/STAGE7G_OWNED_ENTRY_PREFLIGHT.md
+- Game/STAGE7G_OWNED_EXCHANGE.md
+- Game/STAGE7G_OWNED_INTERIM.md
+- Game/STAGE7G_OWNED_SAVE_WIRE.md
+- Game/STAGE7G_PREPARE_RESTORE.md
+- Game/STAGE7G_REDIS_DIRECTORY.md
+- Game/STAGE7G_RESERVED_RESTORE.md
+- Game/STAGE7G_RESTORE_CLEANUP.md
+- Game/STAGE7G_RESTORE_SOURCE.md
+- Game/STAGE8A_ACTIVE_CANCEL.md
+- Game/STAGE8A_AOI_REPLAY.md
+- Game/STAGE8A_AOI_RESET.md
+- Game/STAGE8A_BOOTSTRAP_BATCH.md
+- Game/STAGE8A_DURABLE_RECEIPT_GATEWAY.md
+- Game/STAGE8A_ENTRY_EXCEPTION.md
+- Game/STAGE8A_ENTRY_RESPONSE_RECOVERY.md
+- Game/STAGE8A_ENTRY_SNAPSHOT.md
+- Game/STAGE8A_FINALIZATION_1.md
+- Game/STAGE8A_FINALIZATION_2.md
+- Game/STAGE8A_FINALIZATION_3.md
+- Game/STAGE8A_FINALIZE.md
+- Game/STAGE8A_FINAL_ACK_RETRY.md
+- Game/STAGE8A_FINAL_GATEWAY.md
+- Game/STAGE8A_FINAL_IDENTITY.md
+- Game/STAGE8A_FINAL_RECEIPTS.md
+- Game/STAGE8A_GATEWAY_ENTRY.md
+- Game/STAGE8A_GATEWAY_RESET_RETRY.md
+- Game/STAGE8A_INTERRUPTED_CHECKPOINT.md
+- Game/STAGE8A_LINK_CLOSE.md
+- Game/STAGE8A_NEW_CHARACTER.md
+- Game/STAGE8A_OWNED_ENTRY.md
+- Game/STAGE8A_OWNED_ENTRY_ACK.md
+- Game/STAGE8A_POSTCOMMIT_FENCE.md
+- Game/STAGE8A_PRECOMMIT_ROLLBACK.md
+- Game/STAGE8A_REENTRY.md
+- Game/STAGE8A_SAVE_COMPLETION.md
+- Game/STAGE8A_SNAPSHOT_SEND_FENCE.md
+- Game/STAGE8A_STAGED_CANCEL.md
+- Game/STAGE8A_UNDISPATCHED_RECOVERY.md
+- Game/STAGE8A_ZONE_FINAL.md
+- Library/Core/.github/workflows/core-ci.yml
+- Library/Core/Benchmarks/Core.Benchmarks.csproj
+- Library/Core/Benchmarks/Program.cs
+- Library/Core/Demo/DataDemo/Core.DataDemo.csproj
+- Library/Core/Demo/DataDemo/Program.cs
+- Library/Core/Demo/DispatcherDemo/Core.DispatcherDemo.csproj
+- Library/Core/Demo/DispatcherDemo/Program.cs
+- Library/Core/Demo/NetDemo/Bench.cs
+- Library/Core/Demo/NetDemo/Core.NetDemo.csproj
+- Library/Core/Demo/NetDemo/PendingRequestsTests.cs
+- Library/Core/Demo/NetDemo/Program.cs
+- Library/Core/Demo/NetLogDemo/Core.NetLogDemo.csproj
+- Library/Core/Demo/NetLogDemo/Program.cs
+- Library/Core/Demo/RedisDemo/Core.RedisDemo.csproj
+- Library/Core/Demo/RedisDemo/ParserTests.cs
+- Library/Core/Demo/RedisDemo/Program.cs
+- Library/Core/Demo/ThreadDemo/Core.ThreadDemo.csproj
+- Library/Core/Demo/ThreadDemo/Program.cs
+- Library/Core/Demo/UtilDemo/Core.UtilDemo.csproj
+- Library/Core/Demo/UtilDemo/Program.cs
+- Library/Core/Demo/UtilToolsDemo/Core.UtilToolsDemo.csproj
+- Library/Core/Demo/UtilToolsDemo/GameUtilTests.cs
+- Library/Core/Demo/UtilToolsDemo/ImportedUtilTests.cs
+- Library/Core/Demo/UtilToolsDemo/JobQueueTests.cs
+- Library/Core/Demo/UtilToolsDemo/NamedTimersTests.cs
+- Library/Core/Demo/UtilToolsDemo/PasswordHasherTests.cs
+- Library/Core/Demo/UtilToolsDemo/Probe.cs
+- Library/Core/Demo/UtilToolsDemo/Program.cs
+- Library/Core/Demo/UtilToolsDemo/Soak.cs
+- Library/Core/STAGE2.md
+- Library/Core/STAGE2F.md
+- Library/Core/STAGE3.md
+- Library/Core/STAGE4.md
+- Library/Core/STAGE5.md
+- Library/Core/STAGE6.md
+- Library/Core/STAGE7.md
+- Library/Core/STAGE7_FINAL.md
+- Library/Core/STAGE7_HARDENED.md
+- Library/Core/STAGE7_RECOVERY.md
+- Library/Core/STAGE8.md
+- Library/Core/scripts/validate-stage8.ps1
+- Library/Core/scripts/validate.ps1

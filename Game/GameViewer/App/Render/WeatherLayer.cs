@@ -38,8 +38,8 @@ namespace GameViewer.App.Render
             GfxQuality q = v.Settings.Quality;
 
             DrawTimeOfDay(g, W, H, w);
-            if (w.Fog > 0.01f) DrawFog(g, W, H, now, kind, w.Fog);
-            if (w.Dust > 0.01f) DrawDust(g, W, H, now, q, w.Dust);
+            if (w.Fog > 0.01f) DrawFog(g, W, H, now, kind, w.Fog * (zone == 2 ? 0.48f : 0.75f));
+            if (w.Dust > 0.01f) DrawDust(g, W, H, now, q, w.Dust * (zone == 2 ? 0.40f : 1f));
             if (w.Rain > 0.01f)
             {
                 DrawOvercast(g, W, H, w.Rain, w.Storm);
@@ -54,7 +54,7 @@ namespace GameViewer.App.Render
             if (q != GfxQuality.Low && edge > 0.02f)
             {
                 Color tint = w.Dust > w.Rain && w.Dust > w.Night ? Color.FromArgb(70, 40, 12) : (w.Night >= w.Rain ? Color.FromArgb(2, 6, 28) : Color.FromArgb(8, 12, 22));
-                DrawVignette(g, W, H, tint, edge * 120f);
+                DrawVignette(g, W, H, tint, edge * 82f);
             }
         }
 
@@ -97,12 +97,12 @@ namespace GameViewer.App.Render
         {
             if (w.Night > 0.01f)
             {
-                VGrad(g, 0, 0, W, H, Color.FromArgb(A(132 * w.Night), 8, 15, 48), Color.FromArgb(A(82 * w.Night), 18, 32, 68));       // 하늘 쪽이 더 깊은 남색
-                g.FillRectangle(_res.Brush(A(10 * w.Night), 100, 135, 240), 0, 0, W, H);                                              // 달빛 같은 푸른 기운
+                VGrad(g, 0, 0, W, H, Color.FromArgb(A(88 * w.Night), 12, 22, 48), Color.FromArgb(A(56 * w.Night), 24, 38, 62));       // 하늘 쪽이 더 깊은 남색
+                g.FillRectangle(_res.Brush(A(4 * w.Night), 100, 135, 210), 0, 0, W, H);                                              // 달빛 같은 푸른 기운
             }
             if (w.Dusk > 0.01f)
             {
-                VGrad(g, 0, 0, W, H, Color.FromArgb(A(42 * w.Dusk), 125, 82, 135), Color.FromArgb(A(62 * w.Dusk), 255, 165, 90));     // 위는 보랏빛, 아래(지평선 쪽)는 주황
+                VGrad(g, 0, 0, W, H, Color.FromArgb(A(24 * w.Dusk), 125, 90, 125), Color.FromArgb(A(36 * w.Dusk), 255, 180, 110));     // 위는 보랏빛, 아래(지평선 쪽)는 주황
             }
         }
 
@@ -123,7 +123,7 @@ namespace GameViewer.App.Render
         private void DrawFog(IGfx g, int W, int H, long now, MapKind kind, float fog)
         {
             Color c = FogColor(kind);
-            VGrad(g, 0, 0, W, H, Color.FromArgb(A(26 * fog), c), Color.FromArgb(A(78 * fog), c));            // 아래로 갈수록 짙다
+            VGrad(g, 0, 0, W, H, Color.FromArgb(A(18 * fog), c), Color.FromArgb(A(52 * fog), c));            // 아래로 갈수록 짙다
             // 천천히 흘러가는 안개 덩어리: 위층은 느리고 옅고 높으며, 아래층은 빠르고 짙고 낮다
             for (int i = 0; i < 8; ++i)
             {
@@ -132,7 +132,7 @@ namespace GameViewer.App.Render
                 float cx = -W * 0.35f + ph * W * 1.7f;
                 float cy = H * (0.34f + 0.52f * depth) + Sin(now / 4300.0 + i * 1.9) * H * 0.025f;
                 float rx = W * (0.30f + 0.06f * (i % 3)) * (0.9f + 0.3f * depth), ry = H * (0.10f + 0.07f * depth);
-                float a = 78f * fog * (0.45f + 0.55f * depth) * (0.75f + 0.25f * Sin(now / 3100.0 + i));
+                float a = 48f * fog * (0.45f + 0.55f * depth) * (0.75f + 0.25f * Sin(now / 3100.0 + i));
                 Puff(g, c, cx, cy, rx, ry, a);
             }
         }

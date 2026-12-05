@@ -21,7 +21,7 @@ namespace GameViewer.App.Render
         private const long InMs = 260, OutMs = 1300;        // 배너가 내려오는 시간 / 결과를 보여 주는 시간
         private const float Gap = 34f;                      // 경로 화살표 간격(px)
         private const float BannerY0 = 54f, BannerH = 76f, BannerW = 440f, BtnW = 224f, BtnH = 40f;     // 배너 / 순간이동 단추 크기
-        private static float BannerY { get { return Math.Max(BannerY0, HudTopFrame.Inset + 8f); } }       // 왼쪽 위 틀이 있으면 그 아래
+        private static float BannerY(ViewerSession s, ViewState v, long now) { return Math.Max(Math.Max(BannerY0, HudTopFrame.Inset + 8f), CombatHud.ActiveBoss(s, v, now) != null ? 210f + HudRenderer.BossDrop : 0f); }       // 왼쪽 위 틀이 있으면 그 아래
 
         private readonly Resources _res;
         private readonly List<PointF> _pts = new List<PointF>(32);
@@ -35,7 +35,7 @@ namespace GameViewer.App.Render
         private uint _scrolls;                  // 순간이동 캡슐 수(이동 중에만 갱신)
 
         /// <summary>순간이동 단추 자리(배너 아래 가운데). 눌림 판정과 그리기가 같이 쓴다.</summary>
-        public static RectangleF TeleportRect(ViewState v) { return new RectangleF((v.Width - BtnW) / 2f, BannerY + BannerH + 10f, BtnW, BtnH); }
+        public static RectangleF TeleportRect(ViewerSession s, ViewState v, long now) { return new RectangleF((v.Width - BtnW) / 2f, BannerY(s, v, now) + BannerH + 10f, BtnW, BtnH); }
 
         /// <summary>이 이동에서 단추가 보이는가(NPC/보스로 가는 중이고 캡슐이 있다).</summary>
         public static bool TeleportShown(ViewerSession s, BossRush r) { return TeleportScroll.Applicable(r) && s.World.ItemCount(TeleportScroll.ItemId) > 0; }
@@ -67,13 +67,13 @@ namespace GameViewer.App.Render
                 DrawHeroRing(g, v, hx, hy, tx, ty, now);
                 DrawTarget(g, s, r, v, tx, ty, now, pulse);
                 float speed = s.World.Self.Speed;
-                DrawBanner(g, r, v, now, pulse, speed > 0.1f ? pathLen / speed : -1f, false);
+                DrawBanner(g, s, r, v, now, pulse, speed > 0.1f ? pathLen / speed : -1f, false);
                 return;
             }
             if (_endMs >= 0 && now - _endMs < OutMs)
             {
                 if (v.Settings.ShowScreenFx && _endStep == RushStep.Arrived) DrawArrivalFlash(g, v, now - _endMs);
-                DrawBanner(g, r, v, now, 0.5f, -1f, true);
+                DrawBanner(g, s, r, v, now, 0.5f, -1f, true);
             }
         }
 
@@ -287,9 +287,9 @@ namespace GameViewer.App.Render
         }
 
         /// <summary>순간이동 단추: 비스듬히 자른 청록 판 + 왼쪽 도는 포털 아이콘 + 이름 + 오른쪽 수량 딱지. 위로 지나가는 빛과 숨 쉬는 테두리로 눌러도 된다는 것을 알린다.</summary>
-        private void DrawTeleportButton(IGfx g, ViewState v, long now, Func<int, int> Al)
+        private void DrawTeleportButton(IGfx g, ViewerSession s, ViewState v, long now, Func<int, int> Al)
         {
-            RectangleF b = TeleportRect(v);
+            RectangleF b = TeleportRect(s, v, now);
             float glow = 0.5f + 0.5f * (float)Math.Sin(now / 300.0);
             Color c1 = Color.FromArgb(96, 224, 236), c2 = Color.FromArgb(200, 250, 252);
             g.FillPolygon(_res.Brush(Al(110), 0, 0, 0), Cham(b.X + 2, b.Y + 4, b.Width, b.Height, 8f));
@@ -334,14 +334,14 @@ namespace GameViewer.App.Render
             g.DrawString(cnt, _res.Bold, _res.Brush(Al(255), 255, 250, 214), bd, _mid);
         }
 
-        private void DrawBanner(IGfx g, BossRush r, ViewState v, long now, float pulse, float etaSec, bool outro)
+        private void DrawBanner(IGfx g, ViewerSession s, BossRush r, ViewState v, long now, float pulse, float etaSec, bool outro)
         {
             float k;                                                                  // 나타남/사라짐: 위에서 내려오고, 결과를 보여 준 뒤 옅어진다
             if (!outro) k = _t0 >= 0 ? Math.Min(1f, (now - _t0) / (float)InMs) : 1f;
             else { long o = now - _endMs; k = o < OutMs - 280 ? 1f : Math.Max(0f, (OutMs - o) / 280f); }
             if (k <= 0f) return;
             float ease = 1f - (1f - k) * (1f - k);
-            float w = BannerW, h = BannerH, x = (v.Width - w) / 2f, y = BannerY - (1f - ease) * 30f;
+            float w = BannerW, h = BannerH, x = (v.Width - w) / 2f, y = BannerY(s, v, now) - (1f - ease) * 30f;
 
             Color accent, accent2; string title, sub; int mark = 0;                   // mark: 0 = 이동 중, 1 = 도착(체크), 2 = 중단/위험(가위표)
             if (!outro) { if (r.IsPlace) { accent = Color.FromArgb(96, 200, 214); accent2 = Color.FromArgb(176, 236, 240); } else { accent = Color.FromArgb(255, 150, 60); accent2 = Color.FromArgb(255, 226, 150); } title = _name; sub = null; }
@@ -440,11 +440,11 @@ namespace GameViewer.App.Render
             g.FillEllipse(_res.Brush(Al((int)(60 + 50 * pulse)), 255, 240, 200), px + fw - 9f, py - 5.5f, 18f, 18f);
             g.FillEllipse(_res.Brush(Al((int)(170 + 85 * pulse)), 255, 250, 225), px + fw - 4.5f, py - 1f, 9f, 9f);
 
-            bool tp = !r.IsPlace && _scrolls > 0;
-            if (tp) DrawTeleportButton(g, v, now, Al);
+            bool tp = TeleportShown(s, r);
+            if (tp) DrawTeleportButton(g, s, v, now, Al);
             long since = _t0 >= 0 ? now - _t0 : 0;
             int ha = (int)Math.Max(60f, 200f - since / 40f);                                                                   // 처음엔 또렷하다가 옅어지는 멈춤 안내
-            float hy = tp ? TeleportRect(v).Bottom + 7f : y + h + 8f;
+            float hy = tp ? TeleportRect(s, v, now).Bottom + 7f : y + h + 8f;
             g.FillRectangle(_res.Brush(Al(ha / 3), 0, 0, 0), x + w / 2f - 78f, hy, 156f, 18f);
             _res.OutlinedText(g, "아무 키 / 클릭 : 멈춤", _res.Small, Color.FromArgb(Al(ha), 238, 218, 192), x + w / 2f, hy + 2f, _res.Center);
         }

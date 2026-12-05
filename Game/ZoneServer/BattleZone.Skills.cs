@@ -103,7 +103,17 @@ public sealed partial class BattleZone
         PlayerState st = SnapshotOf(player);
         st.ArrivalZone = 0;
         st.Interim = true;
-        if (TrySendPacketToGateway(new ZoneStateSave { State = st }))
+        bool sent;
+        if (player.TransferId != Guid.Empty)
+        {
+            ZoneOwnedSave owned = new ZoneOwnedSave { State = st, TransferId = player.TransferId, Release = false };
+            Span<byte> packet = stackalloc byte[ZoneOwnedSave.PacketSize];
+            owned.Write(packet);
+            sent = _link.TrySendClientState(player.ClientSessionId, packet);
+        }
+        else
+            sent = _link.TrySendState(player.ClientSessionId, new ZoneStateSave { State = st });
+        if (sent)
         {
             if (st.OwnershipEpoch == 0)
                 player.SaveDirty = false;

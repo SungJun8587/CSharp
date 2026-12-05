@@ -8,13 +8,17 @@ namespace Game.ZoneServer;
 
 public static class Program
 {
-    public static int Main(string[] argv) => ServerMain.Run<ZoneServerOptions>(
+    public static int Main(string[] argv)
+    {
+        if (argv.Length != 0 && argv[0] == "multi-gateway-probe") return MultiGatewayProbe.Run(argv);
+        return ServerMain.Run<ZoneServerOptions>(
         argv,
         System.IO.Path.Combine("Config", "zoneserver_config.json"),
         () => new ZoneServerConfig(),
         ReadArgs,
         Start,
         PollAbort);
+    }
 
     private static bool ReadArgs(MainArgs args, ZoneServerOptions o)
     {

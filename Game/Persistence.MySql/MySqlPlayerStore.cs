@@ -1,4 +1,4 @@
-﻿// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
+// MySqlPlayerStore.cs : Dapper + MySqlConnector 로 만든 IPlayerStore. 스키마는 Persistence/Schema/001_players.sql.
 // 커넥션 풀은 MySqlConnector 가 연결 문자열 옵션(MaximumPoolSize, MinimumPoolSize, ConnectionIdleTimeout 등)으로 관리한다.
 // 예) "Server=127.0.0.1;Port=3306;Database=game;User ID=game;Password=...;MaximumPoolSize=16;Pooling=true"
 using System;
@@ -14,7 +14,7 @@ using MySqlConnector;
 
 namespace Game.Persistence.MySql;
 
-public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IDisposable
+public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPlayerSaveResultStore, IDurablePlayerOwnershipStore, IOfflineOwnershipRecoveryStore, IFinalSaveReceiptStore, IProducerIdentityStore, IDisposable
 {
     private readonly MySqlDb _db;
     private readonly bool _ownsDb;
@@ -339,6 +339,9 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         {
             applied = false;
             var key = new { CharId = charId };
+            // Offline bootstrap only: older saved characters may not have a version row.
+            // Never create a version row for a missing player or an inconsistent managed character.
+            await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_save_version (char_id) SELECT p.char_id FROM players p LEFT JOIN player_ownership o ON o.char_id = p.char_id WHERE p.char_id = @CharId AND o.char_id IS NULL ON DUPLICATE KEY UPDATE char_id = player_save_version.char_id", key, tx, cancellationToken: t)).ConfigureAwait(false);
             PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
             if (version == null || version.OwnershipEpoch != 0 || version.SaveRevision != 0) return;
             if (await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM players WHERE char_id = @CharId", key, tx, cancellationToken: t)).ConfigureAwait(false) != 1) return;
@@ -348,7 +351,17 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         return applied;
     }
 
-    public async Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, CancellationToken ct)
+    public Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, CancellationToken ct)
+        => ReserveAsyncCore(charId, epoch, revision, transferId, null, ct);
+
+    public Task<ulong?> ReserveAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, ProducerIdentity producer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        producer.Validate();
+        return ReserveAsyncCore(charId, epoch, revision, transferId, producer, ct);
+    }
+
+    private async Task<ulong?> ReserveAsyncCore(ulong charId, ulong epoch, ulong revision, Guid transferId, ProducerIdentity? producer, CancellationToken ct)
     {
         if (charId == 0 || transferId == Guid.Empty) throw new ArgumentException("Invalid ownership identity.");
         ulong next = checked(epoch + 1);
@@ -356,6 +369,7 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         await _db.InTransactionAsync("ownership.reserve", async (conn, tx, t) =>
         {
             result = null;
+            if (!await LockProducerAsync(conn, tx, producer, t).ConfigureAwait(false)) return;
             var args = new { CharId = charId, Epoch = epoch, Revision = revision, Next = next, Id = transferId.ToString("N") };
             PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", args, tx, cancellationToken: t)).ConfigureAwait(false);
             if (version == null) return;
@@ -364,32 +378,69 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             if (version.OwnershipEpoch == next && version.SaveRevision == 0)
             {
                 int matches = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId AND ownership_epoch = @Next AND transfer_id = @Id AND phase = 1", args, tx, cancellationToken: t)).ConfigureAwait(false);
-                if (matches == 1) result = next;
+                if (matches == 1 && await MatchesProducerAsync(conn, tx, charId, producer, t).ConfigureAwait(false)) result = next;
                 return;
             }
             if (version.OwnershipEpoch != epoch || version.SaveRevision != revision) return;
+            if (producer == null && !await MatchesProducerAsync(conn, tx, charId, null, t).ConfigureAwait(false)) return;
             if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET ownership_epoch = @Next, transfer_id = @Id, phase = 1 WHERE char_id = @CharId AND ownership_epoch = @Epoch AND phase = 0 AND transfer_id <> @Id", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1) return;
             if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_save_version SET ownership_epoch = @Next, save_revision = 0 WHERE char_id = @CharId", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1) throw new InvalidOperationException("Ownership version update failed.");
+            if (producer != null)
+                await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_ownership_producer (char_id, server_id, instance_epoch, instance_id) VALUES (@CharId, @Server, @Epoch, @Instance) ON DUPLICATE KEY UPDATE server_id = @Server, instance_epoch = @Epoch, instance_id = @Instance", new { CharId = charId, Server = producer.ServerId.ToString("N"), Epoch = producer.InstanceEpoch, Instance = producer.InstanceId.ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false);
             result = next;
         }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
         return result;
     }
 
-    public async Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, CancellationToken ct)
+    public Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, CancellationToken ct)
+        => TransitionAsyncCore(charId, epoch, revision, transferId, from, to, null, ct);
+
+    public Task<bool> TransitionAsync(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, ProducerIdentity producer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        producer.Validate();
+        return TransitionAsyncCore(charId, epoch, revision, transferId, from, to, producer, ct);
+    }
+
+    private async Task<bool> TransitionAsyncCore(ulong charId, ulong epoch, ulong revision, Guid transferId, PlayerOwnershipPhase from, PlayerOwnershipPhase to, ProducerIdentity? producer, CancellationToken ct)
     {
         if (charId == 0 || epoch == 0 || transferId == Guid.Empty) throw new ArgumentException("Invalid ownership identity.");
         bool allowed = (from, to) is (PlayerOwnershipPhase.Reserved, PlayerOwnershipPhase.Restoring) or (PlayerOwnershipPhase.Restoring, PlayerOwnershipPhase.Active) or (PlayerOwnershipPhase.Active, PlayerOwnershipPhase.Releasing);
+        allowed |= revision == 0 && to == PlayerOwnershipPhase.Released && from is (PlayerOwnershipPhase.Reserved or PlayerOwnershipPhase.Restoring or PlayerOwnershipPhase.Active);
         if (!allowed) throw new ArgumentException("Invalid ownership transition.");
         bool result = false;
         await _db.InTransactionAsync("ownership.transition", async (conn, tx, t) =>
         {
             result = false;
+            if (!await LockProducerAsync(conn, tx, producer, t).ConfigureAwait(false)) return;
             var args = new { CharId = charId, Epoch = epoch, Revision = revision, Id = transferId.ToString("N"), From = (byte)from, To = (byte)to };
             PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", args, tx, cancellationToken: t)).ConfigureAwait(false);
             if (version == null || version.OwnershipEpoch != epoch || version.SaveRevision != revision) return;
+            if (!await MatchesProducerAsync(conn, tx, charId, producer, t).ConfigureAwait(false)) return;
             result = await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET phase = @To WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND phase = @From", args, tx, cancellationToken: t)).ConfigureAwait(false) == 1;
+            // An ambiguous commit may be retried only for the exact same version and transfer.
+            if (!result)
+                result = await conn.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM player_ownership WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND phase = @To", args, tx, cancellationToken: t)).ConfigureAwait(false) == 1;
         }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
         return result;
+    }
+
+    public async Task<bool> RecoverCheckpointAsync(PlayerOwnershipSnapshot expected, CancellationToken ct)
+    {
+        OwnershipRecoveryManager.Validate(expected);
+        bool recovered = false;
+        await _db.InTransactionAsync("ownership.offline-recovery", async (conn, tx, t) =>
+        {
+            recovered = false;
+            var args = new { expected.CharId, Epoch = expected.OwnershipEpoch, Revision = expected.SaveRevision, Id = expected.TransferId.ToString("N"), Phase = (byte)expected.Phase };
+            PlayerRow? version = await conn.QuerySingleOrDefaultAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", args, tx, cancellationToken: t)).ConfigureAwait(false);
+            if (version == null || version.OwnershipEpoch != expected.OwnershipEpoch || version.SaveRevision != expected.SaveRevision)
+            {
+                return;
+            }
+            recovered = await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership o JOIN players p ON p.char_id = o.char_id SET o.phase = 0 WHERE o.char_id = @CharId AND o.ownership_epoch = @Epoch AND o.transfer_id = @Id AND o.phase = @Phase", args, tx, cancellationToken: t)).ConfigureAwait(false) == 1;
+        }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        return recovered;
     }
 
     public Task SaveAsync(PlayerState state, CancellationToken ct)
@@ -448,22 +499,105 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         finally { _saveGate.Release(); }
     }
 
-    public async Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct)
+    public Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, CancellationToken ct)
+        => SaveOwnedAsyncCore(state, transferId, release, null, ct);
+
+    public Task<PlayerSaveResult> SaveOwnedAsync(PlayerState state, Guid transferId, bool release, ProducerIdentity producer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        producer.Validate();
+        return SaveOwnedAsyncCore(state, transferId, release, producer, ct);
+    }
+
+    private async Task<PlayerSaveResult> SaveOwnedAsyncCore(PlayerState state, Guid transferId, bool release, ProducerIdentity? producer, CancellationToken ct)
     {
         if (state.CharId == 0 || state.OwnershipEpoch == 0 || state.SaveRevision == 0 || transferId == Guid.Empty || state.Interim == release)
             throw new ArgumentException("Invalid owned snapshot.");
         await _saveGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var results = await SaveBatchCoreAsync(new[] { state }, ct, transferId, release).ConfigureAwait(false);
+            var results = await SaveBatchCoreAsync(new[] { state }, ct, transferId, release, producer).ConfigureAwait(false);
             return results[state.CharId];
         }
         catch { _saved.Clear(); throw; }
         finally { _saveGate.Release(); }
     }
 
-    private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false)
+    private static async Task<bool> LockProducerAsync(MySqlConnection conn, MySqlTransaction tx, ProducerIdentity? producer, CancellationToken ct)
     {
+        if (producer == null) return true;
+        var epoch = await conn.QuerySingleOrDefaultAsync<ulong?>(new CommandDefinition(
+            "SELECT instance_epoch FROM producer_identity WHERE server_id = @Server AND instance_id = @Instance FOR UPDATE",
+            new { Server = producer.ServerId.ToString("N"), Instance = producer.InstanceId.ToString("N") }, tx, cancellationToken: ct)).ConfigureAwait(false);
+        return epoch == producer.InstanceEpoch;
+    }
+
+    private static async Task<bool> MatchesProducerAsync(MySqlConnection conn, MySqlTransaction tx, ulong charId, ProducerIdentity? producer, CancellationToken ct)
+    {
+        var binding = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT CONCAT(server_id, ':', instance_epoch, ':', instance_id) FROM player_ownership_producer WHERE char_id = @CharId FOR UPDATE",
+            new { CharId = charId }, tx, cancellationToken: ct)).ConfigureAwait(false);
+        return producer == null ? binding == null : binding == FormattableString.Invariant($"{producer.ServerId:N}:{producer.InstanceEpoch}:{producer.InstanceId:N}");
+    }
+
+    // Administrative CAS only. A successful read is not a write fence.
+    public async Task<ProducerIdentity?> AdvanceProducerAsync(Guid serverId, ulong expectedEpoch, Guid instanceId, CancellationToken ct)
+    {
+        ulong next = checked(expectedEpoch + 1);
+        var identity = new ProducerIdentity(serverId, next, instanceId);
+        identity.Validate();
+        var args = new { Server = serverId.ToString("N"), Expected = expectedEpoch, Next = next, Instance = instanceId.ToString("N") };
+        ProducerIdentity? result = null;
+        await _db.InTransactionAsync("producer.advance", async (conn, tx, t) =>
+        {
+            result = null;
+            if (expectedEpoch == 0)
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "INSERT INTO producer_identity (server_id, instance_epoch, instance_id) VALUES (@Server, @Next, @Instance) ON DUPLICATE KEY UPDATE server_id = server_id",
+                    args, tx, cancellationToken: t)).ConfigureAwait(false);
+            else
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "UPDATE producer_identity SET instance_epoch = @Next, instance_id = @Instance WHERE server_id = @Server AND instance_epoch = @Expected AND instance_id <> @Instance",
+                    args, tx, cancellationToken: t)).ConfigureAwait(false);
+            int matches = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM producer_identity WHERE server_id = @Server AND instance_epoch = @Next AND instance_id = @Instance",
+                args, tx, cancellationToken: t)).ConfigureAwait(false);
+            if (matches == 1) result = identity;
+        }, ct, IsolationLevel.ReadCommitted).ConfigureAwait(false);
+        return result;
+    }
+
+    public async Task<bool> IsCurrentProducerAsync(ProducerIdentity identity, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        identity.Validate();
+        return await _db.QueryWithRetryAsync("producer.current", async (conn, t) =>
+        {
+            int matches = await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM producer_identity WHERE server_id = @Server AND instance_epoch = @Epoch AND instance_id = @Instance",
+                new { Server = identity.ServerId.ToString("N"), Epoch = identity.InstanceEpoch, Instance = identity.InstanceId.ToString("N") }, cancellationToken: t)).ConfigureAwait(false);
+            return matches == 1;
+        }, ct).ConfigureAwait(false);
+    }
+
+    // Historical commit evidence only; never authorizes a link or ownership change.
+    public async Task<bool> HasCommittedFinalAsync(PlayerState state, Guid transferId, CancellationToken ct)
+    {
+        byte[] hash = FinalSaveReceiptHash.Compute(state, transferId);
+        return await _db.QueryWithRetryAsync("player.final-receipt", async (conn, t) =>
+        {
+            byte[]? stored = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
+                "SELECT payload_hash FROM player_final_save_receipt WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND save_revision = @Revision AND hash_version = 1",
+                new { state.CharId, Epoch = state.OwnershipEpoch, Id = transferId.ToString("N"), Revision = state.SaveRevision }, cancellationToken: t)).ConfigureAwait(false);
+            return stored != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(stored, hash);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<ulong, PlayerSaveResult>> SaveBatchCoreAsync(IReadOnlyList<PlayerState> states, CancellationToken ct, Guid? transferId = null, bool release = false, ProducerIdentity? producer = null)
+    {
+        if (release && (!transferId.HasValue || states.Count != 1))
+            throw new ArgumentException("Final save requires exactly one owned snapshot.");
+        byte[]? finalHash = release ? FinalSaveReceiptHash.Compute(states[0], transferId!.Value) : null;
         Dictionary<ulong, PlayerSaveResult> results = new Dictionary<ulong, PlayerSaveResult>(states.Count);
         if (states.Count == 0)
             return results;
@@ -482,6 +616,11 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
         await _db.InTransactionAsync("player.save", async (conn, tx, t) =>
         {
             results.Clear();
+            if (!await LockProducerAsync(conn, tx, producer, t).ConfigureAwait(false))
+            {
+                foreach (var state in ordered) results[state.CharId] = PlayerSaveResult.InvalidOwnership;
+                return;
+            }
             tablesWritten = 0;
             versionedWritten = false;
             List<object?[]> players = new List<object?[]>();
@@ -495,6 +634,11 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                 PlayerRow version = await conn.QuerySingleAsync<PlayerRow>(new CommandDefinition("SELECT ownership_epoch AS OwnershipEpoch, save_revision AS SaveRevision FROM player_save_version WHERE char_id = @CharId FOR UPDATE", key, tx, cancellationToken: t)).ConfigureAwait(false);
                 if (transferId.HasValue)
                 {
+                    if (!await MatchesProducerAsync(conn, tx, s.CharId, producer, t).ConfigureAwait(false))
+                    {
+                        results[s.CharId] = PlayerSaveResult.InvalidOwnership;
+                        continue;
+                    }
                     var ownerKey = new { s.CharId, Epoch = s.OwnershipEpoch, Id = transferId.Value.ToString("N") };
                     byte? phase = await conn.QuerySingleOrDefaultAsync<byte?>(new CommandDefinition("SELECT phase FROM player_ownership WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id FOR UPDATE", ownerKey, tx, cancellationToken: t)).ConfigureAwait(false);
                     if (version.OwnershipEpoch != s.OwnershipEpoch || !phase.HasValue)
@@ -504,7 +648,11 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
                     }
                     if (release && phase == (byte)PlayerOwnershipPhase.Released && version.SaveRevision == s.SaveRevision)
                     {
-                        results[s.CharId] = PlayerSaveResult.DuplicateVersion;
+                        byte[]? committedHash = await conn.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
+                            "SELECT payload_hash FROM player_final_save_receipt WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND save_revision = @Revision AND hash_version = 1",
+                            new { s.CharId, Epoch = s.OwnershipEpoch, Id = transferId.Value.ToString("N"), Revision = s.SaveRevision }, tx, cancellationToken: t)).ConfigureAwait(false);
+                        results[s.CharId] = committedHash != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(committedHash, finalHash!)
+                            ? PlayerSaveResult.DuplicateVersion : PlayerSaveResult.InvalidOwnership;
                         continue;
                     }
                     if (phase != (byte)(release ? PlayerOwnershipPhase.Releasing : PlayerOwnershipPhase.Active))
@@ -666,12 +814,17 @@ public sealed class MySqlPlayerStore : IPlayerStore, IPlayerOwnershipStore, IPla
             b.AddReplaceRows("player_equip", "char_id", equipKeys, EquipCols, equip);
             b.AddReplaceRows("player_enhance", "char_id", enhanceKeys, EnhanceCols, enhance);
             await MySqlDb.ExecuteBatchAsync(conn, tx, b, t).ConfigureAwait(false);
-            if (release)
+            if (release && results[ordered[0].CharId] == PlayerSaveResult.Applied)
             {
                 PlayerState final = ordered[0];
                 var args = new { final.CharId, Epoch = final.OwnershipEpoch, Id = transferId!.Value.ToString("N"), From = (byte)PlayerOwnershipPhase.Releasing, To = (byte)PlayerOwnershipPhase.Released };
                 if (await conn.ExecuteAsync(new CommandDefinition("UPDATE player_ownership SET phase = @To WHERE char_id = @CharId AND ownership_epoch = @Epoch AND transfer_id = @Id AND phase = @From", args, tx, cancellationToken: t)).ConfigureAwait(false) != 1)
                     throw new InvalidOperationException("Final ownership release failed.");
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "INSERT INTO player_final_save_receipt (char_id, ownership_epoch, transfer_id, save_revision, hash_version, payload_hash) VALUES (@CharId, @Epoch, @Id, @Revision, 1, @Hash)",
+                    new { final.CharId, Epoch = final.OwnershipEpoch, Id = transferId.Value.ToString("N"), Revision = final.SaveRevision, Hash = finalHash }, tx, cancellationToken: t)).ConfigureAwait(false);
+                if (producer != null)
+                    await conn.ExecuteAsync(new CommandDefinition("INSERT INTO player_final_receipt_producer (char_id, ownership_epoch, transfer_id, save_revision, server_id, instance_epoch, instance_id) VALUES (@CharId, @Ownership, @Transfer, @Revision, @Server, @Epoch, @Instance)", new { final.CharId, Ownership = final.OwnershipEpoch, Transfer = transferId.Value.ToString("N"), Revision = final.SaveRevision, Server = producer.ServerId.ToString("N"), Epoch = producer.InstanceEpoch, Instance = producer.InstanceId.ToString("N") }, tx, cancellationToken: t)).ConfigureAwait(false);
             }
             tablesWritten = (players.Count != 0 ? 1 : 0) + (walletKeys.Count != 0 ? 1 : 0) + (skillKeys.Count != 0 ? 1 : 0) + (itemKeys.Count != 0 ? 1 : 0) + (petKeys.Count != 0 ? 1 : 0) + (shopBuyKeys.Count != 0 ? 1 : 0) + (packageKeys.Count != 0 ? 1 : 0) + (mailKeys.Count != 0 ? 1 : 0) + (questKeys.Count != 0 ? 1 : 0) + (attendanceKeys.Count != 0 ? 1 : 0) + (growthKeys.Count != 0 ? 1 : 0) + (equipKeys.Count != 0 ? 1 : 0) + (enhanceKeys.Count != 0 ? 1 : 0);
         }, ct, System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);

@@ -1,4 +1,4 @@
-﻿//***************************************************************************
+//***************************************************************************
 // Windows.cs : 게임 위에 띄우는 창 - 월드맵(M), 설정(F2), 탭 로그 창(L).
 // 창의 배치(영역 계산)는 static 함수로 열어 두어 GameCanvas 가 같은 식으로 클릭을 판정한다.
 //***************************************************************************
@@ -22,6 +22,38 @@ namespace GameViewer.App.Render
         private readonly StringFormat _clip = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
         private readonly List<LogLine> _tmp = new List<LogLine>(32);
         public WindowsHud(Resources res) { _res = res; }
+
+        private readonly List<(string Text, Font Font, Color Color, float X, float Y, int Priority)> _mapLabels = new();
+        private readonly List<RectangleF> _mapOccupied = new();
+        private void QueueMapLabel(string text, Font font, Color color, float x, float y, int priority)
+        {
+            if (!string.IsNullOrWhiteSpace(text)) _mapLabels.Add((text, font, color, x, y, priority));
+        }
+        private void DrawMapLabels(IGfx g, RectangleF area)
+        {
+            // Stable priority passes preserve insertion order within each group.
+            for (int priority = 0; priority <= 5; priority++)
+                foreach (var label in _mapLabels)
+                {
+                    if (label.Priority != priority) continue;
+                    var size = g.MeasureString(label.Text, label.Font);
+                    float w = size.Width + 10f, h = Math.Max(size.Height, label.Font.Height) + 8f;
+                    for (int attempt = 0; attempt < 9; attempt++)
+                    {
+                        float offset = attempt == 0 ? 0f : ((attempt + 1) / 2) * h * (attempt % 2 == 1 ? 1f : -1f);
+                        float y = label.Y + offset;
+                        var rect = new RectangleF(label.X - w / 2f, y - 3f, w, h);
+                        if (!area.Contains(rect)) continue;
+                        bool blocked = false;
+                        foreach (var used in _mapOccupied)
+                            if (used.IntersectsWith(rect)) { blocked = true; break; }
+                        if (blocked) continue;
+                        _mapOccupied.Add(rect);
+                        _res.OutlinedText(g, label.Text, label.Font, label.Color, label.X, y, _center);
+                        break;
+                    }
+                }
+        }
 
         // ================================================================== 월드맵
 
@@ -120,6 +152,9 @@ namespace GameViewer.App.Render
             if (d.Map != null) MapOverview.Draw(g, d.Map, m.ToScreenX(0), m.ToScreenY(0), m.ToScreenX(d.Map.WorldWidth), m.ToScreenY(d.Map.WorldHeight));          // 맵 파일 존: 지형 바탕을 맵 그림으로
             DrawGrid(g, d, m, area);
 
+            _mapLabels.Clear();
+            _mapOccupied.Clear();
+            _mapOccupied.Add(new RectangleF(area.X, area.Y, 55f, 60f));
             // 몬스터 서식지: 가운데가 진한 붉은 빛 + 얇은 점선 테두리
             for (int i = 0; i < d.Spawns.Count; ++i)
             {
@@ -149,7 +184,7 @@ namespace GameViewer.App.Render
                 if (!boss && m.Zoom >= 1.8f)          // 보스 이름은 아래 보스 표시가 그린다(같은 자리에 두 번 겹쳐 쓰지 않는다)
                 {
                     string nm = d.MonsterName(sp.MonsterId) + (sp.Count > 1 ? " x" + sp.Count : "") + (tier != StrengthTier.Unknown ? "  [" + MonsterStrength.Label(tier) + "]" : "");
-                    _res.OutlinedText(g, nm, _res.Small, StrengthColors.Of(tier, Color.FromArgb(255, 204, 198)), cx, icon != null ? cy + isz / 2f - 1f : cy - 7f, _center);
+                    QueueMapLabel(nm, _res.Small, StrengthColors.Of(tier, Color.FromArgb(255, 204, 198)), cx, icon != null ? cy + isz / 2f - 1f : cy - 7f, 4);
                 }
             }
             // 장애물: 그림자 + 위가 밝은 그라데이션 + 윤곽
@@ -202,8 +237,9 @@ namespace GameViewer.App.Render
                     if (rcx < area.X - 80f || rcx > area.Right + 80f || rcy < area.Y - 60f || rcy > area.Bottom + 60f) continue;
                     float isz = Math.Max(26f, Math.Min(58f, rr * 1.05f));
                     RegionMarks.Icon(g, _res, rg.Icon, rcx, rcy - 6f, isz);
-                    RegionMarks.Label(g, _res, rg.Name, rcx, rcy + isz * 0.74f, _res.Bold, RegionMarks.TintOf(rg));
-                    if (m.Zoom >= 1.8f && rg.Desc.Length > 0) _res.OutlinedText(g, rg.Desc, _res.Small, Color.FromArgb(226, 232, 214, 190), rcx, rcy + isz * 0.74f + _res.Bold.Height + 9f, _center);
+                    _mapOccupied.Add(new RectangleF(rcx - isz / 2f, rcy - 6f - isz / 2f, isz, isz));
+                    QueueMapLabel(rg.Name, _res.Bold, RegionMarks.TintOf(rg), rcx, rcy + isz * 0.74f, 3);
+                    if (m.Zoom >= 1.8f && rg.Desc.Length > 0) QueueMapLabel(rg.Desc, _res.Small, Color.FromArgb(226, 232, 214, 190), rcx, rcy + isz * 0.74f + _res.Bold.Height + 9f, 5);
                 }
             // 관문
             for (int i = 0; i < d.Gates.Count; ++i) MapGate(g, d, d.Gates[i], m, area);
@@ -235,14 +271,16 @@ namespace GameViewer.App.Render
                 float sx = m.ToScreenX(bm.X), sy = m.ToScreenY(bm.Y);
                 if (sx < area.X - 20 || sx > area.Right + 20 || sy < area.Y - 20 || sy > area.Bottom + 20) continue;
                 bool hot = ReferenceEquals(bm, hoverBoss) || i == hoverRow;
+                    _mapOccupied.Add(new RectangleF(sx - 15f, sy - 15f, 30f, 30f));
                 float ph = (now % 1400) / 1400f, pr = 8f + 20f * ph;
                 if (bm.Live) g.DrawEllipse(_res.Pen((int)(210 * (1f - ph)), 255, 200, 60, 1.8f), sx - pr, sy - pr, pr * 2, pr * 2);
                 g.FillEllipse(_res.Brush(bm.Live ? 90 : 50, 255, 190, 50), sx - 13f, sy - 13f, 26f, 26f);
                 MapMarks.Star(g, _res, sx, sy, hot ? 11f : 9f, bm.Live ? Color.FromArgb(255, 255, 214, 74) : Color.FromArgb(235, 214, 170, 74), Color.FromArgb(240, 90, 44, 0));
                 if (hot) g.DrawEllipse(_res.Pen(235, 255, 255, 255, 1.6f), sx - 15f, sy - 15f, 30f, 30f);
-                _res.OutlinedText(g, bm.Name + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, 226, 140), sx, sy + 12, _center);
+                QueueMapLabel(bm.Name + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, 226, 140), sx, sy + 12, 0);
             }
-            DrawBossList(g, bossMarks, area, hoverRow, pal.Accent);
+            if (bossMarks.Count > 0)
+                _mapOccupied.Add(new RectangleF(area.Right - 210f, area.Y, 210f, 36f + Math.Min(bossMarks.Count, BossListMax) * 22f));
             // 나침반: 북쪽(위)을 가리킨다
             {
                 float cx0 = area.X + 30f, cy0 = area.Y + 34f;
@@ -262,11 +300,12 @@ namespace GameViewer.App.Render
                 Color ac = Color.FromArgb(unchecked((int)n.AccentArgb));
                 bool hot = ReferenceEquals(n, hoverNpc);
                 float pr = hot ? 9f : 7f;
+                    _mapOccupied.Add(new RectangleF(nx - 12f, ny - 12f, 24f, 24f));
                 g.FillEllipse(_res.Brush(70, ac.R, ac.G, ac.B), nx - pr - 4f, ny - pr - 4f, (pr + 4f) * 2, (pr + 4f) * 2);
                 MapMarks.Dot(g, _res, nx, ny, pr - 2f, Color.FromArgb(255, ac), Color.FromArgb(235, 28, 20, 8));
                 _res.OutlinedText(g, "!", _res.Small, Color.FromArgb(255, 40, 28, 8), nx, ny - 7f, _center);
                 if (hot) g.DrawEllipse(_res.Pen(230, 255, 255, 255, 1.6f), nx - pr - 3f, ny - pr - 3f, (pr + 3f) * 2, (pr + 3f) * 2);
-                _res.OutlinedText(g, n.Name + (hot ? "  - 클릭: 찾아가기" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, ac), nx, ny + pr + 2f, _center);
+                QueueMapLabel(n.Name + (hot ? "  - 클릭: 찾아가기" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : Color.FromArgb(255, ac), nx, ny + pr + 2f, 2);
             }
             // 퀘스트 안내 지점: 진행 중인 목표의 위치와 완료 NPC. 마우스를 올리면 고리가 켜진다(누르면 그곳으로 간다)
             if (v.QuestSpots != null && v.QuestSpots.Count > 0)
@@ -278,13 +317,14 @@ namespace GameViewer.App.Render
                     float qx = m.ToScreenX(qs.X), qy = m.ToScreenY(qs.Y);
                     if (qx < area.X - 6 || qx > area.Right + 6 || qy < area.Y - 6 || qy > area.Bottom + 6) continue;
                     bool hot = ReferenceEquals(qs, hoverQ);
+                    _mapOccupied.Add(new RectangleF(qx - 12f, qy - 12f, 24f, 24f));
                     Color qc = qs.State == GameViewer.Core.Ui.UiQuestState.Ready ? Color.FromArgb(255, 126, 224, 150) : Color.FromArgb(255, 255, 214, 90);
                     if (qs.Radius > 0f) g.DrawEllipse(_res.Pen(150, qc.R, qc.G, qc.B, 1.4f), qx - qs.Radius * m.Scale, qy - qs.Radius * m.Scale, qs.Radius * m.Scale * 2f, qs.Radius * m.Scale * 2f);
                     float ph = (now % 1600) / 1600f, pr = 7f + 12f * ph;
                     g.DrawEllipse(_res.Pen((int)(200 * (1f - ph)), qc.R, qc.G, qc.B, 1.6f), qx - pr, qy - pr, pr * 2, pr * 2);
                     MapMarks.Diamond(g, _res, qx, qy, hot ? 8.5f : 7f, Color.FromArgb(255, qc), Color.FromArgb(235, 28, 20, 8));
                     if (hot) g.DrawEllipse(_res.Pen(230, 255, 255, 255, 1.6f), qx - 11f, qy - 11f, 22f, 22f);
-                    _res.OutlinedText(g, qs.QuestName + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : qc, qx, qy - 22f, _center);
+                    QueueMapLabel(qs.QuestName + (hot ? "  - 클릭: 이동" : ""), _res.Small, hot ? Color.FromArgb(255, 255, 245, 200) : qc, qx, qy - 22f, 1);
                 }
             }
             // 이동 목적지
@@ -345,6 +385,9 @@ namespace GameViewer.App.Render
                 g.DrawLine(_res.Pen(240, 236, 240, 226, 2f), bx0 + sw, by0 - 4f, bx0 + sw, by0 + 4f);
                 _res.OutlinedText(g, "100", _res.Small, Color.FromArgb(236, 240, 226), bx0 + sw / 2f, by0 - 18f, _center);
             }
+            _mapOccupied.Add(new RectangleF(area.X, area.Bottom - 40f, Math.Max(55f, sw + 30f), 40f));
+            DrawMapLabels(g, area);
+            DrawBossList(g, bossMarks, area, hoverRow, pal.Accent);
             g.Restore(gs);
             // 지도 테두리: 금속 + 안쪽 어두운 선
             using (GraphicsPath op = P.RoundPath(area.X - 1f, area.Y - 1f, area.Width + 2f, area.Height + 2f, 7f))
@@ -547,6 +590,7 @@ namespace GameViewer.App.Render
             string name = "차원의 문 → 존 " + gt.TargetZone + " " + ZoneTheme.NameOf(gt.TargetZone) + "  (클릭: 이동)";
             float tw = g.MeasureString(name, _res.Small).Width + 14f, tx = gx - ox * (26f + tw / 2f) - tw / 2f, ty = gy - oy * 30f - 9f;       // W/E: 칩을 문 옆(안쪽)에 비껴 두어 문을 가리지 않는다
             tx = Math.Max(area.X + 4f, Math.Min(area.Right - tw - 4f, tx)); ty = Math.Max(area.Y + 4f, Math.Min(area.Bottom - 22f, ty));
+            _mapOccupied.Add(new RectangleF(tx - 3f, ty - 3f, tw + 6f, 24f));
             using (GraphicsPath p = P.RoundPath(tx, ty, tw, 18f, 9f))
             {
                 g.FillPath(_res.Brush(170, 6, 10, 16), p);

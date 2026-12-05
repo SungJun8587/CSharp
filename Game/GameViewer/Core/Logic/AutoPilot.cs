@@ -222,6 +222,7 @@ namespace GameViewer.Core.Logic
             _seenCorrectMs = w.LastCorrectMs;
             if (w.LastCorrectReason != CorrectPosReason.Blocked && w.LastCorrectReason != CorrectPosReason.PositionMismatch) return;
             _lastDestX = float.NaN;
+            _lastMoveMs = now;
             if (++_blockedHits >= 3 && TargetId != 0)
             {
                 _blacklist[TargetId] = now + 5000;
@@ -312,11 +313,11 @@ namespace GameViewer.Core.Logic
             if (gx0 * gx0 + gy0 * gy0 > ScenicMinDist * ScenicMinDist)
             {
                 float wx, wy;
-                if (_planner.ScenicStep(sx, sy, x, y, ScenicLeg, out wx, out wy)) { x = wx; y = wy; return; }      // 먼 길은 나무가 듬성한 곳/길 타일을 따라 간다
+                if (_planner.ScenicStep(sx, sy, x, y, ScenicLeg, out wx, out wy) && _planner.CanTraverse(sx, sy, wx, wy)) { x = wx; y = wy; return; }      // 먼 길은 나무가 듬성한 곳/길 타일을 따라 간다
             }
-            List<RoutePoint> path = _planner.Find(sx, sy, x, y);
+            List<RoutePoint> path = _planner.FindVerified(sx, sy, x, y);
             if (path == null) { _unreachable = true; return; }          // 계획기가 길을 못 찾았다(둘러싸인 곳). 곧장 요청해도 서버가 거부한다
-            if (path.Count == 0) return;
+            if (path.Count == 0) { _unreachable = true; return; }
             RoutePoint last = path[path.Count - 1];
             float gdx = last.X - x, gdy = last.Y - y, hdx = last.X - sx, hdy = last.Y - sy;
             if (gdx * gdx + gdy * gdy > 1.0f && hdx * hdx + hdy * hdy < 0.36f) { _unreachable = true; return; }      // 갈 수 있는 끝까지 와서 멈췄는데 목적지가 아직 멀다(나무 속)

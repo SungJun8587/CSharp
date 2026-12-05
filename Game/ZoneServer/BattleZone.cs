@@ -1,4 +1,4 @@
-﻿// BattleZone.cs : 전투 존. FieldZone에 입장/퇴장, 클라이언트 패킷 처리, 통지 패킷 송신을 얹는다.
+// BattleZone.cs : 전투 존. FieldZone에 입장/퇴장, 클라이언트 패킷 처리, 통지 패킷 송신을 얹는다.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -109,20 +109,35 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// Gateway가 보낸 보관 상태를 받아 둔다(존 스레드). 같은 캐릭터의 다음 입장 한 번에만 쓰이고, RestoreTtlMs 안에 입장하지 않으면 버린다.
     /// 입장 요청(ZoneEnterReq)보다 먼저 도착한다(같은 연결, 같은 입력 큐 순서).
     /// </summary>
-    public bool TryStageOwnedRestore(ZoneOwnedRestore request, out ZoneOwnedRestoreAck ack)
+    public int RemoveOwnedRestores(ZoneLinkSession source)
+    {
+        return _ownedRestores.RemoveSource(source);
+    }
+
+    public bool TryCancelOwnedRestore(ZoneOwnedCancel request, ZoneLinkSession source)
+    {
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || _pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId) || _orphanStates.ContainsKey(request.CharId)) return false;
+        if (!_ownedRestores.TryCancel(request, source)) return false;
+        // A duplicate cancel must not remove a name belonging to a later staged transfer.
+        if (!_ownedRestores.Contains(request.CharId))
+            _pendingNames.Remove(request.CharId);
+        return true;
+    }
+
+    public bool TryStageOwnedRestore(ZoneOwnedRestore request, out ZoneOwnedRestoreAck ack, ZoneLinkSession source)
     {
         ack = default;
         ulong charId = request.State.CharId;
-        if ((charId & MonsterIds.Base) != 0 || FindEntity(charId) != null || _pendingFinalStates.ContainsKey(charId) || _orphanStates.ContainsKey(charId) || _pendingRestores.ContainsKey(charId)) return false;
-        return _ownedRestores.TryStage(request, out ack);
+        if ((charId & MonsterIds.Base) != 0 || FindEntity(charId) != null || (_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) || _orphanStates.ContainsKey(charId) || _pendingRestores.ContainsKey(charId)) return false;
+        return _ownedRestores.TryStage(request, out ack, source);
     }
 
     // Authorization is not admission. Keep the staged snapshot until a fenced enter path exists.
-    public bool TryAuthorizeOwnedRestore(ZoneOwnedActivate request, out ZoneOwnedActivateAck ack)
+    public bool TryAuthorizeOwnedRestore(ZoneOwnedActivate request, out ZoneOwnedActivateAck ack, ZoneLinkSession source)
     {
         ack = default;
-        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || _pendingFinalStates.ContainsKey(request.CharId) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
-        return _ownedRestores.TryAuthorize(request, out ack);
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
+        return _ownedRestores.TryAuthorize(request, out ack, source);
     }
 
     public void HandleRestore(PlayerState state)
@@ -160,11 +175,11 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     }
 
     /// <summary>입장을 거부할 때 받아 둔 상태를 Gateway에 돌려보내 잃지 않게 한다(다음 입장이나 저장에 쓰인다). 받아 둔 상태가 없으면 아무것도 하지 않는다.</summary>
-    private void ReturnRestore(ulong charId)
+    private void ReturnRestore(ulong clientSessionId, ulong charId)
     {
         PlayerState? restore = TakeRestore(charId);
         if (restore != null && restore.OwnershipEpoch == 0)
-            SendPacketToGateway(new ZoneStateSave { State = restore });
+            TrySendClientState(clientSessionId, new ZoneStateSave { State = restore });
     }
 
     /// <summary>관문으로 들어온 도착 지점이 유효한지(이 존, 영역 안, 장애물 위가 아님)를 보고 시작 위치를 정한다.</summary>
@@ -325,6 +340,76 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// 입장 요청을 처리한다. 입장 응답을 AddEntity()보다 먼저 보낸다. AddEntity()가 AOI 진입 통지로 스폰 패킷을 보내므로,
     /// 순서를 바꾸면 클라이언트가 입장 성공 응답보다 스폰 패킷을 먼저 받는다. heroId 0은 기본 영웅.
     /// </summary>
+    public bool CanAcceptStagedEntry(ulong charId, ulong sessionId)
+    {
+        return charId != 0 && (charId & MonsterIds.Base) == 0 && !_ownedRestores.Contains(charId) && !(_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) && !_orphanStates.ContainsKey(charId) && FindEntity(charId) == null && !_sessionToPlayer.ContainsKey(sessionId);
+    }
+
+    // Preflight only: no entity creation until the owned save/release path is wired.
+    public bool CanAcceptOwnedEntry(ZoneOwnedActivate request, ZoneLinkSession source, uint heroId = 0)
+    {
+        if (request.CharId == 0 || (request.CharId & MonsterIds.Base) != 0 || request.ClientSessionId == 0) return false;
+        if (FindEntity(request.CharId) != null || _sessionToPlayer.ContainsKey(request.ClientSessionId) || (_pendingFinalStates.ContainsKey(request.CharId) || _ownedFinalStates.ContainsKey(request.CharId)) || _orphanStates.ContainsKey(request.CharId) || _pendingRestores.ContainsKey(request.CharId)) return false;
+        if (Capacity != 0 && (uint)_sessionToPlayer.Count >= Capacity) return false;
+        if (_heroes.Resolve(heroId) == null || !_ownedRestores.TryGetAuthorized(request, out var restore, source)) return false;
+        return EntryMinLevel == 0 || (restore.State.Level != 0 ? restore.State.Level : 1u) >= EntryMinLevel;
+    }
+
+    // Explicit owned admission: the authenticated Gateway must have committed Active first.
+    internal bool TryReplayOwnedEntry(ZoneOwnedEnter entry, ZoneLinkSession source)
+    {
+        if (!_sessionToPlayer.TryGetValue(entry.ClientSessionId, out var player) || player.IsLeaving ||
+            player.OwnedEntryReceipt is not ZoneOwnedEnterAck ack || !ack.Matches(entry)) return false;
+        if (!source.SendPacket(ack))
+            throw new InvalidOperationException("Owned entry replay ACK could not be queued.");
+        SendOwnedEntrySnapshot(player, source!);
+        return true;
+    }
+
+    public void HandleOwnedEnter(ZoneOwnedEnter enter, ZoneLinkSession source)
+    {
+        var request = new ZoneOwnedActivate { CharId = enter.CharId, OwnershipEpoch = enter.OwnershipEpoch, TransferId = enter.TransferId, ClientSessionId = enter.ClientSessionId };
+        var res = new ZoneEnterRes { CharId = enter.CharId, ClientSessionId = enter.ClientSessionId };
+        HeroTemplate? hero = _heroes.Resolve(enter.HeroId);
+        if (hero == null || !CanAcceptOwnedEntry(request, source, enter.HeroId) || !_ownedRestores.TryGetAuthorized(request, out var restore, source))
+        {
+            source.SendPacket(new ZoneOwnedEnterAck { Entry = enter, Reason = (byte)ZoneEnterResult.ZoneError });
+            return;
+        }
+        _pendingNames.TryGetValue(enter.CharId, out string? name);
+        try
+        {
+            CreateEnteredPlayer(res, hero, restore.State, name, enter.TransferId, enter, source);
+        }
+        catch (Exception ex)
+        {
+            LogManager.Error("[BattleZone] owned entry exception. charId={0}, epoch={1}, error={2}", enter.CharId, enter.OwnershipEpoch, ex.GetType().Name);
+            // Roll back only a pre-commit entity with the exact staged authorization.
+            // Once authorization is consumed, entry may have been exposed: fence instead.
+            if (_ownedRestores.TryGetAuthorized(request, out _, source) &&
+                !_sessionToPlayer.ContainsKey(enter.ClientSessionId) &&
+                FindEntity(enter.CharId) is ZonePlayer partial &&
+                partial.ClientSessionId == enter.ClientSessionId &&
+                partial.OwnershipEpoch == enter.OwnershipEpoch &&
+                partial.TransferId == enter.TransferId)
+            {
+                partial.MarkLeaving();
+                if (!RemoveEntity(partial.Id))
+                    throw new InvalidOperationException("Owned pre-commit rollback failed.", ex);
+                // The session and player count have not yet been registered.
+            }
+            // Only an intact staged authorization and absence of a registered entity
+            // allow the normal cancellation handshake. Never release ownership here.
+            if (FindEntity(enter.CharId) == null && !_sessionToPlayer.ContainsKey(enter.ClientSessionId) &&
+                _ownedRestores.TryGetAuthorized(request, out _, source))
+            {
+                source.SendPacket(new ZoneOwnedEnterAck { Entry = enter, Reason = (byte)ZoneEnterResult.ZoneError });
+                return;
+            }
+            throw;
+        }
+    }
+
     public void HandleEnter(ulong clientSessionId, ulong charId, uint heroId = 0)
     {
         ZoneEnterRes res = new ZoneEnterRes
@@ -353,12 +438,12 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         HeroTemplate? hero = _heroes.Resolve(heroId);
         if (hero == null)
         {
-            ReturnRestore(charId);
+            ReturnRestore(clientSessionId, charId);
             SendEnterRes(res, ZoneEnterResult.InvalidHero);
             return;
         }
 
-        if (_pendingFinalStates.ContainsKey(charId) || FindEntity(charId) != null || _sessionToPlayer.ContainsKey(clientSessionId))
+        if ((_pendingFinalStates.ContainsKey(charId) || _ownedFinalStates.ContainsKey(charId)) || FindEntity(charId) != null || _sessionToPlayer.ContainsKey(clientSessionId))
         {
             SendEnterRes(res, ZoneEnterResult.DuplicateEntity);
             return;
@@ -367,7 +452,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         if (Capacity != 0 && (uint)_sessionToPlayer.Count >= Capacity)
         {
             LogThrottle.Warning("battlezone.zone-full", 1000, "[BattleZone] enter rejected: zone is full. zoneId={0}, capacity={1}, charId={2}", ZoneId, Capacity, charId);
-            ReturnRestore(charId);
+            ReturnRestore(clientSessionId, charId);
             SendEnterRes(res, ZoneEnterResult.ZoneFull);
             return;
         }
@@ -378,17 +463,26 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         {
             // 입장은 거부하지만 캐릭터 상태는 잃지 않는다: 받아 둔 상태를 Gateway에 돌려보내 다음 입장(다른 존)에 쓰게 한다.
             if (restore != null && restore.OwnershipEpoch == 0)
-                SendPacketToGateway(new ZoneStateSave { State = restore });
+                TrySendClientState(clientSessionId, new ZoneStateSave { State = restore });
             SendEnterRes(res, ZoneEnterResult.LevelTooLow);
             return;
         }
+        CreateEnteredPlayer(res, hero, restore, charName, Guid.Empty);
+    }
+
+    // Shared construction path. Owned admission must not call this until its final-save lifecycle is wired.
+    private void CreateEnteredPlayer(ZoneEnterRes res, HeroTemplate hero, PlayerState? restore, string? charName, Guid transferId, ZoneOwnedEnter? ownedEntry = null, ZoneLinkSession? source = null)
+    {
+        ulong charId = res.CharId;
+        ulong clientSessionId = res.ClientSessionId;
         Vec2 startPos = ResolveStartPos(restore);
         res.SpawnX = startPos.X;
         res.SpawnY = startPos.Y;
 
-        SendEnterRes(res, ZoneEnterResult.Ok);
+        if (!ownedEntry.HasValue) SendEnterRes(res, ZoneEnterResult.Ok);
 
         ZonePlayer player = new ZonePlayer(charId, clientSessionId, this, hero.Id);
+        player.TransferId = transferId;
         player.OwnershipEpoch = restore?.OwnershipEpoch ?? 0;
         player.SaveRevision = restore?.SaveRevision ?? 0;
         player.Name = charName ?? "";
@@ -436,16 +530,46 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
         if (AddEntity(player) == null)
         {
+            if (ownedEntry.HasValue)
+            {
+                source!.SendPacket(new ZoneOwnedEnterAck { Entry = ownedEntry.Value, Reason = (byte)ZoneEnterResult.ZoneError });
+                return;
+            }
             // 사전 검사를 통과했는데도 실패한 비정상 경로 — 이미 성공 응답을 보냈으므로 추방 통지로 정정한다.
             ZoneKickNotify kick = new ZoneKickNotify { ClientSessionId = clientSessionId, Reason = (byte)ZoneKickReason.ZoneError };
-            SendPacketToGateway(kick);
+            SendClientControl(clientSessionId, kick);
             if (restore != null && restore.OwnershipEpoch == 0)
-                SendPacketToGateway(new ZoneStateSave { State = restore });     // 받아 둔 상태는 잃지 않게 돌려보낸다
+                TrySendClientState(clientSessionId, new ZoneStateSave { State = restore });     // 받아 둔 상태는 잃지 않게 돌려보낸다
             return;
+        }
+
+        if (ownedEntry.HasValue)
+        {
+            var entry = ownedEntry.Value;
+            var authorization = new ZoneOwnedActivate { CharId = entry.CharId, OwnershipEpoch = entry.OwnershipEpoch, TransferId = entry.TransferId, ClientSessionId = entry.ClientSessionId };
+            // Zone-thread serialization: retain the immutable restore until AddEntity succeeds.
+            if (!_ownedRestores.TryConsumeAuthorized(authorization, out _, source!))
+                throw new InvalidOperationException("Owned entry authorization disappeared after entity creation.");
+            _pendingNames.Remove(charId);
         }
 
         _sessionToPlayer.Add(clientSessionId, player);
         Interlocked.Increment(ref _playerCount);
+        if (ownedEntry.HasValue)
+        {
+            var ack = new ZoneOwnedEnterAck { Entry = ownedEntry.Value, Success = 1, SpawnX = res.SpawnX, SpawnY = res.SpawnY };
+            player.OwnedEntryReceipt = ack;
+            if (!source!.SendPacket(ack))
+                throw new InvalidOperationException("Owned entry ACK could not be queued after commit.");
+        }
+        if (ownedEntry.HasValue)
+        {
+            AutoAttendance(player);
+            TouchGrowth(player);
+            QuestOnEnter(player);
+            SendOwnedEntrySnapshot(player, source!);
+            return;
+        }
         SendStat(player);
         SendExp(player, 0, false);
         SendSkillBook(player);
@@ -471,11 +595,63 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         SendTerrainIfChanged(player);
     }
 
+    // Replay current state only; never repeat entry rewards or quest progression.
+    private ZonePlayer? _strictSnapshotPlayer;
+    private ZoneLinkSession? _strictSnapshotSource;
+
+    private void SendOwnedEntrySnapshot(ZonePlayer player, ZoneLinkSession source)
+    {
+        if (_strictSnapshotPlayer != null)
+            throw new InvalidOperationException("Nested owned entry snapshot.");
+        _strictSnapshotPlayer = player;
+        _strictSnapshotSource = source;
+        try
+        {
+            SendOwnedEntrySnapshotCore(player);
+        }
+        finally
+        {
+            _strictSnapshotPlayer = null;
+            _strictSnapshotSource = null;
+        }
+    }
+
+    private void SendOwnedEntrySnapshotCore(ZonePlayer player)
+    {
+        // AddEntity emits initial AOI notifications before the owned admission ACK.
+        // Replay after the ACK, when Gateway has confirmed the client route.
+        // Only send to this player; never trigger AOI enter callbacks again.
+        SendPacket(player, new ZcAoiResetNotify { SelfId = player.Id });
+        SendSpawn(player, player);
+        base.ForEachInAoi(player, entity => SendSpawn(player, entity));
+        SendStat(player);
+        SendExp(player, 0, false);
+        SendSkillBook(player);
+        SendPetBook(player);
+        SendRank(player);
+        if (player.Name.Length != 0) SendPacket(player, new ZcPlayerNameNotify { EntityId = player.Id, Name = player.Name, Rank = ShownRank(player) });       // 내 닉네임(자기 스폰 통지가 오지 않거나 클라이언트가 목록 없이 바로 들어온 경우에도 보이게)
+        SendEquip(player);
+        SendAccessory(player);
+        SendHeroStats(player);
+        RefreshCombatPower(player, true);
+        SendInventory(player);
+        foreach (uint cid in _currencies.CurrencyIds)
+            SendCurrency(player, cid, 0);
+        SendShopState(player);
+        SendAttendanceState(player);
+        SendGrowthState(player);
+        SendEnhanceState(player);
+        SendMailBox(player);
+        SendQuestNotify(player);
+        SendDuel(player, DuelState.ZoneRules, 0, 0, RuleFlags);     // 이 존의 PvP/결투 규칙을 알린다(화면 표시용)
+        SendTerrainIfChanged(player);
+    }
+
     private void SendEnterRes(ZoneEnterRes res, ZoneEnterResult result)
     {
         res.Success = (byte)(result == ZoneEnterResult.Ok ? 1 : 0);
         res.Reason = (byte)result;
-        SendPacketToGateway(res);
+        SendClientControl(res.ClientSessionId, res);
     }
 
     /// <summary>퇴장 요청(연결 종료 포함). 엔티티 제거 시 AOI 이탈 통지로 주변 플레이어에게 디스폰이 나간다.</summary>
@@ -492,28 +668,38 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         // 제거 중 AOI 이탈 통지로 이 플레이어 본인에게 이웃 수만큼 디스폰이 나가지 않도록 먼저 표시한다.
         player.MarkLeaving();
         _sessionToPlayer.Remove(clientSessionId);
-        if (RemoveEntity(charId))
-            Interlocked.Decrement(ref _playerCount);
+        try
+        {
+            if (RemoveEntity(charId))
+                Interlocked.Decrement(ref _playerCount);
 
-        SendLeaveState(state);
+            SendLeaveState(clientSessionId, state, player.TransferId);
+        }
+        finally
+        {
+            _link.ReleaseClientRoute(clientSessionId);
+        }
     }
 
     /// <summary>
     /// 떠나는 플레이어의 최종 상태를 Gateway 에 보낸다. 연결이 없어 못 보내면 재등록 뒤 보내도록 쥐고 있는다(다른 존에서 더 새로운 상태가
     /// 생기지 않았다면 FlushOrphanStates 가 보낸다). 추방은 연결이 끊긴 동안에도 일어날 수 있어 이 경로가 필요하다.
     /// </summary>
-    private void SendLeaveState(PlayerState state)
+    private void SendLeaveState(ulong clientSessionId, PlayerState state, Guid transferId)
     {
+        if (transferId != Guid.Empty)
+        {
+            QueueOwnedFinal(clientSessionId, state, transferId);
+            return;
+        }
         if (state.OwnershipEpoch != 0)
         {
             _pendingFinalStates.Add(state.CharId, (state, NowMs + FinalRetryMs));
-            TrySendPacketToGateway(new ZoneStateSave { State = state });
+            _link.TrySendState(clientSessionId, new ZoneStateSave { State = state });
             return;
         }
         ZoneStateSave save = new ZoneStateSave { State = state };
-        Span<byte> buf = stackalloc byte[ZoneStateSave.PacketSize];
-        save.Write(buf);
-        if (!_link.TrySendToGateway(buf))
+        if (!_link.TrySendState(clientSessionId, save))
             _orphanStates[state.CharId] = (state, NowMs + OrphanStateTtlMs);
     }
 
@@ -557,7 +743,17 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         }
         if (FindEntityBase(ack.CharId) is not ZonePlayer player || player.IsLeaving || ack.OwnershipEpoch == 0 || ack.SaveRevision == 0)
             return;
-        if (player.OwnershipEpoch == ack.OwnershipEpoch && player.LastSentSaveRevision == ack.SaveRevision && player.SaveRevision == ack.SaveRevision && player.LastSentMutationRevision == player.MutationRevision)
+        if (player.TransferId == Guid.Empty && player.OwnershipEpoch == ack.OwnershipEpoch && player.LastSentSaveRevision == ack.SaveRevision && player.SaveRevision == ack.SaveRevision && player.LastSentMutationRevision == player.MutationRevision)
+            player.SaveDirty = false;
+    }
+
+    // Zone thread only; validate the live client route before accepting a durable receipt.
+    public void HandleOwnedSaveAck(ZoneOwnedSaveAck ack, Func<ulong, bool> ownsRoute)
+    {
+        if (ack.Release || FindEntityBase(ack.CharId) is not ZonePlayer player || player.IsLeaving) return;
+        if (player.TransferId == Guid.Empty || player.TransferId != ack.TransferId || player.OwnershipEpoch != ack.OwnershipEpoch) return;
+        if (!ownsRoute(player.ClientSessionId)) return;
+        if (player.LastSentSaveRevision == ack.SaveRevision && player.SaveRevision == ack.SaveRevision && player.LastSentMutationRevision == player.MutationRevision)
             player.SaveDirty = false;
     }
 
@@ -616,8 +812,46 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     private const ulong FinalRetryMs = 5_000;
     private readonly Dictionary<ulong, (PlayerState State, ulong NextRetryMs)> _pendingFinalStates = new();
 
+    private readonly Dictionary<ulong, (ZoneOwnedSave Save, ulong NextRetryMs)> _ownedFinalStates = new();
+
+    private void QueueOwnedFinal(ulong sessionId, PlayerState state, Guid transferId)
+    {
+        state.Interim = false;
+        ZoneOwnedSave save = new ZoneOwnedSave { State = state, TransferId = transferId, Release = true };
+        _ownedFinalStates.Add(state.CharId, (save, NowMs + FinalRetryMs));
+        try { _link.TrySendOwnedFinal(sessionId, save); }
+        catch (Exception ex)
+        {
+            LogThrottle.Warning("battlezone.owned-final-send", 2000, "[BattleZone] final send failed; snapshot retained. charId={0}, error={1}", state.CharId, ex.GetType().Name);
+        }
+    }
+
+    public bool HandleOwnedFinalAck(ZoneOwnedSaveAck ack)
+    {
+        if (!_ownedFinalStates.TryGetValue(ack.CharId, out var pending) || !pending.Save.MatchesAck(ack)) return false;
+        return _ownedFinalStates.Remove(ack.CharId);
+    }
+
+    private void RetryOwnedFinalStates()
+    {
+        using var lease = ListPool<ulong>.Lease();
+        foreach (var entry in _ownedFinalStates)
+            if (entry.Value.NextRetryMs <= NowMs) lease.Value.Add(entry.Key);
+        foreach (ulong id in lease.Value)
+        {
+            var entry = _ownedFinalStates[id];
+            _ownedFinalStates[id] = (entry.Save, NowMs + FinalRetryMs);
+            try { _link.TryRetryOwnedFinal(entry.Save); }
+            catch (Exception ex)
+            {
+                LogThrottle.Warning("battlezone.owned-final-retry", 2000, "[BattleZone] final retry failed. charId={0}, error={1}", id, ex.GetType().Name);
+            }
+        }
+    }
+
     private void RetryFinalStates()
     {
+        RetryOwnedFinalStates();
         if (_pendingFinalStates.Count == 0) return;
         using var dueLease = ListPool<ulong>.Lease();
         List<ulong> due = dueLease.Value;
@@ -627,7 +861,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         {
             var entry = _pendingFinalStates[id];
             _pendingFinalStates[id] = (entry.State, NowMs + FinalRetryMs);
-            TrySendPacketToGateway(new ZoneStateSave { State = entry.State });
+            _link.TryRetryState(new ZoneStateSave { State = entry.State });
         }
     }
 
@@ -644,7 +878,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         List<ulong> completed = completedLease.Value;
         foreach (KeyValuePair<ulong, (PlayerState State, ulong ExpireMs)> kv in _orphanStates)
         {
-            if (FindEntity(kv.Key) != null || TrySendPacketToGateway(new ZoneStateSave { State = kv.Value.State }))
+            if (FindEntity(kv.Key) != null || _link.TryRetryState(new ZoneStateSave { State = kv.Value.State }))
                 completed.Add(kv.Key);
         }
         foreach (ulong id in completed)
@@ -656,6 +890,55 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
     /// (Gateway가 재시작했다면 세션 ID가 무효이고, 정리하지 않으면 같은 캐릭터의 재입장이 DuplicateEntity로 거부된다)
     /// </summary>
     /// <returns>내보낸 플레이어 수</returns>
+    // Zone-thread only. Preserve unrelated players and their duels.
+    public uint HandleGatewaySessionReset(IReadOnlyList<ulong> sessionIds)
+    {
+        uint removed = 0;
+        foreach (ulong sessionId in sessionIds)
+        {
+            if (!_sessionToPlayer.TryGetValue(sessionId, out ZonePlayer? player)) continue;
+            try
+            {
+                if (!player.IsLeaving)
+                {
+                    if (player.TransferId != Guid.Empty)
+                    {
+                        // A send exception may occur after the final snapshot was retained.
+                        if (!_ownedFinalStates.TryGetValue(player.Id, out var pending))
+                        {
+                            PlayerState state = SnapshotOf(player);
+                            state.ArrivalZone = 0;
+                            QueueOwnedFinal(sessionId, state, player.TransferId);
+                        }
+                        else if (pending.Save.TransferId != player.TransferId || pending.Save.State.OwnershipEpoch != player.OwnershipEpoch)
+                            throw new InvalidOperationException("Conflicting pending owned final state");
+                    }
+                    else
+                    {
+                        PlayerState state = SnapshotOf(player);
+                        state.ArrivalZone = 0;
+                        state.Interim = true;
+                        _orphanStates[player.Id] = (state, NowMs + OrphanStateTtlMs);
+                    }
+                    player.MarkLeaving();
+                }
+                DuelOnLeft(player);
+                // Retain the session mapping until removal returns; the host retries failures.
+                if (RemoveEntity(player.Id))
+                {
+                    Interlocked.Decrement(ref _playerCount);
+                    ++removed;
+                }
+                _sessionToPlayer.Remove(sessionId);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Error("[BattleZone] gateway reset player failed. charId={0}, error={1}", player.Id, ex.GetType().Name);
+            }
+        }
+        return removed;
+    }
+
     public uint HandleGatewayReset()
     {
         if (_sessionToPlayer.Count == 0)
@@ -671,8 +954,13 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
             {
                 PlayerState st = SnapshotOf(p);
                 st.ArrivalZone = 0;
-                st.Interim = true;
-                _orphanStates[p.Id] = (st, expireMs);
+                if (p.TransferId != Guid.Empty)
+                    QueueOwnedFinal(p.ClientSessionId, st, p.TransferId);
+                else
+                {
+                    st.Interim = true;
+                    _orphanStates[p.Id] = (st, expireMs);
+                }
             }
             p.MarkLeaving();
             charIds.Add(p.Id);
@@ -918,7 +1206,7 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         LogManager.Warning("[BattleZone] player kicked. zoneId={0}, charId={1}, reason={2}, score={3:F1}", ZoneId, player.Id, reason, player.Guard.Score);
 
         ZoneKickNotify kick = new ZoneKickNotify { ClientSessionId = player.ClientSessionId, Reason = (byte)reason };
-        SendPacketToGateway(kick);
+        SendClientControl(player.ClientSessionId, kick);
 
         HandleLeave(player.ClientSessionId, player.Id);
     }
@@ -1594,11 +1882,35 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
         BroadcastCombat(victim, other, buf);
     }
 
+    private bool TrySendClientState<T>(ulong clientSessionId, in T packet) where T : struct, IPacket
+    {
+        Span<byte> buf = stackalloc byte[T.PacketSize];
+        packet.Write(buf);
+        return _link.TrySendClientState(clientSessionId, buf);
+    }
+
     private bool TrySendPacketToGateway<T>(in T packet) where T : struct, IPacket
     {
         Span<byte> buf = stackalloc byte[T.PacketSize];
         packet.Write(buf);
         return _link.TrySendToGateway(buf);
+    }
+
+    internal bool TryGetRouteCharacter(ulong sessionId, out ulong charId)
+    {
+        charId = 0;
+        if (!_sessionToPlayer.TryGetValue(sessionId, out ZonePlayer? player)) return false;
+        charId = player.Id;
+        return true;
+    }
+
+    internal bool HasClientRoute(ulong sessionId, ulong charId) => _sessionToPlayer.TryGetValue(sessionId, out ZonePlayer? player) && player.Id == charId;
+
+    private void SendClientControl<T>(ulong sessionId, in T packet) where T : struct, IPacket
+    {
+        Span<byte> buf = stackalloc byte[T.PacketSize];
+        packet.Write(buf);
+        _link.SendClientControl(sessionId, buf);
     }
 
     private void SendPacketToGateway<T>(in T packet) where T : struct, IPacket
@@ -1610,6 +1922,15 @@ public sealed partial class BattleZone : FieldZone<ZoneEntity>
 
     private void SendToPlayer(ZonePlayer player, ReadOnlySpan<byte> packet)
     {
+        if (ReferenceEquals(_strictSnapshotPlayer, player))
+        {
+            if (player.IsLeaving || _link is not ZoneServerMain host ||
+                _strictSnapshotSource == null ||
+                !host.TrySendOwnedSnapshotPacket(_strictSnapshotSource, player.ClientSessionId, packet))
+                throw new InvalidOperationException("Owned entry snapshot packet could not be queued on the original link.");
+            Metrics.CountOut(packet.Length);
+            return;
+        }
         if (player.IsLeaving)
             return;
 
